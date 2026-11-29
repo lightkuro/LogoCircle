@@ -64,8 +64,8 @@ export default defineConfig({
       workbox: {
         // Fonts are fetched when first used, then kept for offline use.
         globPatterns: ['**/*.{js,css,html,svg,png}'],
-        // Photo Mix's WebAssembly and model are large and only for those who open it.
-        globIgnores: ['photomix/**'],
+        // Photo Mix (its page, code, workers, WebAssembly and model) is only for those who open it.
+        globIgnores: ['photomix/**', 'photo.html', 'assets/photo-*', 'assets/a-*', 'assets/b-*', 'assets/vision_bundle-*', 'assets/*.worker-*'],
         // The privacy page and Photo Mix are pages of their own, not routes of the app.
         navigateFallbackDenylist: [/^\/privacy/, /^\/photo/],
         runtimeCaching: [

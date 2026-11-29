@@ -22,6 +22,8 @@ Two modes share one document:
 - **Classic** (default): up to four linked colors, one reference photo, and only the essentials.
 - **Advanced**: unlimited colors, layers, strokes, opacity, boolean operations, pen, point editing, alignment, numeric sizes, grid, SVG import, more export formats, project files.
 
+**Photo Mix (experimental)** is a page of its own at `/photo` (`photo.html`, `src/photomix/`), reached from the LogoCircle menu in Advanced mode. It does what Photoshop Mix did: cut things out of photos (a smart cut-out that runs on the device, or a brush), stack them as layers with blend modes, looks and adjustments (everywhere or painted on), Fill to remove objects (no AI: patch-based filling in a worker), crop, export as PNG or JPG, and put LogoCircle logos in as layers. Mixes autosave in the browser. It is built twice, independently, to compare: an A/B switch at the top picks the version (`src/photomix/a`, `src/photomix/b`; `?v=a` or `?v=b`). The smart cut-out is Google's MagicTouch model (MediaPipe, Apache-2.0) in `public/photomix/models/`, run with MediaPipe's WebAssembly, which the build copies from `node_modules/@mediapipe/tasks-vision` to `/photomix/wasm/`; both are fetched only when the cut-out is first used, and every file stays under Cloudflare's 25 MiB limit. `node e2e/photomix-a.mjs` tests version A in a browser.
+
 The version number at the foot of the LogoCircle menu opens What's new, kept in `src/changelog.ts` (features people can see or use only; add an entry, newest first, with each release and keep `package.json` in step).
 
 Everything is stored on your device (IndexedDB). Nothing is uploaded. The privacy and terms page is `public/privacy.html`, served at `/privacy`.

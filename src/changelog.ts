@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.20',
+    date: '29 Nov 2026',
+    changes: [
+      'Photo Mix (experimental), in the LogoCircle menu in Advanced mode: cut things out of photos, stack them, give them a look, remove what you don’t want, and put your logos in',
+      'The smart cut-out runs on your device; photos are never uploaded',
+      'Two versions to compare, with an A/B switch at the top',
+    ],
+  },
+  {
     version: '1.19',
     date: '28 Nov 2026',
     changes: [

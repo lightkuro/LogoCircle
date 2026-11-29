@@ -3,11 +3,45 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
+import { createReadStream, readFileSync } from 'node:fs';
+import type { Plugin } from 'vite';
+
+/**
+ * Photo Mix is a page of its own at /photo. It runs MediaPipe's WebAssembly build, which is
+ * served from /photomix/wasm/ straight out of node_modules (so it always matches the package),
+ * and copied into the build. Each file stays well under Cloudflare's 25 MiB limit.
+ */
+const WASM_DIR = fileURLToPath(new URL('./node_modules/@mediapipe/tasks-vision/wasm/', import.meta.url));
+const WASM_FILES = ['vision_wasm_internal.js', 'vision_wasm_internal.wasm'];
+function photoMix(): Plugin {
+  const serve = (server: { middlewares: { use: (fn: (req: { url?: string }, res: import('node:http').ServerResponse, next: () => void) => void) => void } }): void => {
+    server.middlewares.use((req, res, next) => {
+      const path = req.url?.split('?')[0] ?? '';
+      if (path === '/photo' || path === '/photo/') {
+        req.url = '/photo.html' + (req.url?.slice(path.length) ?? '');
+        return next();
+      }
+      const file = WASM_FILES.find((f) => path === `/photomix/wasm/${f}`);
+      if (!file) return next();
+      res.setHeader('Content-Type', file.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
+      createReadStream(WASM_DIR + file).pipe(res);
+    });
+  };
+  return {
+    name: 'photo-mix',
+    configureServer: serve,
+    configurePreviewServer: serve,
+    generateBundle() {
+      for (const f of WASM_FILES) this.emitFile({ type: 'asset', fileName: `photomix/wasm/${f}`, source: readFileSync(WASM_DIR + f) });
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    photoMix(),
     // Installable, and works offline after the first visit.
     VitePWA({
       registerType: 'autoUpdate',
@@ -30,8 +64,10 @@ export default defineConfig({
       workbox: {
         // Fonts are fetched when first used, then kept for offline use.
         globPatterns: ['**/*.{js,css,html,svg,png}'],
-        // The privacy and terms page is a page of its own, not a route of the app.
-        navigateFallbackDenylist: [/^\/privacy/],
+        // Photo Mix's WebAssembly and model are large and only for those who open it.
+        globIgnores: ['photomix/**'],
+        // The privacy page and Photo Mix are pages of their own, not routes of the app.
+        navigateFallbackDenylist: [/^\/privacy/, /^\/photo/],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/.*\.woff$/,
@@ -45,7 +81,16 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  build: { target: 'es2022', sourcemap: false },
+  build: {
+    target: 'es2022',
+    sourcemap: false,
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        photo: fileURLToPath(new URL('./photo.html', import.meta.url)),
+      },
+    },
+  },
   server: { host: true },
   test: {
     environment: 'node',

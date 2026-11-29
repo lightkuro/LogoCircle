@@ -1,0 +1,16 @@
+/* Shared by both Photo Mix versions: only the A/B toggle and the first loading screen. */
+.pm-switch .seg {
+  min-width: 84px;
+}
+.pm-switch .seg button {
+  min-width: 36px;
+}
+.pm-loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 15px;
+}

@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { FilePlus2, FolderOpen, LayoutGrid, Save, Settings } from 'lucide-react';
+import { FilePlus2, FolderOpen, Images, LayoutGrid, Save, Settings } from 'lucide-react';
 import { useUi } from '@/store/ui';
 import { useDoc } from '@/store/doc';
 import { useIsPhone } from '@/store/settings';
 import { createNewDoc, setMode } from '@/actions';
 import { Segmented, Sheet, Tip } from '../primitives';
 import { openProjectFile, saveProjectFile } from '@/advanced/files';
+import { saveNow } from '@/store/persist';
 import { VERSION } from '@/changelog';
 
 /** A menu row. Its `hint` shows on hover with a mouse; on a phone the label says enough. */
@@ -88,6 +89,9 @@ export function MenuSheet() {
       <Row icon={<LayoutGrid />} label="My logos" onClick={() => useUi.setState({ sheet: 'gallery', galleryTab: 'mine' })} />
       {mode === 'advanced' && <Row icon={<Save />} label="Save project file" hint="Everything, with outlines and photos" onClick={() => void saveProjectFile().then(close)} />}
       <Row icon={<FolderOpen />} label="Open project file" hint="Or drag one onto the canvas" onClick={() => void openProjectFile().then(close)} />
+      {mode === 'advanced' && (
+        <Row icon={<Images />} label="Photo Mix (experimental)" hint="Cut out, combine and touch up photos" onClick={() => void saveNow().finally(() => location.assign('/photo'))} />
+      )}
       <Row icon={<Settings />} label="Settings" hint="Layout, appearance, mouse and keyboard" onClick={() => useUi.setState({ sheet: 'settings' })} />
       <div className="menu-foot">
         <button type="button" className="menu-foot-version" aria-label={`Version ${VERSION}: what's new`} onClick={() => useUi.setState({ sheet: 'changes' })}>

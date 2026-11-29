@@ -162,6 +162,12 @@ describe('fill on a big photo', () => {
     expect(region.x).toBe(0);
     expect(region.y).toBe(0);
     expect(region.x + region.w).toBeLessThanOrEqual(w);
-    expect(error(region.data, image(region.w, region.h, () => [100, 100, 100]), new Uint8Array(region.w * region.h).fill(1))).toBeLessThan(1);
+    expect(
+      error(
+        region.data,
+        image(region.w, region.h, () => [100, 100, 100]),
+        new Uint8Array(region.w * region.h).fill(1),
+      ),
+    ).toBeLessThan(1);
   });
 });

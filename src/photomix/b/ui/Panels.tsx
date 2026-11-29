@@ -108,7 +108,15 @@ function CombinePanel({ layer }: { layer: Layer }) {
         ))}
       </div>
       <Row label="Opacity">
-        <Slider label="Opacity" value={Math.round(layer.opacity * 100)} min={0} max={100} format={(v) => `${v}%`} onChange={(v) => editLayer({ opacity: v / 100 }, { live: true })} onCommit={release} />
+        <Slider
+          label="Opacity"
+          value={Math.round(layer.opacity * 100)}
+          min={0}
+          max={100}
+          format={(v) => `${v}%`}
+          onChange={(v) => editLayer({ opacity: v / 100 }, { live: true })}
+          onCommit={release}
+        />
       </Row>
     </div>
   );

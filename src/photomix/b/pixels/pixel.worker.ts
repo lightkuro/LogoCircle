@@ -113,7 +113,5 @@ async function handle(msg: PixelRequest): Promise<void> {
 let chain: Promise<void> = Promise.resolve();
 self.onmessage = (e: MessageEvent<PixelRequest>) => {
   const msg = e.data;
-  chain = chain
-    .then(() => handle(msg))
-    .catch((err) => post({ id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) }));
+  chain = chain.then(() => handle(msg)).catch((err) => post({ id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) }));
 };

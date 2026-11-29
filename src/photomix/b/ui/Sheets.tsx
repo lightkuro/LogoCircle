@@ -19,7 +19,11 @@ const PREFS = 'pmb.export';
 function readPrefs(): Prefs {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS) ?? '{}') as Partial<Prefs>;
-    return { format: p.format === 'png' ? 'png' : 'jpeg', scale: p.scale === 0.5 || p.scale === 0.25 ? p.scale : 1, quality: typeof p.quality === 'number' ? Math.max(0.3, Math.min(1, p.quality)) : 0.9 };
+    return {
+      format: p.format === 'png' ? 'png' : 'jpeg',
+      scale: p.scale === 0.5 || p.scale === 0.25 ? p.scale : 1,
+      quality: typeof p.quality === 'number' ? Math.max(0.3, Math.min(1, p.quality)) : 0.9,
+    };
   } catch {
     return { format: 'jpeg', scale: 1, quality: 0.9 };
   }

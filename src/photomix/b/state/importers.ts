@@ -23,7 +23,10 @@ function isOpaque(canvas: HTMLCanvasElement): boolean {
 }
 
 const cleanName = (name: string | undefined, fallback: string): string => {
-  const base = (name ?? '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ').trim();
+  const base = (name ?? '')
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .trim();
   return base ? base.slice(0, 40) : fallback;
 };
 

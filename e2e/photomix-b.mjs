@@ -128,7 +128,18 @@ const state = (page) =>
   page.evaluate(() => {
     const s = window.__pmb.mix();
     const d = s.hist?.present ?? null;
-    return { screen: s.screen, tool: s.tool, sel: s.sel, busy: !!s.busy, ai: s.ai, view: s.view, undo: s.hist?.past.length ?? 0, redo: s.hist?.future.length ?? 0, doc: d, projects: s.projects.length };
+    return {
+      screen: s.screen,
+      tool: s.tool,
+      sel: s.sel,
+      busy: !!s.busy,
+      ai: s.ai,
+      view: s.view,
+      undo: s.hist?.past.length ?? 0,
+      redo: s.hist?.future.length ?? 0,
+      doc: d,
+      projects: s.projects.length,
+    };
   });
 const idle = (page, timeout = 60000) => page.waitForFunction(() => !window.__pmb.mix().busy, null, { timeout });
 const layerOf = async (page, i) => (await state(page)).doc.layers[i];
@@ -408,7 +419,10 @@ async function desktop(browser) {
   check(layer.blend === 'multiply' && near(layer.opacity, 0.8, 0.01), 'Combine sets the blend mode and the opacity');
   await snap(page, 'desktop-07-combine');
   let same = await parity(page);
-  check(same.mean < 1 && same.off < 0.004, `Multiply at 80% with a soft-edged cut-out: the saved picture matches the screen (mean difference ${same.mean.toFixed(3)} of 255, ${(same.off * 100).toFixed(2)}% of pixels off)`);
+  check(
+    same.mean < 1 && same.off < 0.004,
+    `Multiply at 80% with a soft-edged cut-out: the saved picture matches the screen (mean difference ${same.mean.toFixed(3)} of 255, ${(same.off * 100).toFixed(2)}% of pixels off)`,
+  );
   for (const mode of ['Screen', 'Overlay', 'Soft light', 'Difference', 'Luminosity']) {
     await page.getByRole('radio', { name: mode }).click();
     same = await parity(page);
@@ -504,6 +518,7 @@ async function desktop(browser) {
   // Flip, from the layer's own menu.
   await page.locator(`[data-layer="${top}"]`).click();
   await page.locator(`[data-layer="${top}"]`).click();
+  await settle(page, 400);
   await snap(page, 'desktop-13-layer-menu');
   await page.getByRole('button', { name: 'Flip sideways' }).click();
   check((await layerOf(page, 1)).flipX === true, 'the layer menu flips a layer');
@@ -518,6 +533,7 @@ async function desktop(browser) {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('button', { name: 'Logo from LogoCircle' }).click();
   await page.locator('.pmb-logo').first().waitFor();
+  await settle(page, 400);
   await snap(page, 'desktop-14-logos');
   await page.locator('.pmb-logo').first().click();
   await page.waitForFunction(() => window.__pmb.doc().layers.length === 3 && !window.__pmb.mix().busy);
@@ -562,7 +578,10 @@ async function desktop(browser) {
   check(png.name === 'beach day.png' && pic.w === Math.round(crop.w) && pic.h === Math.round(crop.h), `PNG saved at full size (${pic.w} × ${pic.h})`);
   const jpg = await exportPicture(page, 'JPG');
   pic = await readPicture(page, jpg.buffer, 'image/jpeg', [[0.02, 0.02]]);
-  check(jpg.name === 'beach day.jpg' && pic.w === Math.round(crop.w) && jpg.buffer.length < png.buffer.length, `JPG saved, and smaller (${Math.round(jpg.buffer.length / 1024)} KB against ${Math.round(png.buffer.length / 1024)} KB)`);
+  check(
+    jpg.name === 'beach day.jpg' && pic.w === Math.round(crop.w) && jpg.buffer.length < png.buffer.length,
+    `JPG saved, and smaller (${Math.round(jpg.buffer.length / 1024)} KB against ${Math.round(png.buffer.length / 1024)} KB)`,
+  );
   check(pic.at[0][2] > pic.at[0][0], 'the saved picture has the sky in its top corner');
 
   // What is on screen and what is saved agree.
@@ -576,7 +595,10 @@ async function desktop(browser) {
   await page.waitForFunction(() => window.__pmb?.mix().screen === 'editor');
   s = await state(page);
   check(s.doc.id === docBefore.id && s.doc.layers.length === 3, 'after a reload the same mix opens');
-  check(JSON.stringify(s.doc.layers) === JSON.stringify(docBefore.layers) && JSON.stringify(s.doc.crop) === JSON.stringify(docBefore.crop), 'with every layer, cut-out, look and the crop as they were');
+  check(
+    JSON.stringify(s.doc.layers) === JSON.stringify(docBefore.layers) && JSON.stringify(s.doc.crop) === JSON.stringify(docBefore.crop),
+    'with every layer, cut-out, look and the crop as they were',
+  );
   await page.waitForFunction(() => window.__pmb.doc().layers.every((l) => window.__pmb.getCanvas(l.src)), null, { timeout: 20000 });
   m = await maskInfo(page, s.doc.layers[1].mask, [[0.5, 0.5]]);
   check(m.at[0] > 200, 'and the cut-out mask was stored');
@@ -654,7 +676,12 @@ async function phone(browser) {
   const base = s.doc.layers[0].id;
 
   // Everything in the bars is on screen and big enough to hit.
-  const boxes = await page.evaluate(() => [...document.querySelectorAll('.pmb-top .ib, .pmb-top .seg button, .pmb-dock .tool, .pmb-strip .ib, .pmb-strip .pmb-layer')].map((el) => ({ r: el.getBoundingClientRect().toJSON(), name: el.getAttribute('aria-label') || el.textContent })));
+  const boxes = await page.evaluate(() =>
+    [...document.querySelectorAll('.pmb-top .ib, .pmb-top .seg button, .pmb-dock .tool, .pmb-strip .ib, .pmb-strip .pmb-layer')].map((el) => ({
+      r: el.getBoundingClientRect().toJSON(),
+      name: el.getAttribute('aria-label') || el.textContent,
+    })),
+  );
   check(boxes.length >= 12 && boxes.every((b) => b.r.left >= 0 && b.r.right <= vw && b.r.width >= 36 && b.r.height >= 32), 'every bar control is on screen and finger-sized');
   check(await page.getByRole('radiogroup', { name: 'Photo Mix version' }).isVisible(), 'the A/B switch is in the top bar');
   check((await page.getByRole('link', { name: 'Back to LogoCircle' }).getAttribute('href')) === '/', 'so is the way back to LogoCircle');
@@ -789,7 +816,10 @@ async function phone(browser) {
   await settle(page, 600);
   await snap(page, 'phone-14-sideways');
   const side = await page.evaluate(() => [...document.querySelectorAll('.pmb-top .ib, .pmb-dock .tool, .pmb-panel, .pmb-strip')].map((el) => el.getBoundingClientRect().toJSON()));
-  check(side.every((r) => r.left >= 0 && r.top >= 0 && r.right <= 844 && r.bottom <= 390), 'sideways, every control is still on screen');
+  check(
+    side.every((r) => r.left >= 0 && r.top >= 0 && r.right <= 844 && r.bottom <= 390),
+    'sideways, every control is still on screen',
+  );
   await page.setViewportSize(devices['iPhone 13'].viewport);
   await settle(page, 400);
 

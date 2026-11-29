@@ -57,7 +57,9 @@ function TopBar({ switcher }: { switcher: ReactNode }) {
         <IconButton label="My mixes" onClick={() => void closeProject()}>
           <LayoutGrid />
         </IconButton>
-        {!phone && <input className="pmb-name" value={name} aria-label="Name" spellCheck={false} onChange={(e) => renameOpen(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />}
+        {!phone && (
+          <input className="pmb-name" value={name} aria-label="Name" spellCheck={false} onChange={(e) => renameOpen(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        )}
         <div className="pmb-switch-slot">{switcher}</div>
       </div>
       <div className="glass bar">
@@ -100,9 +102,9 @@ function useKeys(): void {
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const done = (): void => e.preventDefault();
-      if (mod && key === 'z') return done(), e.shiftKey ? redo() : undo();
-      if (mod && key === 'y') return done(), redo();
-      if (mod && key === 'd') return done(), copyLayer();
+      if (mod && key === 'z') return (done(), e.shiftKey ? redo() : undo());
+      if (mod && key === 'y') return (done(), redo());
+      if (mod && key === 'd') return (done(), copyLayer());
       if (mod || e.altKey) return;
       // A slider that has the keyboard keeps its arrow keys.
       const onSlider = !!target?.closest?.('[role="slider"], .slider');
@@ -116,7 +118,7 @@ function useKeys(): void {
       if (key === ']') return useMix.setState({ brush: Math.min(160, Math.round(s.brush * 1.18) + 1) });
       if (TOOL_KEYS[key]) return setTool(TOOL_KEYS[key]);
       if (!layer || onSlider) return;
-      if ((key === 'delete' || key === 'backspace') && !painting && s.tool !== 'crop') return done(), deleteLayer();
+      if ((key === 'delete' || key === 'backspace') && !painting && s.tool !== 'crop') return (done(), deleteLayer());
       if (key.startsWith('arrow') && !painting && s.tool !== 'crop') {
         done();
         const step = (e.shiftKey ? 10 : 1) / s.view.k;

@@ -61,7 +61,11 @@ export async function deleteProject(id: string): Promise<void> {
   const assets = ((await get(listKey(id), db)) as string[] | undefined) ?? [];
   await delMany([docKey(id), listKey(id), ...assets.map(assetKey)], db);
   const list = ((await get(INDEX, db)) as ProjectMeta[] | undefined) ?? [];
-  await set(INDEX, list.filter((m) => m.id !== id), db);
+  await set(
+    INDEX,
+    list.filter((m) => m.id !== id),
+    db,
+  );
   if ((await get(CURRENT, db)) === id) await del(CURRENT, db);
 }
 

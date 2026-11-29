@@ -40,10 +40,16 @@
   left: 0;
   pointer-events: none;
   background-color: var(--checker-a);
-  background-image: linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%), linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
   background-size: 16px 16px;
-  background-position: 0 0, 8px 8px;
-  box-shadow: 0 0 0 1px var(--border), 0 10px 40px rgba(0, 0, 0, 0.12);
+  background-position:
+    0 0,
+    8px 8px;
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 10px 40px rgba(0, 0, 0, 0.12);
 }
 .pmb-canvas {
   position: absolute;
@@ -118,7 +124,9 @@
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
-  transition: transform 160ms var(--ease-out), background-color 120ms ease;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 120ms ease;
 }
 .pmb-home-link:active {
   transform: scale(0.97);
@@ -201,17 +209,25 @@ a.ib {
   border-radius: 11px;
   overflow: hidden;
   background-color: var(--checker-a);
-  background-image: linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%), linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
   background-size: 10px 10px;
-  background-position: 0 0, 5px 5px;
+  background-position:
+    0 0,
+    5px 5px;
   box-shadow: 0 0 0 1px var(--border-strong);
-  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+  transition:
+    transform 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
 }
 .pmb-layer:active {
   transform: scale(0.94);
 }
 .pmb-layer[data-active='true'] {
-  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--accent);
+  box-shadow:
+    0 0 0 2px var(--surface-solid),
+    0 0 0 4px var(--accent);
 }
 .pmb-layer canvas {
   display: block;
@@ -351,7 +367,9 @@ a.ib {
   color: var(--text);
 }
 .pmb-look[data-active='true'] canvas {
-  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--accent);
+  box-shadow:
+    0 0 0 2px var(--surface-solid),
+    0 0 0 4px var(--accent);
 }
 
 /* --- Messages --------------------------------------------------------------------------------- */
@@ -501,7 +519,9 @@ a.ib {
   background: transparent;
   color: var(--text);
   text-align: center;
-  transition: transform 160ms var(--ease-out), background-color 120ms ease;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 120ms ease;
 }
 .pmb-new:active {
   transform: scale(0.98);
@@ -593,9 +613,13 @@ a.ib {
   border-radius: 12px;
   box-shadow: 0 0 0 1px var(--border);
   background-color: var(--checker-a);
-  background-image: linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%), linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
   background-size: 12px 12px;
-  background-position: 0 0, 6px 6px;
+  background-position:
+    0 0,
+    6px 6px;
 }
 .pmb-export-size {
   text-align: center;

@@ -93,7 +93,13 @@ describe('rendering a project', () => {
   const px = (l: Layer): Pixels | undefined => colours[l.src];
 
   it('stacks bottom first, in the middle', () => {
-    const out = renderDoc(docWith([['a', 40, 30], ['b', 10, 10]]), px);
+    const out = renderDoc(
+      docWith([
+        ['a', 40, 30],
+        ['b', 10, 10],
+      ]),
+      px,
+    );
     expect([out.w, out.h]).toEqual([40, 30]);
     expect(at(out, 0, 0)).toEqual([200, 0, 0, 255]);
     expect(at(out, 20, 15)).toEqual([0, 0, 200, 255]);
@@ -102,7 +108,10 @@ describe('rendering a project', () => {
   });
 
   it('respects hidden, opacity and blend', () => {
-    const doc = docWith([['a', 40, 30], ['b', 10, 10]]);
+    const doc = docWith([
+      ['a', 40, 30],
+      ['b', 10, 10],
+    ]);
     expect(at(renderDoc(patchLayer(doc, 'b', { hidden: true }), px), 20, 15)).toEqual([200, 0, 0, 255]);
     expect(at(renderDoc(patchLayer(doc, 'b', { opacity: 0.5 }), px), 20, 15)).toEqual([100, 0, 100, 255]);
     expect(at(renderDoc(patchLayer(doc, 'b', { blend: 'screen' }), px), 20, 15)).toEqual([200, 0, 200, 255]);
@@ -110,7 +119,13 @@ describe('rendering a project', () => {
   });
 
   it('crops, and scales the output', () => {
-    const doc = setCrop(docWith([['a', 40, 30], ['b', 10, 10]]), { x: 15, y: 10, w: 20, h: 16 });
+    const doc = setCrop(
+      docWith([
+        ['a', 40, 30],
+        ['b', 10, 10],
+      ]),
+      { x: 15, y: 10, w: 20, h: 16 },
+    );
     expect(outputSize(doc, 1)).toEqual({ w: 20, h: 16 });
     const out = renderDoc(doc, px);
     expect(at(out, 0, 0)).toEqual([0, 0, 200, 255]); // the blue square starts at the crop's corner
@@ -137,7 +152,13 @@ describe('rendering a project', () => {
   });
 
   it('skips layers whose pixels are missing', () => {
-    const out = renderDoc(docWith([['a', 40, 30], ['zzz', 10, 10]]), px);
+    const out = renderDoc(
+      docWith([
+        ['a', 40, 30],
+        ['zzz', 10, 10],
+      ]),
+      px,
+    );
     expect(at(out, 20, 15)).toEqual([200, 0, 0, 255]);
   });
 });

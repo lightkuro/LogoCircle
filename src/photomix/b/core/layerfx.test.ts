@@ -15,16 +15,20 @@ describe('a layer’s pixels', () => {
   });
 
   it('are cut by the mask, softened by the feather', () => {
-    const mask = new Uint8Array(256);
-    for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) mask[y * 16 + x] = 255;
-    const hard = renderLayer({ src: src(), w: 16, h: 16, mask, fxMask: null, feather: 0, adjust: NO_ADJUST, look: null });
-    expect(hard[(8 * 16 + 8) * 4 + 3]).toBe(255);
-    expect(hard[(8 * 16 + 4) * 4 + 3]).toBe(255);
-    expect(hard[(8 * 16 + 3) * 4 + 3]).toBe(0);
-    const soft = renderLayer({ src: src(), w: 16, h: 16, mask, fxMask: null, feather: 4, adjust: NO_ADJUST, look: null });
-    expect(soft[(8 * 16 + 4) * 4 + 3]).toBeLessThan(120);
-    expect(soft[(8 * 16 + 3) * 4 + 3]).toBe(0);
-    expect(soft[(8 * 16 + 8) * 4 + 3]).toBeGreaterThan(200);
+    const w = 32;
+    const big = new Uint8ClampedArray(w * w * 4);
+    for (let i = 0; i < w * w; i++) big.set([100, 150, 200, 255], i * 4);
+    const mask = new Uint8Array(w * w);
+    for (let y = 8; y < 24; y++) for (let x = 8; x < 24; x++) mask[y * w + x] = 255;
+    const alpha = (px: Uint8ClampedArray, x: number, y: number): number => px[(y * w + x) * 4 + 3];
+    const hard = renderLayer({ src: big, w, h: w, mask, fxMask: null, feather: 0, adjust: NO_ADJUST, look: null });
+    expect(alpha(hard, 16, 16)).toBe(255);
+    expect(alpha(hard, 8, 16)).toBe(255);
+    expect(alpha(hard, 7, 16)).toBe(0);
+    const soft = renderLayer({ src: big, w, h: w, mask, fxMask: null, feather: 4, adjust: NO_ADJUST, look: null });
+    expect(alpha(soft, 8, 16)).toBeLessThan(120);
+    expect(alpha(soft, 7, 16)).toBe(0);
+    expect(alpha(soft, 16, 16)).toBe(255);
   });
 
   it('take the look only where it was painted on', () => {

@@ -1,0 +1,422 @@
+/** What the interface can do. Each of these reads and changes the store. */
+import * as H from '../core/history';
+import {
+  addLayer,
+  cropRect,
+  cropToAspect,
+  duplicateLayer,
+  getLayer,
+  makeLayer,
+  moveLayer,
+  newDoc,
+  patchLayer,
+  removeLayer,
+  setCrop,
+  uid,
+  usedAssets,
+  type Doc,
+  type Layer,
+  type LayerSource,
+  type Rect,
+} from '../core/model';
+import { warmUp } from '../ai/client';
+import { forget, warmPixels } from '../pixels/client';
+import { clearAssets, ensureAsset, onAssetReady, persistAssets, squeeze } from './assets';
+import { clipboardImage, importLogo, importPhoto, maxLayers, pickPhotos } from './importers';
+import { drawThumb } from './render';
+import { deleteProject, getCurrent, listProjects, loadProject, renameProject, saveProject, setCurrent } from './storage';
+import { currentDoc, mix, useMix, type Tool } from './store';
+import { onSurfaceReady, pruneSurfaces } from './surfaces';
+
+const set = useMix.setState;
+
+// --- Messages ---------------------------------------------------------------------------
+
+let noticeSeq = 0;
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** A short message at the top, gone after a few seconds. */
+export function notify(text: string, action?: { label: string; run: () => void }): void {
+  const id = ++noticeSeq;
+  clearTimeout(noticeTimer);
+  set({ notice: { id, text, action } });
+  noticeTimer = setTimeout(() => mix().notice?.id === id && set({ notice: null }), action ? 7000 : 4000);
+}
+
+export const dismissNotice = (): void => set({ notice: null });
+
+// --- Saving -------------------------------------------------------------------------------
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let saving: Promise<void> = Promise.resolve();
+let unsaved = false;
+let saveWarned = false;
+
+function thumbBlob(doc: Doc): Promise<Blob | null> {
+  if (doc.layers.length === 0) return Promise.resolve(null);
+  const { canvas } = drawThumb(doc, 360);
+  // On white, so see-through parts do not come out black in a JPEG.
+  const g = canvas.getContext('2d')!;
+  g.globalCompositeOperation = 'destination-over';
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.82));
+}
+
+/** Save the open project now (the autosave calls this a moment after every change). */
+export function saveNow(): Promise<void> {
+  clearTimeout(saveTimer);
+  if (!unsaved) return saving;
+  unsaved = false;
+  const doc = currentDoc();
+  if (!doc) return saving;
+  saving = saving
+    .then(async () => {
+      const used = usedAssets(doc);
+      await Promise.all([...used].map((id) => ensureAsset(id)));
+      await persistAssets(used);
+      await saveProject(doc, await thumbBlob(doc), [...used]);
+      set({ projects: await listProjects() });
+    })
+    .catch(() => {
+      if (!saveWarned) notify('Could not save. This device may be out of space.');
+      saveWarned = true;
+    });
+  return saving;
+}
+
+function scheduleSave(): void {
+  unsaved = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => void saveNow(), 700);
+}
+
+// --- History --------------------------------------------------------------------------------
+
+function apply(hist: H.History<Doc>, save = true): void {
+  const s = mix();
+  const doc = hist.present;
+  const sel = s.sel === null || doc.layers.some((l) => l.id === s.sel) ? s.sel : (doc.layers[doc.layers.length - 1]?.id ?? null);
+  set({ hist, sel, ...(doc.layers.length === 0 ? { tool: null } : {}) });
+  if (save) scheduleSave();
+}
+
+/** Free what the change left behind: canvases of pictures no longer shown, and anything undo cannot reach. */
+function tidy(): void {
+  const hist = mix().hist;
+  if (!hist) return;
+  squeeze(usedAssets(hist.present));
+  pruneSurfaces(new Set(hist.present.layers.map((l) => l.id)));
+  const reach = new Set<string>();
+  for (const d of H.reachable(hist)) for (const id of usedAssets(d)) reach.add(id);
+  forget(reach);
+}
+
+/** One undo step. */
+export function commit(next: Doc): void {
+  const hist = mix().hist;
+  if (!hist) return;
+  apply(H.commit(hist, next));
+  tidy();
+}
+
+/** Show a change while a slider or a drag is going; `release` makes it one undo step. */
+export function preview(next: Doc): void {
+  const hist = mix().hist;
+  if (hist) apply(H.preview(hist, next), false);
+}
+
+export function release(): void {
+  const hist = mix().hist;
+  if (hist?.held) apply(H.release(hist));
+}
+
+export function cancelLive(): void {
+  const hist = mix().hist;
+  if (hist?.held) apply(H.cancel(hist), false);
+}
+
+export function undo(): void {
+  const hist = mix().hist;
+  if (!hist || !H.canUndo(hist)) return;
+  apply(H.undo(hist));
+  tidy();
+}
+
+export function redo(): void {
+  const hist = mix().hist;
+  if (!hist || !H.canRedo(hist)) return;
+  apply(H.redo(hist));
+  tidy();
+}
+
+// --- Layers -----------------------------------------------------------------------------------
+
+export const select = (id: string | null): void => set({ sel: id });
+
+/** Change the selected layer (or the one named). `live` is for sliders and drags. */
+export function editLayer(patch: Partial<Layer>, opts: { live?: boolean; id?: string } = {}): void {
+  const doc = currentDoc();
+  const id = opts.id ?? mix().sel;
+  if (!doc || !id) return;
+  const next = patchLayer(doc, id, patch);
+  if (opts.live) preview(next);
+  else commit(next);
+}
+
+export function deleteLayer(id = mix().sel): void {
+  const doc = currentDoc();
+  if (doc && id) commit(removeLayer(doc, id));
+}
+
+export function copyLayer(id = mix().sel): void {
+  const doc = currentDoc();
+  if (!doc || !id) return;
+  if (doc.layers.length >= maxLayers()) return notify(`A mix holds up to ${maxLayers()} layers.`);
+  const copy = uid('l');
+  commit(duplicateLayer(doc, id, copy));
+  set({ sel: copy });
+}
+
+export function reorderLayer(by: number, id = mix().sel): void {
+  const doc = currentDoc();
+  if (doc && id) commit(moveLayer(doc, id, by));
+}
+
+export function flipLayer(axis: 'x' | 'y', id = mix().sel): void {
+  const l = getLayer(currentDoc(), id);
+  if (l) editLayer(axis === 'x' ? { flipX: !l.flipX } : { flipY: !l.flipY }, { id: l.id });
+}
+
+/** A quarter turn clockwise. */
+export function turnLayer(id = mix().sel): void {
+  const l = getLayer(currentDoc(), id);
+  if (l) editLayer({ rot: l.rot + Math.PI / 2 }, { id: l.id });
+}
+
+/** Put a layer back in the middle, as large as fits. */
+export function fitLayer(id = mix().sel): void {
+  const doc = currentDoc();
+  const l = getLayer(doc, id);
+  if (!doc || !l) return;
+  const box = cropRect(doc);
+  editLayer({ x: box.x + box.w / 2, y: box.y + box.h / 2, rot: 0, scale: Math.min(box.w / l.w, box.h / l.h) }, { id: l.id });
+}
+
+// --- Bringing pictures in -------------------------------------------------------------------------
+
+async function withBusy<T>(text: string, work: () => Promise<T>): Promise<T | undefined> {
+  set({ busy: { text } });
+  try {
+    return await work();
+  } finally {
+    set({ busy: null });
+  }
+}
+
+function place(sources: LayerSource[]): void {
+  const s = mix();
+  let doc = currentDoc();
+  if (sources.length === 0) return;
+  if (!doc || s.screen !== 'editor') {
+    // A new project, the size of its first photo.
+    const first = sources[0];
+    doc = newDoc(uid('p'), first.name, first.w, first.h);
+    for (const src of sources.slice(0, maxLayers())) doc = addLayer(doc, makeLayer(doc, src));
+    pruneSurfaces(new Set(doc.layers.map((l) => l.id)));
+    set({ screen: 'editor', hist: H.start(doc), sel: doc.layers[doc.layers.length - 1].id, tool: null, fitted: true, sheet: null });
+    void setCurrent(doc.id);
+    scheduleSave();
+    return;
+  }
+  let next = doc;
+  // An emptied project takes the size of the next photo.
+  if (next.layers.length === 0) next = { ...next, w: sources[0].w, h: sources[0].h, crop: null };
+  const room = maxLayers() - next.layers.length;
+  if (room <= 0) return notify(`A mix holds up to ${maxLayers()} layers.`);
+  for (const src of sources.slice(0, room)) next = addLayer(next, makeLayer(next, src));
+  if (sources.length > room) notify(`A mix holds up to ${maxLayers()} layers.`);
+  commit(next);
+  set({ sel: next.layers[next.layers.length - 1].id, sheet: null });
+  if (next.layers.length > 1) tipOnce('move', 'Drag it into place. Pull a corner to resize.');
+}
+
+/** A tip shown the first time something comes up on this device, and never again. */
+function tipOnce(key: string, text: string): void {
+  try {
+    if (localStorage.getItem(`pmb.tip.${key}`)) return;
+    localStorage.setItem(`pmb.tip.${key}`, '1');
+  } catch {
+    return;
+  }
+  notify(text);
+}
+
+/** Add photos: to the open project, or as a new one from the home screen. */
+export async function addPhotos(files: Blob[]): Promise<void> {
+  if (files.length === 0) return;
+  await withBusy(files.length > 1 ? 'Opening photos…' : 'Opening photo…', async () => {
+    const sources: LayerSource[] = [];
+    let failed = 0;
+    for (const f of files.slice(0, maxLayers())) {
+      try {
+        sources.push(await importPhoto(f, f instanceof File ? f.name : undefined));
+      } catch {
+        failed++;
+      }
+    }
+    if (failed) notify(failed === files.length ? 'That file is not a photo this browser can open.' : 'Some files could not be opened.');
+    place(sources);
+  });
+}
+
+export async function choosePhotos(): Promise<void> {
+  await addPhotos(await pickPhotos());
+}
+
+export async function pastePhoto(): Promise<void> {
+  try {
+    const blob = await clipboardImage();
+    if (blob) await addPhotos([blob]);
+    else notify('No picture to paste. Copy one first.');
+  } catch {
+    notify('Could not read the clipboard. Try Ctrl+V or ⌘V.');
+  }
+}
+
+export async function addLogo(id: string): Promise<void> {
+  await withBusy('Adding logo…', async () => {
+    try {
+      place([await importLogo(id)]);
+    } catch {
+      notify('Could not add that logo.');
+    }
+  });
+}
+
+// --- Tools -------------------------------------------------------------------------------------------
+
+/** Fetch and start the cut-out model, once. */
+export function prepareAi(): void {
+  const { ai } = mix();
+  if (ai === 'loading' || ai === 'ready') return;
+  set({ ai: 'loading' });
+  warmUp().then(
+    () => set({ ai: 'ready' }),
+    () => {
+      set({ ai: 'failed', cutMode: 'brush' });
+      notify('Smart cut-out could not start here. The brush still works.');
+    },
+  );
+}
+
+export function setTool(tool: Tool | null): void {
+  const s = mix();
+  const next = tool === s.tool ? null : tool;
+  if (next && next !== 'crop' && !s.sel) return;
+  cancelLive();
+  set({ tool: next, paintFx: false });
+  if (next === 'cut' && s.cutMode === 'smart') prepareAi();
+  if (next === 'fill' || next === 'looks' || next === 'adjust') warmPixels();
+}
+
+export function applyCrop(r: Rect | null, live = false): void {
+  const doc = currentDoc();
+  if (!doc) return;
+  const next = setCrop(doc, r);
+  if (live) preview(next);
+  else commit(next);
+}
+
+export function setCropAspect(aspect: number | null): void {
+  const doc = currentDoc();
+  set({ cropAspect: aspect });
+  if (doc && aspect) commit(setCrop(doc, cropToAspect(doc, aspect)));
+}
+
+// --- Projects ------------------------------------------------------------------------------------------
+
+export async function openProject(id: string): Promise<boolean> {
+  await saveNow();
+  const doc = await loadProject(id);
+  if (!doc) {
+    notify('That mix could not be opened.');
+    return false;
+  }
+  clearAssets();
+  pruneSurfaces(new Set());
+  forget(new Set());
+  set({ screen: 'editor', hist: H.start(doc), sel: doc.layers[doc.layers.length - 1]?.id ?? null, tool: null, fitted: true, sheet: null, paintFx: false });
+  void setCurrent(id);
+  for (const a of usedAssets(doc)) void ensureAsset(a);
+  return true;
+}
+
+/** Back to the list of projects. */
+export async function closeProject(): Promise<void> {
+  cancelLive();
+  await saveNow();
+  set({ screen: 'home', hist: null, sel: null, tool: null, sheet: null, projects: await listProjects() });
+  clearAssets();
+  pruneSurfaces(new Set());
+  forget(new Set());
+  void setCurrent(null);
+}
+
+export function renameOpen(name: string): void {
+  const hist = mix().hist;
+  if (!hist) return;
+  // A name is not something to undo: it changes in place.
+  const rename = (d: Doc): Doc => ({ ...d, name });
+  set({ hist: { ...hist, present: rename(hist.present), held: hist.held ? rename(hist.held) : null } });
+  scheduleSave();
+}
+
+export async function renameListed(id: string, name: string): Promise<void> {
+  await renameProject(id, name.trim() || 'Untitled');
+  set({ projects: await listProjects() });
+}
+
+const pendingDeletes = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Remove a project from the list. It is really deleted a few seconds later, unless undone. */
+export function removeProject(id: string): void {
+  set({ projects: mix().projects.filter((p) => p.id !== id) });
+  const finish = (): void => {
+    pendingDeletes.delete(id);
+    void deleteProject(id);
+  };
+  pendingDeletes.set(id, setTimeout(finish, 7000));
+  notify('Mix deleted.', {
+    label: 'Undo',
+    run: () => {
+      clearTimeout(pendingDeletes.get(id));
+      pendingDeletes.delete(id);
+      void listProjects().then((projects) => set({ projects: projects.filter((p) => !pendingDeletes.has(p.id)) }));
+      dismissNotice();
+    },
+  });
+}
+
+let started = false;
+
+/** Read what is stored and go to the project that was open last, or to the list. */
+export async function boot(): Promise<void> {
+  if (started) return;
+  started = true;
+  const bump = (): void => set({ tick: mix().tick + 1 });
+  onAssetReady(bump);
+  onSurfaceReady(bump);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void saveNow();
+  });
+  window.addEventListener('pagehide', () => void saveNow());
+  try {
+    const [projects, current] = await Promise.all([listProjects(), getCurrent()]);
+    set({ projects });
+    if (current && projects.some((p) => p.id === current) && (await openProject(current))) return;
+  } catch {
+    notify('This browser is not letting the page store anything, so mixes will not be kept.');
+  }
+  if (mix().screen === 'loading') set({ screen: 'home' });
+}

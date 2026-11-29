@@ -78,8 +78,6 @@ export interface Doc {
   updatedAt: number;
 }
 
-export const MAX_LAYERS = 8;
-
 let counter = 0;
 /** Short unique id. */
 export function uid(prefix = ''): string {

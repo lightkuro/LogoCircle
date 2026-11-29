@@ -1,0 +1,710 @@
+/* Photo Mix, version B. Built on LogoCircle's tokens and controls (styles/app.css); only what is new lives here. */
+
+.pmb {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* --- Canvas ------------------------------------------------------------------------- */
+.pmb-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: default;
+  outline: none;
+}
+.pmb-stage[data-pan='true'] {
+  cursor: grab;
+}
+.pmb-stage[data-paint='smart'] {
+  cursor: crosshair;
+}
+.pmb-stage[data-busy] {
+  cursor: progress;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmb-stage[data-paint='brush'],
+  .pmb-stage[data-paint='fill'],
+  .pmb-stage[data-paint='fx'] {
+    cursor: none;
+  }
+}
+.pmb-checker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background-color: var(--checker-a);
+  background-image: linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%), linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+  box-shadow: 0 0 0 1px var(--border), 0 10px 40px rgba(0, 0, 0, 0.12);
+}
+.pmb-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.pmb-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.pmb-overlay .pmb-halo {
+  fill: none;
+  stroke: var(--select-halo);
+  stroke-width: 3.6px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pmb-overlay .pmb-line {
+  fill: none;
+  stroke: var(--select);
+  stroke-width: 1.3px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pmb-overlay .pmb-handle {
+  fill: #fff;
+  stroke: var(--select);
+  stroke-width: 1.3px;
+}
+.pmb-snap line {
+  stroke: var(--snap);
+  stroke-width: 1px;
+}
+.pmb-crop-dim {
+  fill: var(--bg);
+  opacity: 0.74;
+}
+.pmb-crop-third line {
+  stroke: #fff;
+  stroke-width: 1px;
+  opacity: 0.45;
+}
+.pmb-trail .pmb-halo {
+  stroke-width: 7px;
+}
+.pmb-trail .pmb-line {
+  stroke-width: 3px;
+}
+
+/* --- Top bar -------------------------------------------------------------------------- */
+.pmb-top {
+  z-index: 12;
+}
+.pmb-top .bar {
+  min-height: 50px;
+}
+.pmb-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px 0 6px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform 160ms var(--ease-out), background-color 120ms ease;
+}
+.pmb-home-link:active {
+  transform: scale(0.97);
+  background: var(--pressed);
+}
+.pmb-home-link svg {
+  width: 20px;
+  height: 20px;
+}
+.pmb-home-link .pmb-mark {
+  width: 24px;
+  height: 24px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmb-home-link:hover {
+    background: var(--hover);
+  }
+}
+a.ib {
+  text-decoration: none;
+}
+.pmb-name {
+  width: 150px;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  min-width: 0;
+}
+.pmb-name:focus {
+  background: var(--sunken);
+}
+.pmb-switch-slot {
+  display: flex;
+  align-items: center;
+  padding: 0 2px;
+}
+.pmb-switch-slot .seg button {
+  height: 32px;
+  padding: 0 10px;
+}
+
+/* --- Layers, down the right edge -------------------------------------------------------- */
+.pmb-strip {
+  position: absolute;
+  top: calc(var(--safe-top) + 72px);
+  right: calc(var(--safe-right) + 10px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 300px);
+  min-height: 52px;
+}
+.pmb-strip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 3px;
+  margin: -3px;
+}
+.pmb-strip-list::-webkit-scrollbar {
+  display: none;
+}
+.pmb-layer {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  overflow: hidden;
+  background-color: var(--checker-a);
+  background-image: linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%), linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 5px 5px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+.pmb-layer:active {
+  transform: scale(0.94);
+}
+.pmb-layer[data-active='true'] {
+  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--accent);
+}
+.pmb-layer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pmb-layer[data-hidden='true'] canvas {
+  opacity: 0.3;
+}
+.pmb-layer-badge {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+.pmb-layer-badge svg {
+  width: 18px;
+  height: 18px;
+}
+.pmb-layer-more {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.pmb-layer-more svg {
+  width: 12px;
+  height: 12px;
+}
+.pmb-menu {
+  width: 224px;
+  padding: 5px;
+}
+
+/* --- Tools and their panel, along the bottom ---------------------------------------------- */
+.pmb-bottom {
+  z-index: 11;
+}
+.pmb-dock {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  max-width: 100%;
+}
+.pmb-panel {
+  width: min(540px, 100%);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pmb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  min-width: 0;
+}
+.pmb-row-label {
+  flex-shrink: 0;
+  width: 62px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.pmb-row .seg {
+  flex: 1;
+  min-width: 0;
+}
+.pmb-row .seg button {
+  padding: 0 8px;
+}
+.pmb-chips {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 42px;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+.pmb-chips .chip {
+  height: 36px;
+  padding: 0 11px;
+}
+.pmb-chip-dot {
+  width: 5px;
+  height: 5px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.7;
+}
+.pmb-spacer {
+  flex: 1;
+}
+.pmb-looks {
+  display: flex;
+  gap: 4px;
+  margin: 0 -6px;
+  padding: 4px 6px 2px;
+}
+.pmb-look {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 64px;
+  padding: 4px 0 2px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--muted);
+  transition: transform 160ms var(--ease-out);
+}
+.pmb-look:active {
+  transform: scale(0.95);
+}
+.pmb-look canvas {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--border);
+  transition: box-shadow 160ms var(--ease-out);
+}
+.pmb-look[data-active='true'] {
+  color: var(--text);
+}
+.pmb-look[data-active='true'] canvas {
+  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--accent);
+}
+
+/* --- Messages --------------------------------------------------------------------------------- */
+.pmb-msg {
+  z-index: 13;
+}
+/* Wide screens: in the gap between the two top bars. */
+@media (min-width: 1100px) {
+  html[data-layout='desktop'] .pmb-msg {
+    top: calc(var(--safe-top) + 18px);
+    left: 360px;
+    right: 360px;
+  }
+}
+.pmb-msg .hint-pill {
+  align-items: center;
+  pointer-events: auto;
+}
+.pmb-msg .hint-pill[data-strong] {
+  color: var(--text);
+}
+.pmb-msg-action {
+  margin: -4px -6px -4px 4px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.pmb-progress {
+  width: 54px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--pressed);
+  overflow: hidden;
+}
+.pmb-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 200ms linear;
+}
+.pmb-spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--pressed);
+  border-top-color: var(--text);
+  animation: pmb-spin 700ms linear infinite;
+  flex-shrink: 0;
+}
+@keyframes pmb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pmb-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.pmb-empty > div {
+  pointer-events: auto;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.pmb-veil {
+  position: fixed;
+  inset: 10px;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--border-strong);
+  border-radius: 24px;
+  background: var(--surface);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font-size: 17px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+/* --- Projects ------------------------------------------------------------------------------------ */
+.pmb-home {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(var(--safe-top) + 92px) calc(var(--safe-right) + 18px) calc(var(--safe-bottom) + 40px) calc(var(--safe-left) + 18px);
+}
+.pmb-home-inner {
+  max-width: 980px;
+  margin: 0 auto;
+}
+.pmb-home h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.pmb-tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.pmb-sub {
+  margin: 6px 0 22px;
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.pmb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 14px;
+}
+.pmb-new,
+.pmb-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  min-height: 190px;
+  text-align: left;
+}
+.pmb-new {
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  border: 1.5px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  text-align: center;
+  transition: transform 160ms var(--ease-out), background-color 120ms ease;
+}
+.pmb-new:active {
+  transform: scale(0.98);
+  background: var(--pressed);
+}
+.pmb-new svg {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+}
+.pmb-new b {
+  font-size: 15px;
+  font-weight: 650;
+}
+.pmb-new span {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.pmb-card {
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.pmb-card-open {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  transition: transform 160ms var(--ease-out);
+}
+.pmb-card-open:active {
+  transform: scale(0.98);
+}
+.pmb-card-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--sunken);
+  display: block;
+}
+.pmb-card-text {
+  padding: 10px 44px 12px 12px;
+  min-width: 0;
+}
+.pmb-card-name {
+  font-size: 14px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmb-card-meta {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pmb-card-more {
+  position: absolute;
+  right: 4px;
+  bottom: 6px;
+}
+.pmb-card .field {
+  height: 36px;
+  margin: 8px;
+  width: calc(100% - 16px);
+  font-size: 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmb-new:hover {
+    background: var(--hover);
+  }
+}
+.pmb-foot {
+  margin-top: 26px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* --- Sheets ----------------------------------------------------------------------------------------- */
+.pmb-export-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 200px;
+  margin: 4px auto 6px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--border);
+  background-color: var(--checker-a);
+  background-image: linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%), linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 6px 6px;
+}
+.pmb-export-size {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pmb-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.pmb-actions .btn {
+  flex: 1;
+}
+.pmb-sheet .seg {
+  display: grid;
+  width: 100%;
+}
+.pmb-logos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+  padding: 4px 0;
+}
+.pmb-logo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--sunken);
+  font-size: 12px;
+  font-weight: 550;
+  transition: transform 160ms var(--ease-out);
+}
+.pmb-logo:active {
+  transform: scale(0.96);
+}
+.pmb-logo img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 9px;
+  background: #fff;
+}
+.pmb-logo span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmb-note {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.pmb-note a {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* --- Phones --------------------------------------------------------------------------------------------- */
+html[data-layout='phone'] .pmb-top {
+  left: calc(var(--safe-left) + 8px);
+  right: calc(var(--safe-right) + 8px);
+  gap: 6px;
+}
+html[data-layout='phone'] .pmb-top .bar {
+  padding: 4px;
+  gap: 0;
+}
+html[data-layout='phone'] .pmb-strip {
+  right: calc(var(--safe-right) + 8px);
+  top: calc(var(--safe-top) + 68px);
+  padding: 5px;
+}
+/* The hint keeps clear of the layers on the right. */
+html[data-layout='phone'] .pmb-msg {
+  right: calc(var(--safe-right) + 70px);
+}
+html[data-layout='phone'] .pmb-panel {
+  padding: 6px 10px;
+}
+html[data-layout='phone'] .pmb-row {
+  min-height: 40px;
+}
+html[data-layout='phone'] .pmb-row-label {
+  width: 54px;
+}
+html[data-layout='phone'] .pmb-home {
+  padding-left: calc(var(--safe-left) + 14px);
+  padding-right: calc(var(--safe-right) + 14px);
+}
+html[data-layout='phone'] .pmb-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+/* A phone on its side: little height, so the panel and the tools share one row. */
+html[data-layout='side'] .pmb-bottom {
+  flex-direction: row;
+  justify-content: center;
+  align-items: flex-end;
+  left: calc(var(--safe-left) + 8px);
+  right: calc(var(--safe-right) + 70px);
+}
+html[data-layout='side'] .pmb-panel {
+  width: min(380px, 50%);
+}
+html[data-layout='side'] .pmb-strip {
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 90px);
+}

@@ -11,7 +11,7 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
-    version: '1.21',
+    version: '1.22',
     date: '30 Nov 2026',
     changes: [
       'Photo Mix is now PhotoCircle Mix, and it is in the LogoCircle menu in Classic mode too',
@@ -19,6 +19,16 @@ export const CHANGELOG: Release[] = [
       'Cut out: Smart brush and Smart lasso, with what was found shown in green or red; Review first to check before it applies; removed parts in red or faded; softness belongs to the brush',
       'Fill shows exactly what it will remove, and can wait until you press Fill',
       'My mixes goes back to the photo you were on. The earlier versions A and B are still there to compare',
+    ],
+  },
+  {
+    version: '1.21',
+    date: '30 Nov 2026',
+    changes: [
+      'A small label at the top says what is selected: an outline (and which), a colored shape (and its color), text, a photo, a group, or a mix',
+      'Modes that change what a tap does show there too, like Selecting, One at a time or Move points; tap the label to end the mode',
+      'Paste here is in every right-click and press-and-hold menu, and pastes right where the menu was opened',
+      'Phones: Options keeps the flips together under Flip, and has Order (bring forward, send back) for colored shapes',
     ],
   },
   {

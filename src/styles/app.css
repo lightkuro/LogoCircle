@@ -1554,6 +1554,103 @@ html[data-layout='phone'] .tool {
   flex-shrink: 0;
   margin-top: 1px;
 }
+/* What is selected, and any mode that changes what a tap does: a small label under the top bar. */
+.status-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 6px 13px;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.status-pill[data-mode] {
+  padding: 5px 12px 6px 5px;
+  align-items: flex-start;
+}
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.status-title {
+  font-weight: 650;
+  color: var(--text);
+}
+.status-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.status-title + .status-detail::before {
+  content: '·';
+  margin-right: 7px;
+}
+.status-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.status-swatch {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--swatch-ring);
+}
+/* The mode itself: dark, so it can't be missed, and tapping it ends the mode. */
+.status-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px 0 10px;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  pointer-events: auto;
+  transition: transform 160ms var(--ease-out);
+}
+.status-mode:active {
+  transform: scale(0.95);
+}
+.status-mode svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.75;
+}
+/* a finger needs more than the badge itself to aim at */
+@media (pointer: coarse) {
+  .status-mode {
+    position: relative;
+  }
+  .status-mode::after {
+    content: '';
+    position: absolute;
+    inset: -9px -6px;
+  }
+}
+.status-hint {
+  padding-left: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
 .rise-down {
   animation: rise-down 220ms var(--ease-out);
 }
@@ -1971,8 +2068,12 @@ html[data-layout='side'] .dialog[data-place='top-right'] {
 .menu-item .menu-fold[data-open] {
   transform: rotate(180deg);
 }
-.menu-item.menu-inner {
+.menu-item.menu-inner,
+.fold-rows .menu-item {
   padding-left: 22px;
+}
+.bar-menu .menu-item[data-open] {
+  background: var(--hover);
 }
 
 /* Folded colors: one dot in the lower corner, just above the bars along the bottom. */

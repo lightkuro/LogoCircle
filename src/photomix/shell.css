@@ -1,9 +1,12 @@
 /* Shared by both Photo Mix versions: only the A/B toggle and the first loading screen. */
 .pm-switch .seg {
   min-width: 84px;
+  /* three choices of different widths: each as wide as its word */
+  grid-auto-columns: auto;
 }
 .pm-switch .seg button {
   min-width: 36px;
+  padding: 0 11px;
 }
 .pm-loading {
   position: fixed;

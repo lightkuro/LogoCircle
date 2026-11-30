@@ -277,17 +277,17 @@ async function desktop(browser) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
-  // In from LogoCircle: the menu shows Photo Mix only in Advanced, and going there saves the logo first.
+  // In from LogoCircle: the menu opens PhotoCircle Mix (the main version; this run then picks B), saving the logo first.
   await page.goto(`${BASE}/`);
   await page.getByRole('radio', { name: 'Advanced' }).click();
   await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByText('Photo Mix (experimental)').click();
+  await page.getByText('PhotoCircle Mix (experimental)').click();
   await page.waitForURL(/\/photo/);
   await page.getByRole('radio', { name: 'B', exact: true }).click();
   await page.waitForFunction(() => window.__pmb?.mix().screen === 'home');
   check(page.url().includes('v=b'), 'reached from the LogoCircle menu, version B picked');
   check(await page.getByRole('link', { name: 'Back to LogoCircle' }).isVisible(), 'home has a way back to LogoCircle');
-  check(await page.getByRole('radiogroup', { name: 'Photo Mix version' }).isVisible(), 'home shows the A/B switch');
+  check(await page.getByRole('radiogroup', { name: 'PhotoCircle Mix version' }).isVisible(), 'home shows the A/B switch');
   await snap(page, 'desktop-01-home-empty');
 
   // A new project from a photo.
@@ -683,7 +683,7 @@ async function phone(browser) {
     })),
   );
   check(boxes.length >= 12 && boxes.every((b) => b.r.left >= 0 && b.r.right <= vw && b.r.width >= 36 && b.r.height >= 32), 'every bar control is on screen and finger-sized');
-  check(await page.getByRole('radiogroup', { name: 'Photo Mix version' }).isVisible(), 'the A/B switch is in the top bar');
+  check(await page.getByRole('radiogroup', { name: 'PhotoCircle Mix version' }).isVisible(), 'the A/B switch is in the top bar');
   check((await page.getByRole('link', { name: 'Back to LogoCircle' }).getAttribute('href')) === '/', 'so is the way back to LogoCircle');
 
   // The picture is fitted between the bars.

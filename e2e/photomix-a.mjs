@@ -94,15 +94,11 @@ async function desktop(browser) {
   await page.waitForTimeout(800);
   await page.evaluate(() => window.__lc.commit({ ...window.__lc.doc(), name: 'Test logo', updatedAt: Date.now() }));
   await page.waitForTimeout(1200);
-  // the way in: LogoCircle's menu, in Advanced mode only
+  // the way in: LogoCircle's menu (which opens the main version; this test then goes to A)
   await page.getByRole('button', { name: 'Menu' }).click();
-  check(!(await page.getByText('Photo Mix (experimental)').isVisible()), 'Classic mode has no Photo Mix in the menu');
-  await page.keyboard.press('Escape');
-  await page.getByRole('radio', { name: 'Advanced' }).click();
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByText('Photo Mix (experimental)').click();
+  await page.getByText('PhotoCircle Mix (experimental)').click();
   await page.waitForURL(/\/photo/);
-  check(true, 'Advanced mode menu opens Photo Mix');
+  check(true, 'the LogoCircle menu opens PhotoCircle Mix');
   await page.goto(`${BASE}/photo?v=a`);
   await page.getByRole('heading', { name: 'Photo Mix' }).waitFor();
   await page.screenshot({ path: join(shots, 'd0-empty.png') });

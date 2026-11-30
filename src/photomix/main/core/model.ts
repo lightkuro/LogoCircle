@@ -1,0 +1,414 @@
+/**
+ * The Photo Mix project: a canvas with a few photos stacked as layers.
+ *
+ * Pixels never live in the project. A layer points at stored pictures by id (its photo, the
+ * mask that cuts it out, the mask that says where its look applies), so a project is a small
+ * plain object that is cheap to copy for undo and to save.
+ */
+
+export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'soft-light' | 'hard-light' | 'darken' | 'lighten' | 'difference' | 'color' | 'luminosity';
+
+/** Sliders, each from -100 to 100, 0 leaves the photo alone. */
+export interface Adjust {
+  exposure: number;
+  contrast: number;
+  highlights: number;
+  shadows: number;
+  saturation: number;
+  warmth: number;
+}
+
+export const NO_ADJUST: Adjust = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, warmth: 0 };
+export const ADJUST_KEYS = ['exposure', 'contrast', 'highlights', 'shadows', 'saturation', 'warmth'] as const;
+export type AdjustKey = (typeof ADJUST_KEYS)[number];
+
+export interface LookRef {
+  id: string;
+  /** 0 to 1: how much of the look. */
+  amount: number;
+}
+
+export interface Layer {
+  id: string;
+  name: string;
+  kind: 'photo' | 'logo';
+  /** The picture, and its size in pixels. */
+  src: string;
+  w: number;
+  h: number;
+  /** Cut-out: what is kept. Null keeps everything. */
+  mask: string | null;
+  /** Softens the cut-out edge, in the picture's pixels. */
+  feather: number;
+  /** Where the look and adjustments apply. Null is everywhere. */
+  fxMask: string | null;
+  /** Centre on the canvas, size, turn (radians) and flips. */
+  x: number;
+  y: number;
+  scale: number;
+  rot: number;
+  flipX: boolean;
+  flipY: boolean;
+  opacity: number;
+  blend: BlendMode;
+  hidden: boolean;
+  adjust: Adjust;
+  look: LookRef | null;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Doc {
+  v: 1;
+  id: string;
+  name: string;
+  /** The canvas, set by the first photo. */
+  w: number;
+  h: number;
+  /** The part that is kept. Null is the whole canvas. Never destroys anything. */
+  crop: Rect | null;
+  /** Bottom first. */
+  layers: Layer[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+let counter = 0;
+/** Short unique id. */
+export function uid(prefix = ''): string {
+  counter = (counter + 1) % 1296;
+  return (
+    prefix +
+    Date.now().toString(36) +
+    counter.toString(36).padStart(2, '0') +
+    Math.floor(Math.random() * 46656)
+      .toString(36)
+      .padStart(3, '0')
+  );
+}
+
+// --- Geometry ------------------------------------------------------------------------
+
+/** Affine matrix [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f (as canvas does). */
+export type Mat = [number, number, number, number, number, number];
+
+export const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
+
+export function mul(m: Mat, n: Mat): Mat {
+  return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+}
+
+export function invert(m: Mat): Mat {
+  const det = m[0] * m[3] - m[1] * m[2];
+  if (Math.abs(det) < 1e-12) return [...IDENTITY];
+  const a = m[3] / det;
+  const b = -m[1] / det;
+  const c = -m[2] / det;
+  const d = m[0] / det;
+  return [a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
+}
+
+export function apply(m: Mat, x: number, y: number): { x: number; y: number } {
+  return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
+}
+
+/** From a layer's own pixels to the canvas. */
+export function layerMatrix(l: Pick<Layer, 'x' | 'y' | 'scale' | 'rot' | 'flipX' | 'flipY' | 'w' | 'h'>): Mat {
+  const cos = Math.cos(l.rot);
+  const sin = Math.sin(l.rot);
+  const sx = l.scale * (l.flipX ? -1 : 1);
+  const sy = l.scale * (l.flipY ? -1 : 1);
+  const a = cos * sx;
+  const b = sin * sx;
+  const c = -sin * sy;
+  const d = cos * sy;
+  return [a, b, c, d, l.x - (a * l.w) / 2 - (c * l.h) / 2, l.y - (b * l.w) / 2 - (d * l.h) / 2];
+}
+
+/** The four corners of a layer on the canvas: top-left, top-right, bottom-right, bottom-left of its own picture. */
+export function layerCorners(l: Layer): { x: number; y: number }[] {
+  const m = layerMatrix(l);
+  return [apply(m, 0, 0), apply(m, l.w, 0), apply(m, l.w, l.h), apply(m, 0, l.h)];
+}
+
+/** A canvas point in a layer's own pixels. */
+export function toLayer(l: Layer, x: number, y: number): { x: number; y: number } {
+  return apply(invert(layerMatrix(l)), x, y);
+}
+
+export function insideLayer(l: Layer, x: number, y: number): boolean {
+  const p = toLayer(l, x, y);
+  return p.x >= 0 && p.y >= 0 && p.x <= l.w && p.y <= l.h;
+}
+
+// --- Building and changing a project ----------------------------------------------------
+
+export function newDoc(id: string, name: string, w: number, h: number, now = Date.now()): Doc {
+  return { v: 1, id, name, w, h, crop: null, layers: [], createdAt: now, updatedAt: now };
+}
+
+export interface LayerSource {
+  id: string;
+  name: string;
+  kind: Layer['kind'];
+  src: string;
+  w: number;
+  h: number;
+}
+
+/**
+ * A new layer for this project, placed in the middle of what is kept. The first one covers
+ * the canvas; later ones come in smaller so the photo under them still shows.
+ */
+export function makeLayer(doc: Doc, s: LayerSource): Layer {
+  const box = cropRect(doc);
+  const first = doc.layers.length === 0;
+  const fit = Math.min(box.w / s.w, box.h / s.h);
+  const scale = first ? 1 : Math.min(1, fit * (s.kind === 'logo' ? 0.5 : 0.7)) || 1;
+  return {
+    id: s.id,
+    name: s.name,
+    kind: s.kind,
+    src: s.src,
+    w: s.w,
+    h: s.h,
+    mask: null,
+    feather: 0,
+    fxMask: null,
+    x: box.x + box.w / 2,
+    y: box.y + box.h / 2,
+    scale: first ? Math.min(doc.w / s.w, doc.h / s.h) : scale,
+    rot: 0,
+    flipX: false,
+    flipY: false,
+    opacity: 1,
+    blend: 'normal',
+    hidden: false,
+    adjust: { ...NO_ADJUST },
+    look: null,
+  };
+}
+
+const touch = (doc: Doc, layers: Layer[]): Doc => ({ ...doc, layers, updatedAt: Date.now() });
+
+export function addLayer(doc: Doc, layer: Layer): Doc {
+  return touch(doc, [...doc.layers, layer]);
+}
+
+export function getLayer(doc: Doc | null, id: string | null): Layer | undefined {
+  return id && doc ? doc.layers.find((l) => l.id === id) : undefined;
+}
+
+export function patchLayer(doc: Doc, id: string, patch: Partial<Layer>): Doc {
+  let changed = false;
+  const layers = doc.layers.map((l) => {
+    if (l.id !== id) return l;
+    changed = true;
+    return { ...l, ...patch };
+  });
+  return changed ? touch(doc, layers) : doc;
+}
+
+export function removeLayer(doc: Doc, id: string): Doc {
+  const layers = doc.layers.filter((l) => l.id !== id);
+  return layers.length === doc.layers.length ? doc : touch(doc, layers);
+}
+
+/** Move a layer up (+1) or down (-1) the stack; stays put at either end. */
+export function moveLayer(doc: Doc, id: string, by: number): Doc {
+  const i = doc.layers.findIndex((l) => l.id === id);
+  if (i < 0) return doc;
+  const j = Math.max(0, Math.min(doc.layers.length - 1, i + by));
+  if (i === j) return doc;
+  const layers = doc.layers.slice();
+  const [l] = layers.splice(i, 1);
+  layers.splice(j, 0, l);
+  return touch(doc, layers);
+}
+
+/** A copy just above the original, nudged so it can be seen. */
+export function duplicateLayer(doc: Doc, id: string, newId: string): Doc {
+  const i = doc.layers.findIndex((l) => l.id === id);
+  if (i < 0) return doc;
+  const l = doc.layers[i];
+  const step = Math.max(doc.w, doc.h) * 0.03;
+  const copy: Layer = { ...l, id: newId, adjust: { ...l.adjust }, look: l.look ? { ...l.look } : null, x: l.x + step, y: l.y + step };
+  const layers = doc.layers.slice();
+  layers.splice(i + 1, 0, copy);
+  return touch(doc, layers);
+}
+
+// --- Crop ------------------------------------------------------------------------------
+
+export function cropRect(doc: Pick<Doc, 'w' | 'h' | 'crop'>): Rect {
+  return doc.crop ?? { x: 0, y: 0, w: doc.w, h: doc.h };
+}
+
+const MIN_CROP = 16;
+
+/** Keep a crop inside the canvas and not vanishingly small. */
+export function clampCrop(doc: Pick<Doc, 'w' | 'h'>, r: Rect): Rect {
+  const w = Math.max(Math.min(MIN_CROP, doc.w), Math.min(doc.w, r.w));
+  const h = Math.max(Math.min(MIN_CROP, doc.h), Math.min(doc.h, r.h));
+  const x = Math.max(0, Math.min(doc.w - w, r.x));
+  const y = Math.max(0, Math.min(doc.h - h, r.y));
+  return { x, y, w, h };
+}
+
+export function setCrop(doc: Doc, r: Rect | null): Doc {
+  if (!r) return doc.crop ? { ...doc, crop: null, updatedAt: Date.now() } : doc;
+  const c = clampCrop(doc, r);
+  const whole = c.x < 0.5 && c.y < 0.5 && c.w > doc.w - 0.5 && c.h > doc.h - 0.5;
+  return { ...doc, crop: whole ? null : c, updatedAt: Date.now() };
+}
+
+/** The largest crop of a given shape (width / height) that fits, centred on the current one. */
+export function cropToAspect(doc: Doc, aspect: number): Rect {
+  const cur = cropRect(doc);
+  const cx = cur.x + cur.w / 2;
+  const cy = cur.y + cur.h / 2;
+  let w = doc.w;
+  let h = w / aspect;
+  if (h > doc.h) {
+    h = doc.h;
+    w = h * aspect;
+  }
+  return clampCrop(doc, { x: cx - w / 2, y: cy - h / 2, w, h });
+}
+
+export type CropHandle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw' | 'move';
+
+/**
+ * Drag a crop handle by (dx, dy) from where the crop started. With an aspect, the shape is
+ * kept and the opposite corner (or the middle of the opposite edge) stays where it is.
+ */
+export function dragCrop(doc: Pick<Doc, 'w' | 'h'>, start: Rect, handle: CropHandle, dx: number, dy: number, aspect: number | null): Rect {
+  if (handle === 'move') {
+    return clampCrop(doc, { ...start, x: start.x + dx, y: start.y + dy });
+  }
+  let l = start.x;
+  let t = start.y;
+  let r = start.x + start.w;
+  let b = start.y + start.h;
+  const min = Math.min(MIN_CROP, doc.w, doc.h);
+  if (handle.includes('w')) l = Math.max(0, Math.min(r - min, l + dx));
+  if (handle.includes('e')) r = Math.min(doc.w, Math.max(l + min, r + dx));
+  if (handle.includes('n')) t = Math.max(0, Math.min(b - min, t + dy));
+  if (handle.includes('s')) b = Math.min(doc.h, Math.max(t + min, b + dy));
+  if (aspect) {
+    // The fixed point: the opposite corner, or the centre of the side that is not moving.
+    const ax = handle.includes('w') ? start.x + start.w : handle.includes('e') ? start.x : start.x + start.w / 2;
+    const ay = handle.includes('n') ? start.y + start.h : handle.includes('s') ? start.y : start.y + start.h / 2;
+    let w = r - l;
+    let h = b - t;
+    if (handle === 'n' || handle === 's') w = h * aspect;
+    else if (handle === 'e' || handle === 'w') h = w / aspect;
+    else if (w / h > aspect) w = h * aspect;
+    else h = w / aspect;
+    // Room around the fixed point, so the shape survives the canvas edge.
+    const roomW = handle.includes('w') ? ax : handle.includes('e') ? doc.w - ax : 2 * Math.min(ax, doc.w - ax);
+    const roomH = handle.includes('n') ? ay : handle.includes('s') ? doc.h - ay : 2 * Math.min(ay, doc.h - ay);
+    const k = Math.min(1, roomW / w, roomH / h);
+    w *= k;
+    h *= k;
+    l = handle.includes('w') ? ax - w : handle.includes('e') ? ax : ax - w / 2;
+    t = handle.includes('n') ? ay - h : handle.includes('s') ? ay : ay - h / 2;
+    return { x: l, y: t, w, h };
+  }
+  return { x: l, y: t, w: r - l, h: b - t };
+}
+
+// --- What a project needs kept ------------------------------------------------------------
+
+/** Every stored picture this project points at. */
+export function usedAssets(doc: Doc): Set<string> {
+  const ids = new Set<string>();
+  for (const l of doc.layers) {
+    ids.add(l.src);
+    if (l.mask) ids.add(l.mask);
+    if (l.fxMask) ids.add(l.fxMask);
+  }
+  return ids;
+}
+
+export function isPlain(a: Adjust): boolean {
+  return ADJUST_KEYS.every((k) => !a[k]);
+}
+
+/** Everything that decides a layer's own pixels (not where it sits or how it blends). */
+export function pixelKey(l: Layer): string {
+  const look = l.look && l.look.amount > 0 ? `${l.look.id}:${l.look.amount}` : '';
+  const adj = isPlain(l.adjust) ? '' : ADJUST_KEYS.map((k) => l.adjust[k]).join(',');
+  return [l.src, l.mask ?? '', l.mask ? l.feather : 0, adj || look ? (l.fxMask ?? '') : '', adj, look].join('|');
+}
+
+/** True when a layer is just its picture: nothing cut, nothing adjusted. */
+export function isUntouched(l: Layer): boolean {
+  return !l.mask && isPlain(l.adjust) && !(l.look && l.look.amount > 0);
+}
+
+// --- Reading a saved project -----------------------------------------------------------------
+
+const BLENDS: BlendMode[] = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'hard-light', 'darken', 'lighten', 'difference', 'color', 'luminosity'];
+const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const str = (v: unknown, fallback: string): string => (typeof v === 'string' ? v : fallback);
+
+/** Make whatever was stored safe to use, or null when it is not a project at all. */
+export function normalizeDoc(raw: unknown): Doc | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !Array.isArray(r.layers)) return null;
+  const w = Math.max(1, Math.round(num(r.w, 0)));
+  const h = Math.max(1, Math.round(num(r.h, 0)));
+  if (!(w > 1 && h > 1)) return null;
+  const layers: Layer[] = [];
+  for (const item of r.layers as unknown[]) {
+    if (!item || typeof item !== 'object') continue;
+    const l = item as Record<string, unknown>;
+    if (typeof l.id !== 'string' || typeof l.src !== 'string') continue;
+    const lw = num(l.w, 0);
+    const lh = num(l.h, 0);
+    if (!(lw >= 1 && lh >= 1)) continue;
+    const a = (l.adjust && typeof l.adjust === 'object' ? l.adjust : {}) as Record<string, unknown>;
+    const adjust = { ...NO_ADJUST };
+    for (const k of ADJUST_KEYS) adjust[k] = Math.max(-100, Math.min(100, num(a[k], 0)));
+    const look = l.look && typeof l.look === 'object' ? (l.look as Record<string, unknown>) : null;
+    layers.push({
+      id: l.id,
+      name: str(l.name, 'Photo'),
+      kind: l.kind === 'logo' ? 'logo' : 'photo',
+      src: l.src,
+      w: lw,
+      h: lh,
+      mask: typeof l.mask === 'string' ? l.mask : null,
+      feather: Math.max(0, num(l.feather, 0)),
+      fxMask: typeof l.fxMask === 'string' ? l.fxMask : null,
+      x: num(l.x, w / 2),
+      y: num(l.y, h / 2),
+      scale: Math.max(0.005, num(l.scale, 1)),
+      rot: num(l.rot, 0),
+      flipX: l.flipX === true,
+      flipY: l.flipY === true,
+      opacity: Math.max(0, Math.min(1, num(l.opacity, 1))),
+      blend: BLENDS.includes(l.blend as BlendMode) ? (l.blend as BlendMode) : 'normal',
+      hidden: l.hidden === true,
+      adjust,
+      look: look && typeof look.id === 'string' ? { id: look.id, amount: Math.max(0, Math.min(1, num(look.amount, 1))) } : null,
+    });
+  }
+  const c = r.crop && typeof r.crop === 'object' ? (r.crop as Record<string, unknown>) : null;
+  const crop = c ? clampCrop({ w, h }, { x: num(c.x, 0), y: num(c.y, 0), w: num(c.w, w), h: num(c.h, h) }) : null;
+  const now = Date.now();
+  return { v: 1, id: r.id, name: str(r.name, 'Untitled'), w, h, crop, layers, createdAt: num(r.createdAt, now), updatedAt: num(r.updatedAt, now) };
+}
+
+/** The size a picture is brought in at: no longer than `cap` on its long side. */
+export function workingSize(w: number, h: number, cap: number): { w: number; h: number } {
+  const k = Math.min(1, cap / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+}

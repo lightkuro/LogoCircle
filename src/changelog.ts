@@ -11,6 +11,17 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.21',
+    date: '30 Nov 2026',
+    changes: [
+      'Photo Mix is now PhotoCircle Mix, and it is in the LogoCircle menu in Classic mode too',
+      'A new main version: Move (with Pan and Select), Fill, Cut out, Adjust (Looks are inside), Blend, Crop and More on the bar; right-click menus; more hover tips',
+      'Cut out: Smart brush and Smart lasso, with what was found shown in green or red; Review first to check before it applies; removed parts in red or faded; softness belongs to the brush',
+      'Fill shows exactly what it will remove, and can wait until you press Fill',
+      'My mixes goes back to the photo you were on. The earlier versions A and B are still there to compare',
+    ],
+  },
+  {
     version: '1.20',
     date: '29 Nov 2026',
     changes: [

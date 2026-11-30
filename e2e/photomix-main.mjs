@@ -1,0 +1,701 @@
+// End-to-end run of PhotoCircle Mix, the main version: a real flow on a desktop and on a phone,
+// with actual on-device cut-outs (Smart brush, Smart lasso, Review first), a fill, an export and a reload.
+//
+//   npm run build && node e2e/photomix-main.mjs
+//
+// Serves the build with `vite preview` on port 4290 (set E2E_URL to use a server that is
+// already running). Screenshots go to E2E_SHOTS, or e2e/shots/photomix-main.
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require('playwright');
+
+const here = dirname(fileURLToPath(import.meta.url));
+const shots = process.env.E2E_SHOTS || join(here, 'shots', 'photomix-main');
+mkdirSync(shots, { recursive: true });
+const PORT = 4293;
+const BASE = process.env.E2E_URL || `http://localhost:${PORT}`;
+
+let failures = 0;
+let checks = 0;
+const check = (ok, what) => {
+  checks++;
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${what}`);
+  if (!ok) failures++;
+};
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+async function waitForServer() {
+  for (let i = 0; i < 120; i++) {
+    try {
+      if ((await fetch(`${BASE}/photo`)).ok) return;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error('preview server did not start');
+}
+
+// --- Test pictures, drawn in the browser ----------------------------------------------------
+
+/** A beach: sky, sea, sand, a big orange ball (to cut out) and a small dark rock (to fill away). */
+async function makeBeach(page, w, h, type = 'image/jpeg') {
+  const b64 = await page.evaluate(
+    ([w, h, type]) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      const sky = g.createLinearGradient(0, 0, 0, h * 0.5);
+      sky.addColorStop(0, '#5aa7e8');
+      sky.addColorStop(1, '#bfe0f7');
+      g.fillStyle = sky;
+      g.fillRect(0, 0, w, h * 0.5);
+      g.fillStyle = '#2f7fb5';
+      g.fillRect(0, h * 0.5, w, h * 0.14);
+      const sand = g.createLinearGradient(0, h * 0.64, 0, h);
+      sand.addColorStop(0, '#e9d3a0');
+      sand.addColorStop(1, '#d9bd82');
+      g.fillStyle = sand;
+      g.fillRect(0, h * 0.64, w, h * 0.36);
+      // a little grain, so the fill has texture to borrow
+      for (let i = 0; i < (w * h) / 900; i++) {
+        g.fillStyle = `rgba(120, 90, 40, ${0.05 + ((i * 37) % 10) / 100})`;
+        g.fillRect((i * 7919) % w, h * 0.64 + ((i * 104729) % (h * 0.36)), 3, 2);
+      }
+      // the ball
+      const r = h * 0.17;
+      const ball = g.createRadialGradient(w * 0.36 - r * 0.3, h * 0.6 - r * 0.3, r * 0.1, w * 0.36, h * 0.6, r);
+      ball.addColorStop(0, '#ffb35c');
+      ball.addColorStop(1, '#e2571c');
+      g.fillStyle = ball;
+      g.beginPath();
+      g.arc(w * 0.36, h * 0.6, r, 0, Math.PI * 2);
+      g.fill();
+      // the rock
+      g.fillStyle = '#2a2622';
+      g.beginPath();
+      g.ellipse(w * 0.78, h * 0.82, w * 0.028, h * 0.022, 0, 0, Math.PI * 2);
+      g.fill();
+      return c.toDataURL(type, 0.92).split(',')[1];
+    },
+    [w, h, type],
+  );
+  return Buffer.from(b64, 'base64');
+}
+
+/** A flower on green: red petals round a yellow middle. */
+async function makeFlower(page, w, h) {
+  const b64 = await page.evaluate(
+    ([w, h]) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      g.fillStyle = '#3f8f4f';
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 400; i++) {
+        g.fillStyle = i % 2 ? '#357d44' : '#4a9d5a';
+        g.fillRect((i * 7919) % w, (i * 104729) % h, 14, 5);
+      }
+      g.fillStyle = '#d7263d';
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        g.beginPath();
+        g.ellipse(w / 2 + Math.cos(a) * w * 0.17, h / 2 + Math.sin(a) * h * 0.17, w * 0.12, h * 0.085, a, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#f6c945';
+      g.beginPath();
+      g.arc(w / 2, h / 2, w * 0.1, 0, Math.PI * 2);
+      g.fill();
+      return c.toDataURL('image/png').split(',')[1];
+    },
+    [w, h],
+  );
+  return Buffer.from(b64, 'base64');
+}
+
+// --- Helpers that look inside the page --------------------------------------------------------
+
+const snap = (page, name) => page.screenshot({ path: join(shots, `${name}.png`) });
+const state = (page) =>
+  page.evaluate(() => {
+    const s = window.__pcm.mix();
+    const d = s.hist?.present ?? null;
+    return {
+      screen: s.screen,
+      tool: s.tool,
+      sel: s.sel,
+      busy: !!s.busy,
+      ai: s.ai,
+      view: s.view,
+      undo: s.hist?.past.length ?? 0,
+      redo: s.hist?.future.length ?? 0,
+      doc: d,
+      projects: s.projects.length,
+    };
+  });
+const idle = (page, timeout = 60000) => page.waitForFunction(() => !window.__pcm.mix().busy, null, { timeout });
+const layerOf = async (page, i) => (await state(page)).doc.layers[i];
+
+/** Screen position of a point given as a fraction (0 to 1) across a layer's own picture. */
+const layerPoint = (page, layerId, u, v) =>
+  page.evaluate(
+    ([id, u, v]) => {
+      const s = window.__pcm.mix();
+      const l = s.hist.present.layers.find((x) => x.id === id);
+      const cos = Math.cos(l.rot);
+      const sin = Math.sin(l.rot);
+      const sx = l.scale * (l.flipX ? -1 : 1);
+      const sy = l.scale * (l.flipY ? -1 : 1);
+      const px = (u - 0.5) * l.w;
+      const py = (v - 0.5) * l.h;
+      const x = l.x + cos * sx * px - sin * sy * py;
+      const y = l.y + sin * sx * px + cos * sy * py;
+      const r = document.querySelector('.pmm-stage').getBoundingClientRect();
+      return { x: r.left + x * s.view.k + s.view.x, y: r.top + y * s.view.k + s.view.y };
+    },
+    [layerId, u, v],
+  );
+
+/** Share of a stored mask that is kept, and whether given spots (fractions) are kept. */
+const maskInfo = (page, maskId, spots = []) =>
+  page.evaluate(
+    async ([id, spots]) => {
+      const c = await window.__pcm.ensureAsset(id);
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let kept = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 127) kept++;
+      return { share: kept / (c.width * c.height), at: spots.map(([u, v]) => d[(Math.floor(v * c.height) * c.width + Math.floor(u * c.width)) * 4 + 3]) };
+    },
+    [maskId, spots],
+  );
+
+/** Average colour of a small square of a stored photo, centred on a fraction across it. */
+const photoColour = (page, assetId, u, v) =>
+  page.evaluate(
+    async ([id, u, v]) => {
+      const c = await window.__pcm.ensureAsset(id);
+      const d = c.getContext('2d').getImageData(Math.round(u * c.width) - 4, Math.round(v * c.height) - 4, 9, 9).data;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k];
+      return sum.map((x) => Math.round(x / (d.length / 4)));
+    },
+    [assetId, u, v],
+  );
+
+/** Size and a few pixels of a saved picture file. */
+const readPicture = (page, buffer, type, spots = []) =>
+  page.evaluate(
+    async ([b64, type, spots]) => {
+      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      const bmp = await createImageBitmap(new Blob([bytes], { type }));
+      const c = document.createElement('canvas');
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const g = c.getContext('2d');
+      g.drawImage(bmp, 0, 0);
+      return { w: bmp.width, h: bmp.height, at: spots.map(([u, v]) => [...g.getImageData(Math.floor(u * bmp.width), Math.floor(v * bmp.height), 1, 1).data]) };
+    },
+    [buffer.toString('base64'), type, spots],
+  );
+
+async function choose(page, trigger, files) {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), trigger()]);
+  await chooser.setFiles(files);
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'editor' && !window.__pcm.mix().busy);
+}
+
+/** Press a slider's thumb and nudge it with the keyboard. */
+async function nudge(page, label, key, times) {
+  await page.getByRole('slider', { name: label }).focus();
+  for (let i = 0; i < times; i++) await page.keyboard.press(key);
+}
+
+const settle = (page, ms = 350) => page.waitForTimeout(ms);
+/** Pick a tool, and give the picture a moment to settle between the bars again. */
+async function tool(page, name) {
+  const button = page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name });
+  if (page.__tag === 'phone') await button.tap();
+  else await button.click();
+  await settle(page, 400);
+}
+
+/** A pixel of the editing canvas, at a screen position. */
+const screenPixel = (page, x, y) =>
+  page.evaluate(
+    ([x, y]) => {
+      const c = document.querySelector('.pmm-canvas');
+      const r = c.getBoundingClientRect();
+      const k = c.width / r.width;
+      return [...c.getContext('2d').getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data];
+    },
+    [x, y],
+  );
+
+/** Is every one of these elements fully on screen (not cut off, not scrolled out of reach)? */
+const allReachable = (page, selector) =>
+  page.evaluate((selector) => {
+    const els = [...document.querySelectorAll(selector)];
+    const bad = els.filter((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight || !(top && (el === top || el.contains(top)));
+    });
+    return { count: els.length, bad: bad.map((el) => el.textContent) };
+  }, selector);
+
+async function drag(page, points, steps = 6) {
+  await page.mouse.move(points[0].x, points[0].y);
+  await page.mouse.down();
+  for (const p of points.slice(1)) await page.mouse.move(p.x, p.y, { steps });
+  await page.mouse.up();
+}
+
+const chip = (page, name) => page.locator('.pmm-panel').getByRole('button', { name, exact: true });
+
+async function desktop(browser) {
+  console.log('Desktop (1440 × 900)');
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  const page = await context.newPage();
+  page.__tag = 'desktop';
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // MediaPipe writes its start-up notes (INFO:, W0…, I0…) to the error stream; they are not errors.
+  page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource|^INFO:|^[WI]\d{4} /.test(m.text()) && errors.push(m.text()));
+
+  // The way in: LogoCircle's menu, in Classic mode too.
+  await page.goto(`${BASE}/`);
+  await page.waitForFunction(() => !!window.__lc);
+  await page.waitForTimeout(600);
+  await page.evaluate(() => window.__lc.commit({ ...window.__lc.doc(), name: 'Test logo', updatedAt: Date.now() }));
+  await page.waitForTimeout(900);
+  check((await page.evaluate(() => window.__lc.ui().mode)) === 'classic', 'LogoCircle starts in Classic mode');
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('PhotoCircle Mix (experimental)').click();
+  await page.waitForURL(/\/photo/);
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
+  check(new URL(page.url()).searchParams.get('v') === 'main', 'the menu entry is there in Classic mode and opens the main version');
+  check(await page.getByRole('heading', { name: 'PhotoCircle Mix' }).isVisible(), 'the first screen is called PhotoCircle Mix');
+  const order = await page.getByRole('radiogroup', { name: 'PhotoCircle Mix version' }).getByRole('radio').allTextContents();
+  check(order.join(',') === 'Main,A,B', `the switch reads ${order.join(' | ')}`);
+  await snap(page, 'desktop-01-start');
+
+  // A first photo.
+  const beach = await makeBeach(page, 2400, 1600);
+  await choose(page, () => page.getByRole('button', { name: 'Add photos' }).click(), [{ name: 'beach.jpg', mimeType: 'image/jpeg', buffer: beach }]);
+  let s = await state(page);
+  check(s.screen === 'editor' && s.doc.layers.length === 1 && s.doc.w === 2400, 'a photo starts a mix the size of the photo');
+  await settle(page);
+
+  // Top left is the PhotoCircle Mix menu, not a way out.
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Back to LogoCircle').waitFor();
+  check(/\/photo/.test(page.url()) && (await page.getByText('New mix').isVisible()), 'the logo button opens the PhotoCircle Mix menu and stays on the page');
+  await snap(page, 'desktop-02-menu');
+  await page.keyboard.press('Escape');
+  await settle(page);
+
+  // My mixes, and back to the photo that was open.
+  const docId = s.doc.id;
+  await page.getByRole('button', { name: 'My mixes' }).click();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'library');
+  check(await page.getByText('Open now').isVisible(), 'My mixes marks the mix that is open');
+  await snap(page, 'desktop-03-library');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  s = await state(page);
+  check(s.screen === 'editor' && s.doc.id === docId && s.doc.layers.length === 1, 'Back returns to the photo that was open');
+
+  // The dock.
+  const dock = await page.getByRole('toolbar', { name: 'Tools' }).locator('button.tool > span').allTextContents();
+  check(dock.join(',') === 'Move,Fill,Cut out,Adjust,Blend,Crop,More', `the dock reads ${dock.join(', ')}`);
+
+  // A second photo, from More.
+  const flower = await makeFlower(page, 1200, 1200);
+  await page.getByRole('button', { name: 'More', exact: true }).hover();
+  await choose(page, () => page.getByRole('menuitem', { name: 'Add a photo' }).click(), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
+  s = await state(page);
+  check(s.doc.layers.length === 2 && s.sel === s.doc.layers[1].id, 'More adds a second photo, on top and selected');
+  await settle(page);
+  const flowerId = s.doc.layers[1].id;
+  const beachId = s.doc.layers[0].id;
+
+  // Move has a list: Move, Pan, Select.
+  await page.getByRole('button', { name: 'Move', exact: true }).hover();
+  const modes = await page.getByRole('menu', { name: 'Move' }).getByRole('menuitem').allTextContents();
+  check(modes.map((m) => m.replace(/[A-Z]$/, '')).join(',') === 'Move,Pan,Select', `Move opens a list: ${modes.join(', ')}`);
+  await snap(page, 'desktop-04-move-menu');
+  await page.getByRole('menuitem', { name: /^Pan/ }).click();
+  let c = await layerPoint(page, flowerId, 0.5, 0.5);
+  const before = await state(page);
+  await drag(page, [c, { x: c.x + 90, y: c.y + 40 }]);
+  s = await state(page);
+  check(s.doc.layers[1].x === before.doc.layers[1].x && Math.abs(s.view.x - before.view.x - 90) < 2, 'Pan drags the view and leaves the layer where it is');
+  await page.keyboard.press('0');
+  await settle(page);
+  await page.keyboard.press('s');
+  c = await layerPoint(page, flowerId, 0.5, 0.5);
+  await page.mouse.click(c.x, c.y);
+  const first = (await state(page)).sel;
+  await page.waitForTimeout(450);
+  await page.mouse.click(c.x, c.y);
+  const second = (await state(page)).sel;
+  check(first !== second && [first, second].includes(beachId) && [first, second].includes(flowerId), 'Select picks a layer, and the one underneath on the next click');
+  await drag(page, [c, { x: c.x + 60, y: c.y + 10 }]);
+  check((await state(page)).doc.layers[1].x === before.doc.layers[1].x, 'Select never moves a layer');
+  await page.keyboard.press('0');
+  await page.keyboard.press('v');
+  await page.evaluate((id) => window.__pcm.mix().sel !== id && window.__pcm.select(id), flowerId);
+  c = await layerPoint(page, flowerId, 0.5, 0.5);
+  await drag(page, [c, { x: c.x + 120, y: c.y - 60 }]);
+  s = await state(page);
+  check(Math.abs(s.doc.layers[1].x - before.doc.layers[1].x) > 50, 'Move drags the layer');
+  await page.keyboard.press('Control+z');
+
+  // Right-click on a layer.
+  c = await layerPoint(page, flowerId, 0.5, 0.5);
+  await page.mouse.click(c.x, c.y, { button: 'right' });
+  const menu = page.locator('.ctx-menu');
+  await menu.waitFor();
+  const items = await menu.locator('.menu-item').allTextContents();
+  check(
+    ['Cut out', 'Duplicate', 'Order', 'Delete'].every((w) => items.some((t) => t.startsWith(w))),
+    `right-click on a layer offers: ${items.slice(0, 7).join(', ')}…`,
+  );
+  await snap(page, 'desktop-05-right-click');
+  await menu.getByText('Duplicate').click();
+  check((await state(page)).doc.layers.length === 3, 'Duplicate from the right-click menu');
+  await page.keyboard.press('Control+z');
+  // Right-click on empty canvas.
+  const stage = await page.locator('.pmm-stage').boundingBox();
+  await page.mouse.click(stage.x + 30, stage.y + stage.height / 2, { button: 'right' });
+  await menu.waitFor();
+  check(await menu.getByText('Fit to screen').isVisible(), 'right-click beside the picture offers adding and zooming');
+  await page.keyboard.press('Escape');
+  // A right-drag still moves the view, without a menu.
+  const v0 = (await state(page)).view;
+  await page.mouse.move(stage.x + 40, stage.y + 300);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(stage.x + 100, stage.y + 330, { steps: 4 });
+  await page.mouse.up({ button: 'right' });
+  check(Math.abs((await state(page)).view.x - v0.x - 60) < 2 && !(await menu.isVisible()), 'dragging with the right button moves the view and opens no menu');
+  await page.keyboard.press('0');
+  await settle(page);
+
+  // --- Cut out -----------------------------------------------------------------------------
+  await page.evaluate((id) => window.__pcm.select(id), flowerId);
+  await tool(page, 'Cut out');
+  await page.waitForFunction(() => window.__pcm.mix().ai === 'ready', null, { timeout: 120000 });
+  const how = await page.getByRole('radiogroup', { name: 'How to cut out' }).getByRole('radio').allTextContents();
+  check(how.join(',') === 'Smart brush,Smart lasso,Brush', `cut-out modes: ${how.join(', ')}`);
+  await settle(page);
+
+  // Smart brush: brush across the flower.
+  const a = await layerPoint(page, flowerId, 0.36, 0.5);
+  const b = await layerPoint(page, flowerId, 0.64, 0.5);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, a.y + 4, { steps: 8 });
+  await snap(page, 'desktop-06-smart-brush-stroke');
+  check((await page.locator('.pmm-trail-band').count()) === 1, 'brushing shows a wide highlighter band, not a thin line');
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForFunction((id) => !!window.__pcm.doc().layers.find((l) => l.id === id).mask && !window.__pcm.mix().busy, flowerId, { timeout: 60000 });
+  await snap(page, 'desktop-07-smart-applied-flash');
+  let l = (await state(page)).doc.layers[1];
+  let m = await maskInfo(page, l.mask, [
+    [0.5, 0.5],
+    [0.5, 0.3],
+    [0.05, 0.05],
+    [0.95, 0.95],
+  ]);
+  check(m.at[0] > 200 && m.at[1] > 200 && m.at[2] < 40 && m.at[3] < 40, `Smart brush kept the flower and not the grass (${(m.share * 100).toFixed(1)}% kept)`);
+  check(l.feather === 0, 'nothing softens the whole cut-out after the fact');
+
+  // The two views.
+  await page.waitForTimeout(1100);
+  const corner = await layerPoint(page, flowerId, 0.06, 0.06);
+  let px = await screenPixel(page, corner.x, corner.y);
+  check(px[0] > px[1] + 40, `removed parts show red (${px.slice(0, 3)})`);
+  await snap(page, 'desktop-08-view-red');
+  await page.getByRole('radio', { name: 'Faded' }).click();
+  await page.waitForTimeout(250);
+  px = await screenPixel(page, corner.x, corner.y);
+  check(!(px[0] > px[1] + 40), `Faded shows them as a ghost instead (${px.slice(0, 3)})`);
+  await snap(page, 'desktop-09-view-faded');
+  await page.getByRole('radio', { name: 'Red' }).click();
+
+  // Undo in the panel, and Reset by that name.
+  await chip(page, 'Undo').click();
+  check((await state(page)).doc.layers[1].mask === null, 'Undo in the panel takes the cut-out back');
+  await page.keyboard.press('Control+Shift+z');
+  check(!!(await state(page)).doc.layers[1].mask, 'and redo brings it back');
+  check(
+    (await chip(page, 'Reset').count()) === 1 && (await page.getByText('Keep all').count()) === 0 && (await page.getByText('Start over').count()) === 0,
+    'the way back to the whole photo is called Reset',
+  );
+  await chip(page, 'Reset').click();
+  check((await state(page)).doc.layers[1].mask === null, 'Reset removes the cut-out');
+
+  // Tooltips.
+  await chip(page, 'Invert').hover();
+  await page.getByText('Swap what is kept and what is removed').waitFor({ timeout: 3000 });
+  check(true, 'buttons in the panel explain themselves on hover');
+  await page.mouse.move(stage.x + 20, stage.y + 200);
+
+  // Review first: nothing changes until Apply.
+  await chip(page, 'Review first').click();
+  const mid = await layerPoint(page, flowerId, 0.5, 0.5);
+  await page.mouse.click(mid.x, mid.y);
+  await page.waitForFunction(() => window.__pcm.mix().pending === 'cut', null, { timeout: 60000 });
+  s = await state(page);
+  check(s.doc.layers[1].mask === null, 'Review first: what Smart found waits, and the layer is untouched');
+  await settle(page, 200);
+  px = await screenPixel(page, mid.x, mid.y - 60);
+  await snap(page, 'desktop-10-review-pending');
+  check(await chip(page, 'Apply').isVisible(), 'Apply and Discard take the place of the other buttons');
+  await chip(page, 'Discard').click();
+  s = await state(page);
+  check(s.doc.layers[1].mask === null && (await page.evaluate(() => window.__pcm.mix().pending)) === null, 'Discard drops it');
+  await page.mouse.click(mid.x, mid.y);
+  await page.waitForFunction(() => window.__pcm.mix().pending === 'cut', null, { timeout: 60000 });
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((id) => !!window.__pcm.doc().layers.find((l) => l.id === id).mask, flowerId);
+  check(true, 'Apply (Enter) makes the cut-out');
+  await chip(page, 'Review first').click();
+  await chip(page, 'Reset').click();
+
+  // Smart lasso: a loop around the flower; nothing outside the loop.
+  await page.getByRole('radio', { name: 'Smart lasso' }).click();
+  const loop = [];
+  for (let i = 0; i <= 28; i++) {
+    const t = (i / 28) * Math.PI * 2;
+    loop.push(await layerPoint(page, flowerId, 0.5 + Math.cos(t) * 0.36, 0.5 + Math.sin(t) * 0.36));
+  }
+  await page.mouse.move(loop[0].x, loop[0].y);
+  await page.mouse.down();
+  for (const p of loop.slice(1, 20)) await page.mouse.move(p.x, p.y, { steps: 2 });
+  await snap(page, 'desktop-11-lasso-stroke');
+  check((await page.locator('.pmm-loop').count()) === 1, 'the lasso shows as a closed, shaded loop');
+  for (const p of loop.slice(20)) await page.mouse.move(p.x, p.y, { steps: 2 });
+  await page.mouse.up();
+  await page.waitForFunction((id) => !!window.__pcm.doc().layers.find((l) => l.id === id).mask && !window.__pcm.mix().busy, flowerId, { timeout: 60000 });
+  l = (await state(page)).doc.layers[1];
+  m = await maskInfo(page, l.mask, [
+    [0.5, 0.5],
+    [0.5, 0.28],
+    [0.04, 0.5],
+    [0.93, 0.93],
+  ]);
+  check(m.at[0] > 200 && m.at[1] > 200 && m.at[2] < 40 && m.at[3] < 40, `Smart lasso kept the flower inside the loop (${(m.share * 100).toFixed(1)}% kept)`);
+  await chip(page, 'Reset').click();
+
+  // Brush, crisp and soft: softness is the brush's, for the strokes that follow.
+  await page.getByRole('radio', { name: 'Brush', exact: true }).click();
+  await settle(page);
+  const edge = async (softness) => {
+    await page.evaluate((v) => window.__pcm.mix() && window.__pcm.set({ soft: v, brush: 60 }), softness);
+    const p0 = await layerPoint(page, flowerId, 0.3, 0.5);
+    const p1 = await layerPoint(page, flowerId, 0.7, 0.5);
+    await drag(page, [p0, p1], 10);
+    const layer = (await state(page)).doc.layers[1];
+    const k = (await state(page)).view.k * layer.scale;
+    const half = 30 / k / layer.h; // the brush's radius, as a fraction of the photo
+    const info = await maskInfo(page, layer.mask, [
+      [0.5, 0.5],
+      [0.5, 0.5 - half * 0.75],
+      [0.5, 0.5 - half * 1.4],
+    ]);
+    await chip(page, 'Reset').click();
+    return info.at;
+  };
+  const crisp = await edge(0);
+  const softEdge = await edge(100);
+  check(crisp[0] === 255 && crisp[1] === 255 && crisp[2] === 0, `a crisp brush is all or nothing (${crisp})`);
+  check(softEdge[0] > 225 && softEdge[1] > 15 && softEdge[1] < 235 && softEdge[2] < 30, `a soft brush fades at its edge (${softEdge})`);
+  await page.evaluate(() => window.__pcm.set({ soft: 0, brush: 36 }));
+  await snap(page, 'desktop-12-brush-panel');
+  await chip(page, 'Done').click();
+  check((await state(page)).tool === null, 'Done goes back to moving');
+
+  // --- Fill ------------------------------------------------------------------------------------
+  await page.evaluate((id) => window.__pcm.editLayer({ hidden: true }, { id }), flowerId);
+  await page.evaluate((id) => window.__pcm.select(id), beachId);
+  await tool(page, 'Fill');
+  const rockBefore = await photoColour(page, (await state(page)).doc.layers[0].src, 0.78, 0.82);
+  const r0 = await layerPoint(page, beachId, 0.735, 0.82);
+  const r1 = await layerPoint(page, beachId, 0.825, 0.82);
+  await page.evaluate(() => window.__pcm.set({ brush: 46 }));
+  await page.mouse.move(r0.x, r0.y);
+  await page.mouse.down();
+  await page.mouse.move(r1.x, r1.y, { steps: 8 });
+  await snap(page, 'desktop-13-fill-marking');
+  await page.mouse.up();
+  await page.waitForFunction((src) => window.__pcm.doc().layers[0].src !== src && !window.__pcm.mix().busy, (await state(page)).doc.layers[0].src, { timeout: 60000 });
+  await snap(page, 'desktop-14-fill-done-flash');
+  let rockAfter = await photoColour(page, (await state(page)).doc.layers[0].src, 0.78, 0.82);
+  check(rockBefore[0] < 80 && rockAfter[0] > 180, `Fill replaced the rock with sand (was ${rockBefore}, now ${rockAfter})`);
+  await chip(page, 'Undo').click();
+  // Review first: mark, add to it, then Fill.
+  await chip(page, 'Review first').click();
+  const srcBefore = (await state(page)).doc.layers[0].src;
+  await drag(page, [r0, { x: (r0.x + r1.x) / 2, y: r0.y }], 6);
+  check((await page.evaluate(() => window.__pcm.mix().pending)) === 'fill' && (await state(page)).doc.layers[0].src === srcBefore, 'Review first: brushing only marks');
+  await drag(page, [{ x: (r0.x + r1.x) / 2, y: r0.y }, r1], 6);
+  await snap(page, 'desktop-15-fill-review');
+  await chip(page, 'Fill').click();
+  await page.waitForFunction((src) => window.__pcm.doc().layers[0].src !== src && !window.__pcm.mix().busy, srcBefore, { timeout: 60000 });
+  rockAfter = await photoColour(page, (await state(page)).doc.layers[0].src, 0.78, 0.82);
+  check(rockAfter[0] > 180, `pressing Fill then removes what was marked (${rockAfter})`);
+  await chip(page, 'Review first').click();
+  await chip(page, 'Done').click();
+  await page.evaluate((id) => window.__pcm.editLayer({ hidden: false }, { id }), flowerId);
+  await page.evaluate((id) => window.__pcm.select(id), flowerId);
+
+  // --- Adjust holds Looks; nothing is cut off ---------------------------------------------------
+  await tool(page, 'Adjust');
+  check(await page.getByRole('radio', { name: 'Looks' }).isVisible(), 'Adjust has two pages: Light and color, and Looks');
+  let reach = await allReachable(page, '.pmm-panel .chip, .pmm-panel .seg button');
+  check(reach.count > 8 && reach.bad.length === 0, `every Adjust control can be reached (${reach.count})${reach.bad.length ? ': not ' + reach.bad : ''}`);
+  await page.getByRole('radio', { name: 'Looks' }).click();
+  await settle(page);
+  reach = await allReachable(page, '.pmm-look');
+  check(reach.count === 12 && reach.bad.length === 0, `all ${reach.count} looks are on screen${reach.bad.length ? ': not ' + reach.bad : ''}`);
+  await snap(page, 'desktop-16-looks');
+  await page.locator('.pmm-look', { hasText: 'Noir' }).click();
+  check((await state(page)).doc.layers[1].look?.id != null, 'a look applies');
+  await page.keyboard.press('Control+z');
+  await tool(page, 'Blend');
+  reach = await allReachable(page, '.pmm-panel .chip');
+  check(reach.count >= 13 && reach.bad.length === 0, `every blend mode can be reached (${reach.count})${reach.bad.length ? ': not ' + reach.bad : ''}`);
+  await snap(page, 'desktop-17-blend');
+  await tool(page, 'Crop');
+  reach = await allReachable(page, '.pmm-panel .chip');
+  check(reach.count >= 9 && reach.bad.length === 0, `every crop shape can be reached (${reach.count})${reach.bad.length ? ': not ' + reach.bad : ''}`);
+  await snap(page, 'desktop-18-crop');
+  await chip(page, 'Done').click();
+
+  // --- Save, reload, start again -----------------------------------------------------------------
+  await page.getByRole('button', { name: 'Save picture' }).click();
+  await page.getByRole('radio', { name: 'PNG', exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save', exact: true }).click()]);
+  check(/\.png$/.test(download.suggestedFilename()), `saves ${download.suggestedFilename()}`);
+  await page.waitForTimeout(1200);
+  await page.reload();
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'editor');
+  s = await state(page);
+  check(s.doc.id === docId && s.doc.layers.length === 2, 'a reload comes back to the same mix');
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('New mix').click();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'start');
+  check(await page.locator('.pmm-recent-item').first().isVisible(), 'New mix goes to the first screen, with the last mix under Recent');
+  await snap(page, 'desktop-19-start-recent');
+  await page.getByRole('button', { name: 'My mixes' }).first().click();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'library');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  check((await state(page)).screen === 'start', 'from My mixes with nothing open, Back goes to the first screen');
+  await page.locator('.pmm-recent-item').first().click();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'editor');
+  check((await state(page)).doc.id === docId, 'Recent opens the mix again');
+
+  // The other versions are still there.
+  await page.getByRole('radio', { name: 'A', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.pmVersion === 'a');
+  await page.getByRole('radio', { name: 'Main', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.pmVersion === 'main');
+  check(true, 'the switch still goes to A and back to Main');
+  check(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`);
+  await context.close();
+}
+
+async function phone(browser) {
+  console.log('Phone (iPhone 13)');
+  const context = await browser.newContext({ ...devices['iPhone 13'] });
+  const page = await context.newPage();
+  page.__tag = 'phone';
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${BASE}/photo`);
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
+  await snap(page, 'phone-01-start');
+  const beach = await makeBeach(page, 1600, 1200);
+  await choose(page, () => page.getByRole('button', { name: 'Add photos' }).tap(), [{ name: 'beach.jpg', mimeType: 'image/jpeg', buffer: beach }]);
+  await settle(page, 500);
+  const vp = page.viewportSize();
+  const dock = await page.locator('.pmm-dock').boundingBox();
+  const tools = await allReachable(page, '.pmm-dock button.tool');
+  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 7 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
+  const top = await page.locator('.pmm-top').boundingBox();
+  check(top.x >= 0 && top.x + top.width <= vp.width, 'the top bars fit');
+  await snap(page, 'phone-02-editor');
+
+  await tool(page, 'Cut out');
+  await page.waitForFunction(() => window.__pcm.mix().ai === 'ready', null, { timeout: 120000 });
+  await settle(page, 500);
+  const panel = await allReachable(page, '.pmm-panel .chip, .pmm-panel .seg button');
+  check(panel.bad.length === 0, `every cut-out control fits (${panel.count})${panel.bad.length ? ': not ' + panel.bad : ''}`);
+  await snap(page, 'phone-03-cut-panel');
+  const id = (await state(page)).doc.layers[0].id;
+  const ball = await layerPoint(page, id, 0.36, 0.6);
+  await page.touchscreen.tap(ball.x, ball.y);
+  await page.waitForFunction(() => !!window.__pcm.doc().layers[0].mask && !window.__pcm.mix().busy, null, { timeout: 60000 });
+  const m = await maskInfo(page, (await state(page)).doc.layers[0].mask, [
+    [0.36, 0.6],
+    [0.8, 0.2],
+  ]);
+  check(m.at[0] > 200 && m.at[1] < 40, 'a tap with Smart keeps the ball');
+  await snap(page, 'phone-04-cut-smart');
+  await tool(page, 'Adjust');
+  await snap(page, 'phone-05-adjust');
+  await page.getByRole('radio', { name: 'Looks' }).tap();
+  await settle(page);
+  await snap(page, 'phone-06-looks');
+  await tool(page, 'Fill');
+  await snap(page, 'phone-07-fill');
+  await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).tap();
+
+  // The Move button, tapped while already moving, opens its list.
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Move' }).tap();
+  check(await page.getByRole('menuitem', { name: /^Pan/ }).isVisible(), 'tapping Move opens Move, Pan and Select');
+  await snap(page, 'phone-08-move-menu');
+  await page.getByRole('menuitem', { name: /^Pan/ }).tap();
+  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pan', 'Pan can be picked with a finger');
+
+  // The menu, My mixes, and back.
+  await page.getByRole('button', { name: 'Menu' }).tap();
+  await page.getByText('Back to LogoCircle').waitFor();
+  await settle(page);
+  await snap(page, 'phone-09-menu');
+  await page.getByText('My mixes').tap();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'library');
+  await settle(page);
+  await snap(page, 'phone-10-library');
+  await page.getByRole('button', { name: 'Back', exact: true }).tap();
+  check((await state(page)).screen === 'editor', 'Back returns to the photo');
+  check(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`);
+  await context.close();
+}
+
+let server;
+if (!process.env.E2E_URL) server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd: join(here, '..'), stdio: 'ignore' });
+await waitForServer();
+const browser = await chromium.launch();
+try {
+  const only = process.env.E2E_ONLY;
+  if (!only || only === 'desktop') await desktop(browser);
+  if (!only || only === 'phone') await phone(browser);
+} catch (e) {
+  console.log('  FAIL', e.message.split('\n').slice(0, 6).join('\n'));
+  failures++;
+} finally {
+  await browser.close();
+  server?.kill();
+}
+console.log(failures ? `${failures} failed (${checks} checks)` : `${checks} of ${checks} checks passed. Screenshots: ${shots}`);
+process.exit(failures ? 1 : 0);

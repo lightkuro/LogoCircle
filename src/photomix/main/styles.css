@@ -1,0 +1,1052 @@
+/* Photo Mix, version B. Built on LogoCircle's tokens and controls (styles/app.css); only what is new lives here. */
+
+.pmm {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* --- Canvas ------------------------------------------------------------------------- */
+.pmm-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: default;
+  outline: none;
+}
+.pmm-stage[data-pan='true'] {
+  cursor: grab;
+}
+.pmm-stage[data-paint='smart'] {
+  cursor: crosshair;
+}
+.pmm-stage[data-busy] {
+  cursor: progress;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmm-stage[data-paint='brush'],
+  .pmm-stage[data-paint='fill'],
+  .pmm-stage[data-paint='fx'] {
+    cursor: none;
+  }
+}
+.pmm-checker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background-color: var(--checker-a);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    8px 8px;
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 10px 40px rgba(0, 0, 0, 0.12);
+}
+.pmm-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.pmm-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.pmm-overlay .pmm-halo {
+  fill: none;
+  stroke: var(--select-halo);
+  stroke-width: 3.6px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pmm-overlay .pmm-line {
+  fill: none;
+  stroke: var(--select);
+  stroke-width: 1.3px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pmm-overlay .pmm-handle {
+  fill: #fff;
+  stroke: var(--select);
+  stroke-width: 1.3px;
+}
+.pmm-snap line {
+  stroke: var(--snap);
+  stroke-width: 1px;
+}
+.pmm-crop-dim {
+  fill: var(--bg);
+  opacity: 0.74;
+}
+.pmm-crop-third line {
+  stroke: #fff;
+  stroke-width: 1px;
+  opacity: 0.45;
+}
+.pmm-trail .pmm-halo {
+  stroke-width: 7px;
+}
+.pmm-trail .pmm-line {
+  stroke-width: 3px;
+}
+
+/* --- Top bar -------------------------------------------------------------------------- */
+.pmm-top {
+  z-index: 12;
+}
+.pmm-top .bar {
+  min-height: 50px;
+}
+.pmm-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px 0 6px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 120ms ease;
+}
+.pmm-home-link:active {
+  transform: scale(0.97);
+  background: var(--pressed);
+}
+.pmm-home-link svg {
+  width: 20px;
+  height: 20px;
+}
+.pmm-home-link .pmm-mark {
+  width: 24px;
+  height: 24px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmm-home-link:hover {
+    background: var(--hover);
+  }
+}
+a.ib {
+  text-decoration: none;
+}
+.pmm-name {
+  width: 150px;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  min-width: 0;
+}
+.pmm-name:focus {
+  background: var(--sunken);
+}
+.pmm-switch-slot {
+  display: flex;
+  align-items: center;
+  padding: 0 2px;
+}
+.pmm-switch-slot .seg button {
+  height: 32px;
+  padding: 0 10px;
+}
+
+/* --- Layers, down the right edge -------------------------------------------------------- */
+.pmm-strip {
+  position: absolute;
+  top: calc(var(--safe-top) + 72px);
+  right: calc(var(--safe-right) + 10px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 300px);
+  min-height: 52px;
+}
+.pmm-strip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 3px;
+  margin: -3px;
+}
+.pmm-strip-list::-webkit-scrollbar {
+  display: none;
+}
+.pmm-layer {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  overflow: hidden;
+  background-color: var(--checker-a);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 10px 10px;
+  background-position:
+    0 0,
+    5px 5px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+  transition:
+    transform 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+}
+.pmm-layer:active {
+  transform: scale(0.94);
+}
+.pmm-layer[data-active='true'] {
+  box-shadow:
+    0 0 0 2px var(--surface-solid),
+    0 0 0 4px var(--accent);
+}
+.pmm-layer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pmm-layer[data-hidden='true'] canvas {
+  opacity: 0.3;
+}
+.pmm-layer-badge {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+.pmm-layer-badge svg {
+  width: 18px;
+  height: 18px;
+}
+.pmm-layer-more {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.pmm-layer-more svg {
+  width: 12px;
+  height: 12px;
+}
+.pmm-menu {
+  width: 224px;
+  padding: 5px;
+}
+
+/* --- Tools and their panel, along the bottom ---------------------------------------------- */
+.pmm-bottom {
+  z-index: 11;
+}
+.pmm-dock {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  max-width: 100%;
+}
+.pmm-panel {
+  width: min(540px, 100%);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pmm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  min-width: 0;
+}
+.pmm-row-label {
+  flex-shrink: 0;
+  width: 62px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.pmm-row .seg {
+  flex: 1;
+  min-width: 0;
+}
+.pmm-row .seg button {
+  padding: 0 8px;
+}
+.pmm-chips {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 42px;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+.pmm-chips .chip {
+  height: 36px;
+  padding: 0 11px;
+}
+.pmm-chip-dot {
+  width: 5px;
+  height: 5px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.7;
+}
+.pmm-spacer {
+  flex: 1;
+}
+.pmm-looks {
+  display: flex;
+  gap: 4px;
+  margin: 0 -6px;
+  padding: 4px 6px 2px;
+}
+.pmm-look {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 64px;
+  padding: 4px 0 2px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--muted);
+  transition: transform 160ms var(--ease-out);
+}
+.pmm-look:active {
+  transform: scale(0.95);
+}
+.pmm-look canvas {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--border);
+  transition: box-shadow 160ms var(--ease-out);
+}
+.pmm-look[data-active='true'] {
+  color: var(--text);
+}
+.pmm-look[data-active='true'] canvas {
+  box-shadow:
+    0 0 0 2px var(--surface-solid),
+    0 0 0 4px var(--accent);
+}
+
+/* --- Messages --------------------------------------------------------------------------------- */
+.pmm-msg {
+  z-index: 13;
+}
+/* Wide screens: in the gap between the two top bars. */
+@media (min-width: 1100px) {
+  html[data-layout='desktop'] .pmm-msg {
+    top: calc(var(--safe-top) + 18px);
+    left: 360px;
+    right: 360px;
+  }
+}
+.pmm-msg .hint-pill {
+  align-items: center;
+  pointer-events: auto;
+}
+.pmm-msg .hint-pill[data-strong] {
+  color: var(--text);
+}
+.pmm-msg-action {
+  margin: -4px -6px -4px 4px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.pmm-progress {
+  width: 54px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--pressed);
+  overflow: hidden;
+}
+.pmm-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 200ms linear;
+}
+.pmm-spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--pressed);
+  border-top-color: var(--text);
+  animation: pmm-spin 700ms linear infinite;
+  flex-shrink: 0;
+}
+@keyframes pmm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pmm-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.pmm-empty > div {
+  pointer-events: auto;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.pmm-veil {
+  position: fixed;
+  inset: 10px;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--border-strong);
+  border-radius: 24px;
+  background: var(--surface);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  font-size: 17px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+/* --- Projects ------------------------------------------------------------------------------------ */
+.pmm-home {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(var(--safe-top) + 92px) calc(var(--safe-right) + 18px) calc(var(--safe-bottom) + 40px) calc(var(--safe-left) + 18px);
+}
+.pmm-home-inner {
+  max-width: 980px;
+  margin: 0 auto;
+}
+.pmm-home h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.pmm-tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.pmm-sub {
+  margin: 6px 0 22px;
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.pmm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 14px;
+}
+.pmm-new,
+.pmm-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  min-height: 190px;
+  text-align: left;
+}
+.pmm-new {
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  border: 1.5px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  text-align: center;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 120ms ease;
+}
+.pmm-new:active {
+  transform: scale(0.98);
+  background: var(--pressed);
+}
+.pmm-new svg {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+}
+.pmm-new b {
+  font-size: 15px;
+  font-weight: 650;
+}
+.pmm-new span {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.pmm-card {
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.pmm-card-open {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  transition: transform 160ms var(--ease-out);
+}
+.pmm-card-open:active {
+  transform: scale(0.98);
+}
+.pmm-card-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--sunken);
+  display: block;
+}
+.pmm-card-text {
+  padding: 10px 44px 12px 12px;
+  min-width: 0;
+}
+.pmm-card-name {
+  font-size: 14px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmm-card-meta {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pmm-card-more {
+  position: absolute;
+  right: 4px;
+  bottom: 6px;
+}
+.pmm-card .field {
+  height: 36px;
+  margin: 8px;
+  width: calc(100% - 16px);
+  font-size: 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmm-new:hover {
+    background: var(--hover);
+  }
+}
+.pmm-foot {
+  margin-top: 26px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* --- Sheets ----------------------------------------------------------------------------------------- */
+.pmm-export-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 200px;
+  margin: 4px auto 6px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--border);
+  background-color: var(--checker-a);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 12px 12px;
+  background-position:
+    0 0,
+    6px 6px;
+}
+.pmm-export-size {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pmm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.pmm-actions .btn {
+  flex: 1;
+}
+.pmm-sheet .seg {
+  display: grid;
+  width: 100%;
+}
+.pmm-logos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+  padding: 4px 0;
+}
+.pmm-logo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--sunken);
+  font-size: 12px;
+  font-weight: 550;
+  transition: transform 160ms var(--ease-out);
+}
+.pmm-logo:active {
+  transform: scale(0.96);
+}
+.pmm-logo img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 9px;
+  background: #fff;
+}
+.pmm-logo span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmm-note {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.pmm-note a {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* --- Phones --------------------------------------------------------------------------------------------- */
+html[data-layout='phone'] .pmm-top {
+  left: calc(var(--safe-left) + 8px);
+  right: calc(var(--safe-right) + 8px);
+  gap: 6px;
+}
+html[data-layout='phone'] .pmm-top .bar {
+  padding: 4px;
+  gap: 0;
+}
+html[data-layout='phone'] .pmm-strip {
+  right: calc(var(--safe-right) + 8px);
+  top: calc(var(--safe-top) + 68px);
+  padding: 5px;
+}
+/* The hint keeps clear of the layers on the right. */
+html[data-layout='phone'] .pmm-msg {
+  right: calc(var(--safe-right) + 70px);
+}
+html[data-layout='phone'] .pmm-panel {
+  padding: 6px 10px;
+}
+html[data-layout='phone'] .pmm-row {
+  min-height: 40px;
+}
+html[data-layout='phone'] .pmm-row-label {
+  width: 54px;
+}
+html[data-layout='phone'] .pmm-home {
+  padding-left: calc(var(--safe-left) + 14px);
+  padding-right: calc(var(--safe-right) + 14px);
+}
+html[data-layout='phone'] .pmm-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+/* A phone on its side: little height, so the panel and the tools share one row. */
+html[data-layout='side'] .pmm-bottom {
+  flex-direction: row;
+  justify-content: center;
+  align-items: flex-end;
+  left: calc(var(--safe-left) + 8px);
+  right: calc(var(--safe-right) + 70px);
+}
+html[data-layout='side'] .pmm-panel {
+  width: min(380px, 50%);
+}
+html[data-layout='side'] .pmm-strip {
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 90px);
+}
+
+/* ==========================================================================================
+   PhotoCircle Mix, main: what was added on top of version B.
+   ========================================================================================== */
+
+/* --- Pointers ------------------------------------------------------------------------------- */
+.pmm-stage[data-move='move'] {
+  cursor: default;
+}
+.pmm-stage[data-move='pan'] {
+  cursor: grab;
+}
+.pmm-stage[data-move='pan']:active {
+  cursor: grabbing;
+}
+.pmm-stage[data-move='pick'] {
+  cursor: pointer;
+}
+.pmm-stage[data-paint='lasso'] {
+  cursor: crosshair;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmm-stage[data-paint='smart'] {
+    cursor: none;
+  }
+}
+
+/* --- Smart brush: a highlighter over the thing. Green keeps, red removes. --------------------- */
+.pmm-stage {
+  --mark: 34, 197, 94;
+}
+.pmm-stage[data-op='remove'] {
+  --mark: 229, 72, 77;
+}
+.pmm-trail .pmm-trail-band {
+  fill: none;
+  stroke: rgba(var(--mark), 0.5);
+  stroke-width: 22px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pmm-trail .pmm-halo {
+  stroke-width: 5px;
+}
+.pmm-trail .pmm-line {
+  stroke-width: 1.6px;
+}
+.pmm-trail-band-dot {
+  fill: rgba(var(--mark), 0.5);
+}
+.pmm-ring[data-smart] .pmm-halo {
+  stroke-width: 3px;
+}
+/* Smart lasso: a loop around the thing. */
+.pmm-loop .pmm-loop-fill {
+  fill: rgba(var(--mark), 0.2);
+}
+.pmm-loop .pmm-halo {
+  stroke-width: 5px;
+}
+.pmm-loop .pmm-line {
+  stroke: rgb(var(--mark));
+  stroke-width: 2px;
+  stroke-dasharray: 7 5;
+}
+/* A soft brush: full strength inside the dashed ring. */
+.pmm-ring-core {
+  fill: none;
+  stroke: var(--select);
+  stroke-width: 1px;
+  stroke-dasharray: 3 3;
+  opacity: 0.8;
+}
+
+/* --- Panels: nothing is ever out of reach ------------------------------------------------------ */
+.pmm-panel {
+  width: min(600px, 100%);
+}
+.pmm-row > .seg {
+  flex: 1 1 0;
+}
+.pmm-sliders {
+  gap: 16px;
+}
+.pmm-slider {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pmm-slider .slider {
+  flex: 1;
+  min-width: 0;
+}
+.pmm-sliders .pmm-row-label {
+  width: auto;
+  min-width: 34px;
+  /* the slider's knob hangs over the start of its track */
+  margin-right: 8px;
+}
+.pmm-chips .seg {
+  flex-shrink: 0;
+}
+.pmm-chips .seg button {
+  height: 30px;
+  padding: 0 10px;
+}
+/* With a mouse there is no swiping a row sideways, so long rows wrap onto a second line. */
+.pmm-wrap {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+html[data-input='touch'] .pmm-wrap {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+html[data-input='touch'] .pmm-wrap::-webkit-scrollbar {
+  display: none;
+}
+html[data-input='touch'] .pmm-wrap > * {
+  flex-shrink: 0;
+}
+.pmm-looks.pmm-wrap {
+  row-gap: 4px;
+}
+/* The last row of a panel: its actions wrap rather than squeeze, and Done stays at the end. */
+.pmm-chips {
+  flex-wrap: wrap;
+}
+html[data-input='touch'] .pmm-chips.pmm-wrap {
+  flex-wrap: nowrap;
+}
+
+/* --- Dock ------------------------------------------------------------------------------------------ */
+.pmm-dock .tool {
+  min-width: 56px;
+}
+.pmm-dock .flyout .menu-item kbd {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+}
+.pmm-dock .flyout {
+  min-width: 190px;
+  max-height: min(70dvh, 520px);
+  overflow-y: auto;
+}
+html[data-layout='phone'] .pmm-dock .tool {
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 0 2px;
+  font-size: 10px;
+}
+html[data-layout='phone'] .pmm-dock {
+  width: 100%;
+}
+html[data-layout='phone'] .pmm-dock .tool-group {
+  flex: 1 1 0;
+  min-width: 0;
+}
+html[data-layout='phone'] .pmm-dock .tool-group .tool {
+  width: 100%;
+}
+
+/* --- The first screen ------------------------------------------------------------------------------- */
+.pmm-start {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--safe-top) + 76px) 16px calc(var(--safe-bottom) + 24px);
+  overflow-y: auto;
+}
+.pmm-start-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(480px, 100%);
+  text-align: center;
+}
+.pmm-start-card h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+.pmm-start-card > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.pmm-start-card > .pmm-start-note {
+  font-size: 13px;
+}
+.pmm-start-art {
+  position: relative;
+  width: 132px;
+  height: 92px;
+  margin-bottom: 6px;
+}
+.pmm-start-art span {
+  position: absolute;
+  width: 78px;
+  height: 62px;
+  border-radius: 14px;
+  box-shadow: var(--shadow-float);
+}
+.pmm-start-art span:nth-child(1) {
+  left: 0;
+  top: 18px;
+  background: linear-gradient(160deg, #9ec5e8, #4f7fb0);
+  transform: rotate(-8deg);
+}
+.pmm-start-art span:nth-child(2) {
+  left: 50px;
+  top: 4px;
+  background: linear-gradient(160deg, #f6c58b, #d9784a);
+  transform: rotate(7deg);
+}
+.pmm-start-art span:nth-child(3) {
+  left: 34px;
+  top: 34px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-pop);
+}
+.pmm-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pmm-start-actions .btn svg {
+  width: 20px;
+  height: 20px;
+}
+.pmm-recent {
+  width: 100%;
+  margin-top: 12px;
+  text-align: left;
+}
+.pmm-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pmm-recent-head .label {
+  margin: 0;
+}
+.pmm-recent-list {
+  display: flex;
+  gap: 10px;
+  padding: 6px 2px;
+}
+.pmm-recent-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  width: 112px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 550;
+  transition: transform 160ms var(--ease-out);
+}
+.pmm-recent-item:active {
+  transform: scale(0.97);
+}
+.pmm-recent-item .pmm-card-thumb {
+  width: 112px;
+  height: 84px;
+  aspect-ratio: auto;
+  border-radius: 12px;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.pmm-recent-item span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* With a mouse the recent row wraps instead of scrolling out of reach. */
+html[data-input='mouse'] .pmm-recent-list {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+/* --- My mixes ------------------------------------------------------------------------------------------ */
+button.pmm-home-link {
+  border: 0;
+  background: transparent;
+  padding: 0 14px 0 8px;
+}
+.pmm-card[data-current] .pmm-card-thumb {
+  box-shadow:
+    0 0 0 2px var(--surface-solid),
+    0 0 0 4px var(--accent);
+}
+.pmm-menu-foot {
+  margin: 10px 4px 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}

@@ -283,7 +283,8 @@ async function desktop(browser) {
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByText('PhotoCircle Mix (experimental)').click();
   await page.waitForURL(/\/photo/);
-  await page.getByRole('radio', { name: 'B', exact: true }).click();
+  // The main version no longer shows the version switch: B is reached by its address.
+  await page.goto(`${BASE}/photo?v=b`);
   await page.waitForFunction(() => window.__pmb?.mix().screen === 'home');
   check(page.url().includes('v=b'), 'reached from the LogoCircle menu, version B picked');
   check(await page.getByRole('link', { name: 'Back to LogoCircle' }).isVisible(), 'home has a way back to LogoCircle');

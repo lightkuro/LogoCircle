@@ -1,13 +1,14 @@
 /** The layers, down the right edge: top of the stack first, with the way to add more. */
 import { useEffect, useRef, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { ArrowDown, ArrowUp, ClipboardPaste, Copy, Ellipsis, Eye, EyeOff, FlipHorizontal2, FlipVertical2, ImagePlus, Maximize, Plus, RotateCw, Shapes, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Ellipsis, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Maximize, Plus, RotateCw, Trash2 } from 'lucide-react';
 import { IconButton, Tip, useIsPhone } from '@/ui/primitives';
 import { pixelKey, type Layer } from '../core/model';
-import { choosePhotos, copyLayer, deleteLayer, editLayer, fitLayer, flipLayer, pastePhoto, reorderLayer, select, turnLayer } from '../state/actions';
+import { copyLayer, deleteLayer, editLayer, fitLayer, flipLayer, reorderLayer, select, turnLayer } from '../state/actions';
 import { drawLayerThumb } from '../state/render';
 import { currentDoc, useDoc, useMix } from '../state/store';
 import { layerItems, openMenu } from './menus';
+import { addEntries } from './Panels';
 import { stageApi } from './Stage';
 
 function LayerButton({ layer, active, index, count }: { layer: Layer; active: boolean; index: number; count: number }) {
@@ -28,7 +29,7 @@ function LayerButton({ layer, active, index, count }: { layer: Layer; active: bo
   );
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Tip label={active ? `${layer.name}: click for more, or right-click` : `${layer.name}: click to pick it`} side="left">
+      <Tip label={active ? `${layer.name}: click for more` : layer.name} side="left">
         <button
           ref={button}
           type="button"
@@ -87,7 +88,7 @@ function LayerButton({ layer, active, index, count }: { layer: Layer; active: bo
 function AddButton() {
   return (
     <Popover.Root>
-      <Tip label="Add a photo or a logo" side="left">
+      <Tip label="Add a photo, text, shape or logo" side="left">
         <Popover.Trigger className="ib" aria-label="Add">
           <Plus />
         </Popover.Trigger>
@@ -95,18 +96,12 @@ function AddButton() {
       <Popover.Portal>
         <Popover.Positioner side="left" align="start" sideOffset={12} collisionPadding={8} style={{ zIndex: 30 }}>
           <Popover.Popup className="pop pmm-menu">
-            <Popover.Close className="menu-item" onClick={() => void choosePhotos()}>
-              <ImagePlus />
-              Photo
-            </Popover.Close>
-            <Popover.Close className="menu-item" onClick={() => void pastePhoto()}>
-              <ClipboardPaste />
-              Paste
-            </Popover.Close>
-            <Popover.Close className="menu-item" onClick={() => useMix.setState({ sheet: 'logos' })}>
-              <Shapes />
-              Logo from My logos
-            </Popover.Close>
+            {addEntries().map((e) => (
+              <Popover.Close key={e.id} className="menu-item" onClick={e.run}>
+                {e.icon}
+                {e.label}
+              </Popover.Close>
+            ))}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

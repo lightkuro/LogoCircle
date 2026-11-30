@@ -2,10 +2,10 @@
 import { useEffect, type ReactNode } from 'react';
 import { ImagePlus, LayoutGrid, Redo2, Share, Undo2 } from 'lucide-react';
 import { LogoMark } from '@/ui/icons';
-import { IconButton, useIsPhone, useIsTouch } from '@/ui/primitives';
+import { IconButton, Segmented, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { canRedo, canUndo } from '../core/history';
 import { choosePhotos, copyLayer, deleteLayer, editLayer, redo, renameOpen, select, setTool, showLibrary } from '../state/actions';
-import { mix, selectedLayer, useDoc, useMix, type MixState } from '../state/store';
+import { keep, mix, selectedLayer, useDoc, useMix, type MixState } from '../state/store';
 import { LayerStrip } from './Layers';
 import { undoStep } from './menus';
 import { Bottom, TOOL_KEYS, setMoveMode } from './Panels';
@@ -37,8 +37,27 @@ function hintFor(s: MixState, touch: boolean): string | null {
   }
 }
 
-/** Top left: the menu, My mixes, the name and the version switch. Shared by the editor and the first screen. */
-export function TopLeft({ switcher, named }: { switcher: ReactNode; named?: boolean }) {
+/** Standard keeps to what most pictures need; Advanced shows every control. */
+export function ModeSwitch() {
+  const adv = useMix((s) => s.advanced);
+  return (
+    <Segmented
+      label="Mode"
+      value={adv ? 'advanced' : 'standard'}
+      onChange={(v) => {
+        keep('pcm.mode', v);
+        useMix.setState({ advanced: v === 'advanced', ...(v === 'standard' && mix().moveMode === 'pick' ? { moveMode: 'move' as const } : null) });
+      }}
+      options={[
+        { value: 'standard', label: 'Standard', tip: 'The essentials' },
+        { value: 'advanced', label: 'Advanced', tip: 'Every control, and Expand' },
+      ]}
+    />
+  );
+}
+
+/** Top left: the menu, My mixes, the name and the mode. Shared by the editor and the first screen. */
+export function TopLeft({ named }: { named?: boolean }) {
   const phone = useIsPhone();
   const name = useMix((s) => s.hist?.present.name ?? '');
   return (
@@ -46,27 +65,30 @@ export function TopLeft({ switcher, named }: { switcher: ReactNode; named?: bool
       <IconButton label="Menu" onClick={() => useMix.setState({ sheet: 'menu' })}>
         <LogoMark style={{ width: 24, height: 24 }} />
       </IconButton>
-      {!phone && (
-        <IconButton label="My mixes" onClick={() => void showLibrary()}>
-          <LayoutGrid />
-        </IconButton>
-      )}
+      <IconButton label="My mixes" onClick={() => void showLibrary()}>
+        <LayoutGrid />
+      </IconButton>
       {!phone && named && (
         <input className="pmm-name" value={name} aria-label="Name" spellCheck={false} onChange={(e) => renameOpen(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
       )}
-      <div className="pmm-switch-slot">{switcher}</div>
+      {/* On a phone the mode is in the menu, where there is room for its words. */}
+      {!phone && (
+        <div className="pmm-switch-slot">
+          <ModeSwitch />
+        </div>
+      )}
     </div>
   );
 }
 
-function TopBar({ switcher }: { switcher: ReactNode }) {
+function TopBar() {
   const undoable = useMix((s) => !!s.pending || (!!s.hist && canUndo(s.hist)));
   const redoable = useMix((s) => !!s.hist && canRedo(s.hist));
   const empty = useMix((s) => (s.hist?.present.layers.length ?? 0) === 0);
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   return (
     <div className="chrome-top pmm-top">
-      <TopLeft switcher={switcher} named />
+      <TopLeft named />
       <div className="glass bar">
         <IconButton label="Undo" keys={`${mod}Z`} disabled={!undoable} onClick={undoStep}>
           <Undo2 />
@@ -128,7 +150,7 @@ function useKeys(): void {
   }, []);
 }
 
-export function Editor({ switcher, messages }: { switcher: ReactNode; messages: (hint: string | null) => ReactNode }) {
+export function Editor({ messages }: { messages: (hint: string | null) => ReactNode }) {
   const doc = useDoc();
   const touch = useIsTouch();
   const hint = useMix((s) => hintFor(s, touch));
@@ -148,7 +170,7 @@ export function Editor({ switcher, messages }: { switcher: ReactNode; messages: 
           </div>
         </div>
       )}
-      <TopBar switcher={switcher} />
+      <TopBar />
       <LayerStrip />
       <Bottom />
       {messages(hint)}

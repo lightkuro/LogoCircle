@@ -57,16 +57,16 @@ export function warmUp(): Promise<void> {
  * Find the thing at `points` (0 to 1 across the photo). `key` names the photo, and `image`
  * is asked for only when the model has not seen that photo yet.
  */
-export async function cutOut(key: string, image: () => ImageData, points: Point[]): Promise<MaskResult> {
+export async function cutOut(key: string, image: () => ImageData, points: Point[] | 'auto'): Promise<MaskResult> {
   await warmUp();
   if (local) {
     if (!local.hasImage(key)) local.setImage(key, image());
-    return local.segment(key, points);
+    return points === 'auto' ? local.autoSubject(key) : local.segment(key, points);
   }
   if (sentKey !== key) {
     await call({ type: 'image', key, image: image() });
     sentKey = key;
   }
-  const r = await call({ type: 'segment', key, points });
+  const r = await call(points === 'auto' ? { type: 'auto', key } : { type: 'segment', key, points });
   return { mask: r.mask!, w: r.w!, h: r.h! };
 }

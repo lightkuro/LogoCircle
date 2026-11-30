@@ -9,7 +9,8 @@ export function workingCap(): number {
   return coarse || (memory !== undefined && memory <= 4) ? 2048 : 2560;
 }
 
-export function maxLayers(): number {
+/** There is no limit on layers. Past this many, a device may start to feel slow, and says so once. */
+export function comfortableLayers(): number {
   return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 5 : 8;
 }
 

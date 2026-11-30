@@ -5,7 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cropRect, dragCrop, insideLayer, layerCorners, toLayer, uid, type CropHandle, type Doc, type Layer, type Mat, type Rect } from '../core/model';
-import { feather } from '../core/adjust';
+import { refineMask } from '../core/filters';
 import { cutOut } from '../ai/client';
 import { fill } from '../pixels/client';
 import { alphaCanvas, assetInfo, copyCanvas, createAsset, getCanvas, getProxy, makeCanvas } from '../state/assets';
@@ -84,7 +84,23 @@ export const stageApi: {
   /** Review first: go ahead with what is shown, or drop it. */
   applyPending: () => void;
   discardPending: () => void;
-} = { fit: () => undefined, zoomBy: () => undefined, actualSize: () => undefined, invertCut: () => undefined, applyPending: () => undefined, discardPending: () => undefined };
+  /** Auto: find the subject of the selected layer with no pointing. */
+  autoCut: () => void;
+  /** Pull the cut-out's edge onto the nearest edge in the photo. */
+  snapEdges: () => void;
+} = {
+  fit: () => undefined,
+  zoomBy: () => undefined,
+  actualSize: () => undefined,
+  invertCut: () => undefined,
+  applyPending: () => undefined,
+  discardPending: () => undefined,
+  autoCut: () => undefined,
+  snapEdges: () => undefined,
+};
+
+/** A better subject finder, when one has been installed (see Settings). */
+export const autoProvider: { find: ((image: ImageData) => Promise<{ mask: Uint8Array; w: number; h: number }>) | null } = { find: null };
 
 /** Points on a thing inside a loop drawn around it (0 to 1 across the photo): two rings partway in, then the middle. */
 export function lassoHint(poly: Pt[]): Pt[] {
@@ -212,6 +228,7 @@ export function Stage() {
   const sel = useMix((s) => s.sel);
   const brush = useMix((s) => s.brush);
   const soft = useMix((s) => s.soft);
+  const advanced = useMix((s) => s.advanced);
   const moveMode = useMix((s) => s.moveMode);
   const cutOp = useMix((s) => s.cutOp);
   const pendingKind = useMix((s) => s.pending);
@@ -426,7 +443,8 @@ export function Stage() {
     const box = mix().tool === 'crop' ? { x: 0, y: 0, w: d.w, h: d.h } : cropRect(d);
     const aw = Math.max(60, i.w - i.left - i.right);
     const ah = Math.max(60, i.h - i.top - i.bottom);
-    const k = Math.min(aw / box.w, ah / box.h);
+    // A tiny picture is not blown up until it is a blur.
+    const k = Math.min(aw / box.w, ah / box.h, 3);
     useMix.setState({ view: { k, x: i.left + (aw - box.w * k) / 2 - box.x * k, y: i.top + (ah - box.h * k) / 2 - box.y * k }, fitted: true });
   };
 
@@ -476,6 +494,40 @@ export function Stage() {
     }
   };
   stageApi.discardPending = () => dropFound();
+  stageApi.autoCut = () => {
+    const s = mix();
+    const l = selectedLayer(s);
+    if (!l || s.busy || s.tool !== 'cut' || !ensureSession()) return;
+    dropFound();
+    void smartCut(l, 'auto', false, s.cutOp === 'remove');
+  };
+  stageApi.snapEdges = () => {
+    const s = mix();
+    const l = selectedLayer(s);
+    const sess = ensureSession();
+    const src = l && getCanvas(l.src);
+    if (!l || !l.mask || !src || !sess || sess.kind !== 'mask' || s.busy) return;
+    dropFound();
+    // At the size the cut-out model works at: fine enough for an edge, quick enough to do at once.
+    const k = Math.min(1, MODEL_SIDE / Math.max(src.width, src.height));
+    const w = Math.max(1, Math.round(src.width * k));
+    const h = Math.max(1, Math.round(src.height * k));
+    const c = makeCanvas(w, h);
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(sess.work, 0, 0, w, h);
+    const alpha = g.getImageData(0, 0, w, h).data;
+    const conf = new Float32Array(w * h);
+    for (let p = 0, i = 3; p < conf.length; p++, i += 4) conf[p] = alpha[i] / 255;
+    g.clearRect(0, 0, w, h);
+    g.drawImage(src, 0, 0, w, h);
+    const shape = alphaCanvas(refineMask(conf, g.getImageData(0, 0, w, h).data, w, h), w, h);
+    sess.g.clearRect(0, 0, sess.work.width, sess.work.height);
+    sess.primed = true;
+    applyShape(sess, shape, false);
+    rt.found = { kind: 'cut', layerId: l.id, shape, erase: false, pending: false, at: performance.now() };
+    editLayer({ mask: commitSession(sess) }, { id: l.id });
+  };
 
   /** Drop whatever is waiting for Apply. */
   const dropFound = (): void => {
@@ -605,7 +657,7 @@ export function Stage() {
         setOverlay((o) => ({ ...o, trail: [p] }));
       } else {
         if (rt.found && !rt.found.pending) rt.found = null;
-        strokeStart(sess, lp, s.brush / (s.view.k * l.scale), erase, pm === 'fill' ? 0 : s.soft / 100);
+        strokeStart(sess, lp, s.brush / (s.view.k * l.scale), erase, pm === 'fill' || !s.advanced ? 0 : s.soft / 100);
       }
       requestDraw();
       setOverlay((o) => ({ ...o, cursor: p }));
@@ -742,15 +794,16 @@ export function Stage() {
    * Find the thing that was pointed at, brushed over or circled. It is then added to (or taken
    * from) the cut-out, or with Review first, shown and left waiting for Apply.
    */
-  const smartCut = async (l: Layer, drawn: Pt[], lasso: boolean, erase: boolean): Promise<void> => {
+  const smartCut = async (l: Layer, drawn: Pt[] | 'auto', lasso: boolean, erase: boolean): Promise<void> => {
     const src = getCanvas(l.src);
     if (!src) return;
+    const auto = drawn === 'auto';
     const waiting = mix().ai !== 'ready';
-    useMix.setState({ busy: { text: waiting ? 'Getting Smart cut-out ready…' : 'Finding the edges…' } });
+    useMix.setState({ busy: { text: auto ? 'Finding the subject…' : waiting ? 'Getting Smart cut-out ready…' : 'Finding the edges…' } });
     try {
-      const inside = drawn.filter((q) => q.x >= 0 && q.y >= 0 && q.x <= 1 && q.y <= 1);
-      if (inside.length === 0) return;
-      const loop = lasso && drawn.length >= 3 ? drawn : null;
+      const inside = auto ? [] : drawn.filter((q) => q.x >= 0 && q.y >= 0 && q.x <= 1 && q.y <= 1);
+      if (!auto && inside.length === 0) return;
+      const loop = !auto && lasso && drawn.length >= 3 ? drawn : null;
       // At most a few dozen points are needed.
       const hint = loop ? lassoHint(loop) : inside;
       const stepBy = Math.max(1, Math.ceil(hint.length / 48));
@@ -763,15 +816,22 @@ export function Stage() {
         g.drawImage(src, 0, 0, c.width, c.height);
         return g.getImageData(0, 0, c.width, c.height);
       };
-      const result = await cutOut(l.src, image, picked);
-      useMix.setState({ ai: 'ready' });
+      let result: { mask: Uint8Array; w: number; h: number };
+      try {
+        result = auto && autoProvider.find ? await autoProvider.find(image()) : await cutOut(l.src, image, auto ? 'auto' : picked);
+      } catch (err) {
+        if (auto && err instanceof Error && /no-subject/.test(err.message)) {
+          notify('No clear subject found. Click it with Smart brush instead.');
+          return;
+        }
+        throw err;
+      }
+      if (!(auto && autoProvider.find)) useMix.setState({ ai: 'ready' });
       const now = selectedLayer();
       const sess = rt.session;
       const s = mix();
       if (!now || now.id !== l.id || !sess || sess.kind !== 'mask' || s.tool !== 'cut') return;
-      // The brush's softness is the edge of what is found, too.
-      const softPx = (s.soft / 100) * 0.012 * Math.max(result.w, result.h);
-      const shape = alphaCanvas(softPx >= 0.5 ? feather(result.mask, result.w, result.h, softPx) : result.mask, result.w, result.h);
+      const shape = alphaCanvas(result.mask, result.w, result.h);
       if (loop) {
         // Nothing outside the loop counts.
         const g = shape.getContext('2d')!;
@@ -1032,9 +1092,13 @@ export function Stage() {
         {/* Smart brush: a highlighter over the thing. Smart lasso: a loop around it. */}
         {overlay.trail.length > 1 && !lasso && (
           <g className="pmm-trail">
-            <polyline className="pmm-trail-band" points={trailPoints} />
-            <polyline className="pmm-halo" points={trailPoints} />
-            <polyline className="pmm-line" points={trailPoints} />
+            {/* A band with a rim and no line down its middle: the rim is the band drawn wider, with the band itself cut out of it. */}
+            <mask id="pmm-band-rim" maskUnits="userSpaceOnUse" x="-10000" y="-10000" width="20000" height="20000">
+              <polyline points={trailPoints} fill="none" stroke="#fff" strokeWidth={brush + 3.5} strokeLinecap="round" strokeLinejoin="round" />
+              <polyline points={trailPoints} fill="none" stroke="#000" strokeWidth={brush} strokeLinecap="round" strokeLinejoin="round" />
+            </mask>
+            <polyline className="pmm-trail-band" points={trailPoints} strokeWidth={brush} />
+            <rect className="pmm-trail-rim" x="-10000" y="-10000" width="20000" height="20000" mask="url(#pmm-band-rim)" />
           </g>
         )}
         {overlay.trail.length > 1 && lasso && (
@@ -1044,11 +1108,10 @@ export function Stage() {
             <polygon className="pmm-line" points={trailPoints} />
           </g>
         )}
-        {overlay.cursor && mode === 'smart' && (
+        {overlay.cursor && mode === 'smart' && overlay.trail.length <= 1 && (
           <g className="pmm-ring" data-smart>
-            <circle className="pmm-trail-band-dot" cx={overlay.cursor.x} cy={overlay.cursor.y} r={11} />
-            <circle className="pmm-halo" cx={overlay.cursor.x} cy={overlay.cursor.y} r={11} />
-            <circle className="pmm-line" cx={overlay.cursor.x} cy={overlay.cursor.y} r={11} />
+            <circle className="pmm-trail-band-dot" cx={overlay.cursor.x} cy={overlay.cursor.y} r={brush / 2} />
+            <circle className="pmm-trail-rim-ring" cx={overlay.cursor.x} cy={overlay.cursor.y} r={brush / 2 + 0.9} />
           </g>
         )}
         {overlay.cursor && mode && !finds(mode) && (
@@ -1056,7 +1119,7 @@ export function Stage() {
             <circle className="pmm-halo" cx={overlay.cursor.x} cy={overlay.cursor.y} r={brush / 2} />
             <circle className="pmm-line" cx={overlay.cursor.x} cy={overlay.cursor.y} r={brush / 2} />
             {/* A soft brush: full strength inside the inner ring, fading out to the outer one. */}
-            {soft > 0 && mode !== 'fill' && <circle className="pmm-ring-core" cx={overlay.cursor.x} cy={overlay.cursor.y} r={Math.max(1, (brush / 2) * (1 - 0.5 * (soft / 100)))} />}
+            {soft > 0 && advanced && mode !== 'fill' && <circle className="pmm-ring-core" cx={overlay.cursor.x} cy={overlay.cursor.y} r={Math.max(1, (brush / 2) * (1 - 0.5 * (soft / 100)))} />}
           </g>
         )}
       </svg>

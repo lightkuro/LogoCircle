@@ -11,6 +11,19 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.23',
+    date: '30 Nov 2026',
+    changes: [
+      'PhotoCircle Mix has Standard and Advanced modes, like LogoCircle: Standard keeps to the essentials',
+      'Add: text (in LogoCircle’s fonts), shapes, photos and logos',
+      'Cut out: Auto finds the subject in one click; Smart brush has a size and a cleaner look; in Advanced, Snap pulls an edge onto the photo',
+      'Adjust: Clarity, Auto fix, Match colors (a cut-out takes on the tone of what is under it) and three more looks',
+      'Crop: Straighten; in Advanced, Expand makes a photo bigger and fills in the new edges',
+      'Long rows of choices page sideways with arrows; no limit on layers; shorter tips',
+      'Advanced: project files keep a mix for good. Settings picks how tools work. Versions A and B moved to links there',
+    ],
+  },
+  {
     version: '1.22',
     date: '30 Nov 2026',
     changes: [

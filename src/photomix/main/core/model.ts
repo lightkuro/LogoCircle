@@ -16,10 +16,12 @@ export interface Adjust {
   shadows: number;
   saturation: number;
   warmth: number;
+  /** Local contrast: makes detail stand out (or, below zero, softens it). */
+  clarity: number;
 }
 
-export const NO_ADJUST: Adjust = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, warmth: 0 };
-export const ADJUST_KEYS = ['exposure', 'contrast', 'highlights', 'shadows', 'saturation', 'warmth'] as const;
+export const NO_ADJUST: Adjust = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, saturation: 0, warmth: 0, clarity: 0 };
+export const ADJUST_KEYS = ['exposure', 'contrast', 'highlights', 'shadows', 'clarity', 'saturation', 'warmth'] as const;
 export type AdjustKey = (typeof ADJUST_KEYS)[number];
 
 export interface LookRef {
@@ -28,10 +30,31 @@ export interface LookRef {
   amount: number;
 }
 
+/** Words set in a font. The layer's picture is drawn from this, and drawn again when it changes. */
+export interface TextSpec {
+  content: string;
+  /** A LogoCircle font id. */
+  font: string;
+  color: string;
+  align: 'left' | 'center' | 'right';
+}
+
+export const SHAPES = ['rect', 'round', 'ellipse', 'triangle', 'star', 'heart', 'arrow', 'line'] as const;
+export type ShapeType = (typeof SHAPES)[number];
+
+/** A plain shape in one color. */
+export interface ShapeSpec {
+  type: ShapeType;
+  color: string;
+}
+
 export interface Layer {
   id: string;
   name: string;
-  kind: 'photo' | 'logo';
+  kind: 'photo' | 'logo' | 'text' | 'shape';
+  /** For a text or shape layer: what its picture is made from. */
+  text?: TextSpec;
+  shape?: ShapeSpec;
   /** The picture, and its size in pixels. */
   src: string;
   w: number;
@@ -72,6 +95,8 @@ export interface Doc {
   h: number;
   /** The part that is kept. Null is the whole canvas. Never destroys anything. */
   crop: Rect | null;
+  /** Straighten: how far everything has been turned as one, in degrees (so the slider remembers). */
+  angle?: number;
   /** Bottom first. */
   layers: Layer[];
   createdAt: number;
@@ -159,6 +184,8 @@ export interface LayerSource {
   src: string;
   w: number;
   h: number;
+  text?: TextSpec;
+  shape?: ShapeSpec;
 }
 
 /**
@@ -169,11 +196,15 @@ export function makeLayer(doc: Doc, s: LayerSource): Layer {
   const box = cropRect(doc);
   const first = doc.layers.length === 0;
   const fit = Math.min(box.w / s.w, box.h / s.h);
-  const scale = first ? 1 : Math.min(1, fit * (s.kind === 'logo' ? 0.5 : 0.7)) || 1;
+  // Drawn things come in at a size that reads, whatever size they were drawn at.
+  const drawn = s.kind === 'text' || s.kind === 'shape';
+  const scale = first ? 1 : drawn ? fit * (s.kind === 'text' ? 0.6 : 0.35) : Math.min(1, fit * (s.kind === 'logo' ? 0.5 : 0.7)) || 1;
   return {
     id: s.id,
     name: s.name,
     kind: s.kind,
+    ...(s.text ? { text: s.text } : null),
+    ...(s.shape ? { shape: s.shape } : null),
     src: s.src,
     w: s.w,
     h: s.h,
@@ -358,6 +389,33 @@ const BLENDS: BlendMode[] = ['normal', 'multiply', 'screen', 'overlay', 'soft-li
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const str = (v: unknown, fallback: string): string => (typeof v === 'string' ? v : fallback);
 
+function readDrawn(l: Record<string, unknown>): { text?: TextSpec; shape?: ShapeSpec } {
+  const t = l.text && typeof l.text === 'object' ? (l.text as Record<string, unknown>) : null;
+  const s = l.shape && typeof l.shape === 'object' ? (l.shape as Record<string, unknown>) : null;
+  if (l.kind === 'text' && t) {
+    const align = t.align === 'left' || t.align === 'right' ? t.align : 'center';
+    return { text: { content: str(t.content, 'Text'), font: str(t.font, 'poppins'), color: str(t.color, '#ffffff'), align } };
+  }
+  if (l.kind === 'shape' && s) return { shape: { type: SHAPES.includes(s.type as ShapeType) ? (s.type as ShapeType) : 'rect', color: str(s.color, '#ffffff') } };
+  return {};
+}
+
+/**
+ * Turn everything as one about the middle of what is kept, to `angle` degrees from where the
+ * picture started (Straighten). The angle is remembered so a slider can show it.
+ */
+export function straighten(doc: Doc, angle: number): Doc {
+  const by = ((angle - (doc.angle ?? 0)) * Math.PI) / 180;
+  if (!by) return doc;
+  const box = cropRect(doc);
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const cos = Math.cos(by);
+  const sin = Math.sin(by);
+  const layers = doc.layers.map((l) => ({ ...l, x: cx + (l.x - cx) * cos - (l.y - cy) * sin, y: cy + (l.x - cx) * sin + (l.y - cy) * cos, rot: l.rot + by }));
+  return { ...doc, angle, layers, updatedAt: Date.now() };
+}
+
 /** Make whatever was stored safe to use, or null when it is not a project at all. */
 export function normalizeDoc(raw: unknown): Doc | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -381,7 +439,8 @@ export function normalizeDoc(raw: unknown): Doc | null {
     layers.push({
       id: l.id,
       name: str(l.name, 'Photo'),
-      kind: l.kind === 'logo' ? 'logo' : 'photo',
+      kind: l.kind === 'logo' || l.kind === 'text' || l.kind === 'shape' ? l.kind : 'photo',
+      ...readDrawn(l),
       src: l.src,
       w: lw,
       h: lh,
@@ -404,7 +463,8 @@ export function normalizeDoc(raw: unknown): Doc | null {
   const c = r.crop && typeof r.crop === 'object' ? (r.crop as Record<string, unknown>) : null;
   const crop = c ? clampCrop({ w, h }, { x: num(c.x, 0), y: num(c.y, 0), w: num(c.w, w), h: num(c.h, h) }) : null;
   const now = Date.now();
-  return { v: 1, id: r.id, name: str(r.name, 'Untitled'), w, h, crop, layers, createdAt: num(r.createdAt, now), updatedAt: num(r.updatedAt, now) };
+  const angle = Math.max(-45, Math.min(45, num(r.angle, 0)));
+  return { v: 1, id: r.id, name: str(r.name, 'Untitled'), w, h, crop, ...(angle ? { angle } : null), layers, createdAt: num(r.createdAt, now), updatedAt: num(r.updatedAt, now) };
 }
 
 /** The size a picture is brought in at: no longer than `cap` on its long side. */

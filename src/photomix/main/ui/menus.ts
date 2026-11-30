@@ -19,6 +19,7 @@ import {
   Lasso,
   LayoutGrid,
   Layers,
+  Magnet,
   Maximize,
   Redo2,
   RotateCcw,
@@ -29,7 +30,9 @@ import {
   Share,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Trash2,
+  Type,
   Undo2,
   WandSparkles,
   ZoomIn,
@@ -38,7 +41,25 @@ import {
 import { useUi, type MenuItem } from '@/store/ui';
 import { canRedo, canUndo } from '../core/history';
 import { getLayer, type Doc, type Layer } from '../core/model';
-import { applyCrop, choosePhotos, copyLayer, deleteLayer, editLayer, fitLayer, flipLayer, pastePhoto, redo, reorderLayer, select, setTool, showLibrary, turnLayer, undo } from '../state/actions';
+import {
+  addShape,
+  addText,
+  applyCrop,
+  choosePhotos,
+  copyLayer,
+  deleteLayer,
+  editLayer,
+  fitLayer,
+  flipLayer,
+  pastePhoto,
+  redo,
+  reorderLayer,
+  select,
+  setTool,
+  showLibrary,
+  turnLayer,
+  undo,
+} from '../state/actions';
 import { currentDoc, mix, useMix } from '../state/store';
 import { stageApi } from './Stage';
 
@@ -126,8 +147,10 @@ function viewItems(divide = true): MenuItem[] {
 export function addItems(): MenuItem[] {
   return [
     { label: 'Add a photo', icon: ImagePlus, onSelect: () => void choosePhotos() },
-    { label: 'Paste a photo', icon: ClipboardPaste, keys: 'Ctrl V', onSelect: () => void pastePhoto() },
+    { label: 'Add text', icon: Type, onSelect: () => void addText() },
+    { label: 'Add a shape', icon: Square, onSelect: () => addShape() },
     { label: 'Add a logo', icon: Shapes, onSelect: () => set({ sheet: 'logos' }) },
+    { label: 'Paste a photo', icon: ClipboardPaste, keys: 'Ctrl V', onSelect: () => void pastePhoto() },
   ];
 }
 
@@ -152,10 +175,16 @@ export function openStageMenu(x: number, y: number, hit: string | null): void {
       { label: 'Smart brush', icon: WandSparkles, checked: s.cutMode === 'smart', divide: true, onSelect: () => set({ cutMode: 'smart', pending: null }) },
       { label: 'Smart lasso', icon: Lasso, checked: s.cutMode === 'lasso', onSelect: () => set({ cutMode: 'lasso', pending: null }) },
       { label: 'Brush', icon: Brush, checked: s.cutMode === 'brush', onSelect: () => set({ cutMode: 'brush', pending: null }) },
-      { label: 'Show removed parts in red', checked: s.cutView === 'red', divide: true, onSelect: () => set({ cutView: 'red' }) },
-      { label: 'Show removed parts faded', checked: s.cutView === 'faded', onSelect: () => set({ cutView: 'faded' }) },
-      { label: 'Invert', icon: FlipHorizontal2, divide: true, onSelect: () => stageApi.invertCut() },
-      { label: 'Reset', icon: RotateCcw, disabled: !layer?.mask, onSelect: () => editLayer({ mask: null, feather: 0 }) },
+      { label: 'Auto', icon: WandSparkles, divide: true, onSelect: () => stageApi.autoCut() },
+      ...(s.advanced
+        ? [
+            { label: 'Show removed parts in red', checked: s.cutView === 'red', divide: true, onSelect: () => set({ cutView: 'red' }) },
+            { label: 'Show removed parts faded', checked: s.cutView === 'faded', onSelect: () => set({ cutView: 'faded' }) },
+            { label: 'Invert', icon: FlipHorizontal2, divide: true, onSelect: () => stageApi.invertCut() },
+            { label: 'Snap to edges', icon: Magnet, disabled: !layer?.mask, onSelect: () => stageApi.snapEdges() },
+          ]
+        : []),
+      { label: 'Reset', icon: RotateCcw, disabled: !layer?.mask, divide: !s.advanced, onSelect: () => editLayer({ mask: null, feather: 0 }) },
       ...viewItems(),
       done,
     ]);
@@ -170,7 +199,7 @@ export function openStageMenu(x: number, y: number, hit: string | null): void {
           ]
         : []),
       ...history().map((h, i) => (i === 0 && waiting ? { ...h, divide: true } : h)),
-      { label: 'Review first', checked: s.review, divide: true, onSelect: () => set({ review: !s.review }) },
+      ...(s.advanced ? [{ label: 'Review first', checked: s.review, divide: true, onSelect: () => set({ review: !s.review }) }] : []),
       ...viewItems(),
       done,
     ]);

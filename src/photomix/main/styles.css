@@ -768,22 +768,22 @@ html[data-layout='side'] .pmm-strip {
 }
 .pmm-trail .pmm-trail-band {
   fill: none;
-  stroke: rgba(var(--mark), 0.5);
-  stroke-width: 22px;
+  stroke: rgba(var(--mark), 0.45);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.pmm-trail .pmm-halo {
-  stroke-width: 5px;
-}
-.pmm-trail .pmm-line {
-  stroke-width: 1.6px;
+.pmm-trail-rim {
+  fill: #fff;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.55));
 }
 .pmm-trail-band-dot {
-  fill: rgba(var(--mark), 0.5);
+  fill: rgba(var(--mark), 0.45);
 }
-.pmm-ring[data-smart] .pmm-halo {
-  stroke-width: 3px;
+.pmm-trail-rim-ring {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.75px;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.55));
 }
 /* Smart lasso: a loop around the thing. */
 .pmm-loop .pmm-loop-fill {
@@ -840,33 +840,153 @@ html[data-layout='side'] .pmm-strip {
   height: 30px;
   padding: 0 10px;
 }
-/* With a mouse there is no swiping a row sideways, so long rows wrap onto a second line. */
-.pmm-wrap {
-  flex-wrap: wrap;
-  row-gap: 2px;
+/* A long row shows a set at a time; arrows at its ends bring the next set. */
+.pmm-pager {
+  position: relative;
+  min-width: 0;
+  margin: 0 -6px;
 }
-html[data-input='touch'] .pmm-wrap {
+.pmm-paged {
+  display: flex;
   flex-wrap: nowrap;
+  margin: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  scroll-behavior: auto;
   -webkit-overflow-scrolling: touch;
 }
-html[data-input='touch'] .pmm-wrap::-webkit-scrollbar {
+.pmm-paged::-webkit-scrollbar {
   display: none;
 }
-html[data-input='touch'] .pmm-wrap > * {
+.pmm-paged > * {
   flex-shrink: 0;
 }
-.pmm-looks.pmm-wrap {
-  row-gap: 4px;
+.pmm-page {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  display: flex;
+  align-items: center;
+  border: 0;
+  padding: 0 4px;
+  color: var(--text);
+  background: linear-gradient(to right, var(--surface-solid) 55%, transparent);
+  transition: opacity 120ms ease;
+}
+.pmm-page[data-side='back'] {
+  left: 0;
+  justify-content: flex-start;
+  border-radius: 12px 0 0 12px;
+}
+.pmm-page[data-side='on'] {
+  right: 0;
+  justify-content: flex-end;
+  background: linear-gradient(to left, var(--surface-solid) 55%, transparent);
+  border-radius: 0 12px 12px 0;
+}
+.pmm-page svg {
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--sunken);
+  box-sizing: content-box;
+}
+.pmm-page:active svg {
+  background: var(--pressed);
+}
+/* A finger swipes the row; the arrows would only be in the way. */
+html[data-input='touch'] .pmm-page {
+  pointer-events: none;
+  width: 22px;
+}
+html[data-input='touch'] .pmm-page svg {
+  display: none;
+}
+.pmm-swatches {
+  gap: 8px;
+  padding: 6px;
+  align-items: center;
+}
+.pmm-swatch {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--swatch-ring);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 160ms var(--ease-out);
+}
+.pmm-swatch:active {
+  transform: scale(0.92);
+}
+.pmm-swatch[data-active='true'] {
+  box-shadow:
+    0 0 0 2px var(--surface-solid),
+    0 0 0 4px var(--accent);
+}
+.pmm-swatch-any {
+  background: var(--sunken);
+  color: var(--muted);
+  overflow: hidden;
+}
+.pmm-swatch-any svg {
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+.pmm-swatch-any input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.pmm-words {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  min-height: 40px;
+  max-height: 96px;
+  padding: 8px 12px;
+  resize: none;
+  font-size: 16px;
+  line-height: 1.35;
+  field-sizing: content;
+}
+.pmm-align {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.pmm-align .ib {
+  width: 36px;
+  height: 36px;
+}
+.pmm-align .ib svg {
+  width: 18px;
+  height: 18px;
+}
+.pmm-font {
+  font-size: 15px;
+  font-weight: 400;
 }
 /* The last row of a panel: its actions wrap rather than squeeze, and Done stays at the end. */
 .pmm-chips {
   flex-wrap: wrap;
 }
-html[data-input='touch'] .pmm-chips.pmm-wrap {
+/* A paged row never wraps, wherever it is. */
+.pmm-chips.pmm-paged,
+.pmm-looks.pmm-paged {
   flex-wrap: nowrap;
+  margin: 0;
 }
 
 /* --- Dock ------------------------------------------------------------------------------------------ */
@@ -1049,4 +1169,50 @@ button.pmm-home-link {
   margin: 10px 4px 10px;
   color: var(--muted);
   font-size: 12.5px;
+}
+
+/* --- Settings ------------------------------------------------------------------------------------------- */
+.pmm-settings {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.pmm-settings .label {
+  margin-top: 14px;
+}
+.pmm-settings .label:first-child {
+  margin-top: 0;
+}
+.pmm-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 550;
+}
+.pmm-settings .pmm-note {
+  margin: 0;
+  text-align: left;
+  padding: 0;
+}
+
+/* --- From the design review ------------------------------------------------------------------------------ */
+/* A switch that is on, as against a button that does something. */
+.pmm-chips .chip[data-on] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+/* Messages sit under menus and lists, never over them. */
+.pmm-msg {
+  z-index: 9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pmm-spin {
+    animation: none !important;
+    border-color: var(--text);
+    border-style: dotted;
+  }
 }

@@ -1,9 +1,9 @@
 /** The first screen, with nothing open, and the list of projects ("My mixes"). */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { ChevronLeft, Ellipsis, FolderOpen, ImagePlus, LayoutGrid, Pencil, Shapes, Trash2 } from 'lucide-react';
+import { ChevronLeft, Ellipsis, FolderOpen, ImagePlus, LayoutGrid, Pencil, Shapes, Trash2, Type } from 'lucide-react';
 import { Tip, useIsTouch } from '@/ui/primitives';
-import { choosePhotos, leaveLibrary, newMixFromPhotos, openProject, removeProject, renameListed, showLibrary } from '../state/actions';
+import { addText, choosePhotos, leaveLibrary, newMixFromPhotos, openProject, removeProject, renameListed, showLibrary } from '../state/actions';
 import type { ProjectMeta } from '../state/storage';
 import { useMix } from '../state/store';
 import { TopLeft } from './Editor';
@@ -111,7 +111,7 @@ function Card({ p }: { p: ProjectMeta }) {
 }
 
 /** The first screen: nothing open yet. */
-export function Start({ switcher, messages }: { switcher: ReactNode; messages: ReactNode }) {
+export function Start({ messages }: { messages: ReactNode }) {
   const projects = useMix((s) => s.projects);
   const touch = useIsTouch();
   return (
@@ -136,6 +136,10 @@ export function Start({ switcher, messages }: { switcher: ReactNode; messages: R
             <button type="button" className="btn" data-size="lg" onClick={() => useMix.setState({ sheet: 'logos' })}>
               <Shapes aria-hidden />
               Add a logo
+            </button>
+            <button type="button" className="btn" data-size="lg" onClick={() => void addText()}>
+              <Type aria-hidden />
+              Add text
             </button>
           </div>
           {!touch && <p className="pmm-start-note">Or drop or paste photos anywhere.</p>}
@@ -163,7 +167,7 @@ export function Start({ switcher, messages }: { switcher: ReactNode; messages: R
         </div>
       </div>
       <div className="chrome-top pmm-top">
-        <TopLeft switcher={switcher} />
+        <TopLeft />
       </div>
       {messages}
     </>
@@ -171,7 +175,7 @@ export function Start({ switcher, messages }: { switcher: ReactNode; messages: R
 }
 
 /** My mixes. Back goes to the mix that was open, or to the first screen. */
-export function Library({ switcher, messages }: { switcher: ReactNode; messages: ReactNode }) {
+export function Library({ messages }: { messages: ReactNode }) {
   const projects = useMix((s) => s.projects);
   const openName = useMix((s) => s.hist?.present.name ?? null);
   const touch = useIsTouch();
@@ -201,9 +205,6 @@ export function Library({ switcher, messages }: { switcher: ReactNode; messages:
               Back
             </button>
           </Tip>
-        </div>
-        <div className="glass bar">
-          <div className="pmm-switch-slot">{switcher}</div>
         </div>
       </div>
       {messages}

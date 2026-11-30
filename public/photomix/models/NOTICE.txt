@@ -2,3 +2,7 @@ magic_touch.tflite: MediaPipe Interactive Segmenter "MagicTouch" model (float32,
 by Google, from https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite
 Licensed under the Apache License, Version 2.0 (see the MagicTouch model card).
 It runs in the browser; photos are never uploaded.
+
+deeplab_v3.tflite: MediaPipe Image Segmenter "DeepLab-v3" model (float32, version 1)
+by Google, from https://storage.googleapis.com/mediapipe-models/image_segmenter/deeplab_v3/float32/1/deeplab_v3.tflite
+Licensed under the Apache License, Version 2.0. Used by Auto cut-out to find the subject of a photo.

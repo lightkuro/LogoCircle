@@ -1,31 +1,44 @@
 /** The tools along the bottom, and the few controls each one needs, right above them. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Blend,
   Brush,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ClipboardPaste,
   Copy,
   Crop,
   Ellipsis,
   Eraser,
   Eye,
+  FileDown,
+  FileUp,
   FlipHorizontal2,
   FlipVertical2,
   Hand,
   ImagePlus,
   LayoutGrid,
+  Magnet,
   Maximize,
   MousePointer2,
   MousePointerClick,
+  Palette,
+  Plus,
   RotateCcw,
   RotateCw,
   Scan,
   Scissors,
+  Settings,
   Shapes,
   Share,
   SlidersHorizontal,
+  Square,
   Trash2,
+  Type,
   Undo2,
   WandSparkles,
 } from 'lucide-react';
@@ -33,8 +46,30 @@ import { Segmented, Slider, Tip, useIsPhone, useIsTouch } from '@/ui/primitives'
 import { LOOKS, autoAdjust, buildPipeline, renderPixels } from '../core/adjust';
 import { BLEND_MODES } from '../core/blend';
 import { canUndo } from '../core/history';
-import { ADJUST_KEYS, NO_ADJUST, cropRect, isPlain, type AdjustKey, type Layer } from '../core/model';
-import { applyCrop, choosePhotos, copyLayer, deleteLayer, editLayer, fitLayer, flipLayer, pastePhoto, prepareAi, release, setCropAspect, setTool, showLibrary, turnLayer } from '../state/actions';
+import { ADJUST_KEYS, NO_ADJUST, SHAPES, cropRect, isPlain, type AdjustKey, type Layer, type TextSpec } from '../core/model';
+import {
+  addShape,
+  addText,
+  applyCrop,
+  choosePhotos,
+  copyLayer,
+  deleteLayer,
+  editLayer,
+  editShape,
+  editText,
+  fitLayer,
+  flipLayer,
+  pastePhoto,
+  prepareAi,
+  release,
+  setCropAspect,
+  setTool,
+  showLibrary,
+  straightenTo,
+  turnLayer,
+} from '../state/actions';
+import { SHAPE_NAMES, SWATCHES, fontChoices, type FontChoice } from '../state/drawn';
+import { chooseProjectFile, expandPicture, matchColors, saveProjectFile } from '../state/extra';
 import { getCanvas, getProxy, makeCanvas } from '../state/assets';
 import { mix, useDoc, useMix, useSelected, type CutMode, type MoveMode, type Tool } from '../state/store';
 import { undoStep } from './menus';
@@ -47,6 +82,59 @@ function Row({ label, children }: { label?: string; children: ReactNode }) {
     <div className="pmm-row">
       {label && <span className="pmm-row-label">{label}</span>}
       {children}
+    </div>
+  );
+}
+
+/**
+ * A row too long to show at once is shown a set at a time: arrows at its ends bring the next
+ * set (a finger can also just swipe it). The choice in use is brought into view.
+ */
+function Pager({ className, children, label, group }: { className: string; children: ReactNode; label?: string; group?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ back: false, on: false });
+  const check = (): void => {
+    const el = ref.current;
+    if (!el) return;
+    const back = el.scrollLeft > 2;
+    const on = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setMore((m) => (m.back === back && m.on === on ? m : { back, on }));
+  };
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const active = el.querySelector<HTMLElement>('[data-active="true"]');
+    if (active) el.scrollLeft = Math.max(0, active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const turn = (dir: 1 | -1): void => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: 'smooth' });
+  return (
+    <div className="pmm-pager">
+      <div
+        ref={ref}
+        className={`${className} pmm-paged`}
+        role={group ? 'radiogroup' : undefined}
+        aria-label={label}
+        onScroll={check}
+        onWheel={(e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && ref.current) ref.current.scrollLeft += e.deltaY;
+        }}
+      >
+        {children}
+      </div>
+      {more.back && (
+        <button type="button" className="pmm-page" data-side="back" aria-label="Earlier ones" onClick={() => turn(-1)}>
+          <ChevronLeft aria-hidden />
+        </button>
+      )}
+      {more.on && (
+        <button type="button" className="pmm-page" data-side="on" aria-label="More" onClick={() => turn(1)}>
+          <ChevronRight aria-hidden />
+        </button>
+      )}
     </div>
   );
 }
@@ -74,7 +162,7 @@ function Chip({
   const phone = useIsPhone();
   const text = phone && short !== undefined ? short : label;
   const b: ReactElement = (
-    <button type="button" className="chip" aria-label={label} data-active={active || primary || undefined} aria-pressed={active} disabled={disabled} onClick={onClick}>
+    <button type="button" className="chip" aria-label={label} data-active={primary || undefined} data-on={active || undefined} aria-pressed={active} disabled={disabled} onClick={onClick}>
       {icon}
       {text}
     </button>
@@ -89,39 +177,31 @@ function Chip({
 }
 
 function Done() {
-  return <Chip icon={<Check aria-hidden />} label="Done" tip="Finish and go back to moving things" primary onClick={() => setTool(null)} />;
+  return <Chip icon={<Check aria-hidden />} label="Done" tip="Back to Move" primary onClick={() => setTool(null)} />;
 }
 
 /** Undo, right where the work is. */
 function UndoChip() {
   const can = useMix((s) => !!s.pending || (!!s.hist && canUndo(s.hist)));
-  return <Chip icon={<Undo2 aria-hidden />} label="Undo" short="" tip="Take back the last step" disabled={!can} onClick={undoStep} />;
+  return <Chip icon={<Undo2 aria-hidden />} label="Undo" short="" disabled={!can} onClick={undoStep} />;
 }
 
-function ReviewChip({ about }: { about: string }) {
+function ReviewChip() {
   const review = useMix((s) => s.review);
-  return (
-    <Chip
-      icon={<Eye aria-hidden />}
-      label="Review first"
-      short="Review"
-      tip={review ? `On: ${about} waits for you to press Apply` : `Off: ${about} happens as soon as you let go`}
-      active={review}
-      onClick={() => set({ review: !review })}
-    />
-  );
+  return <Chip icon={<Eye aria-hidden />} label="Review first" short="Review" tip="Check each change before it applies" active={review} onClick={() => set({ review: !review })} />;
 }
 
 /** Brush size and, where the brush has one, how soft its edge is. Both are for strokes from now on. */
-function BrushRow({ size = true, softness = false }: { size?: boolean; softness?: boolean }) {
+function BrushRow({ size = true, softness = false, lead }: { size?: boolean; softness?: boolean; lead?: ReactNode }) {
   const brush = useMix((s) => s.brush);
   const soft = useMix((s) => s.soft);
   const phone = useIsPhone();
-  if (!size && !softness) return null;
+  if (!size && !softness && !lead) return null;
   return (
     <div className="pmm-row pmm-sliders">
+      {lead}
       {size && (
-        <Tip label="How wide the brush is ( [ and ] )" side="top">
+        <Tip label="Brush width" keys="[ ]" side="top">
           <label className="pmm-slider">
             <span className="pmm-row-label">Size</span>
             <Slider label="Brush size" value={brush} min={6} max={160} hideValue={phone && softness} onChange={(v) => set({ brush: v })} />
@@ -129,7 +209,7 @@ function BrushRow({ size = true, softness = false }: { size?: boolean; softness?
         </Tip>
       )}
       {softness && (
-        <Tip label="How soft the edge is, for what you do next. Earlier work stays as it is" side="top">
+        <Tip label="Edge softness of the next strokes" side="top">
           <label className="pmm-slider">
             <span className="pmm-row-label">Softness</span>
             <Slider label="Softness" value={soft} min={0} max={100} hideValue={phone && size} format={(v) => `${v}%`} onChange={(v) => set({ soft: v })} />
@@ -147,6 +227,7 @@ function CutPanel({ layer }: { layer: Layer }) {
   const op = useMix((s) => s.cutOp);
   const view = useMix((s) => s.cutView);
   const ai = useMix((s) => s.ai);
+  const adv = useMix((s) => s.advanced);
   const pending = useMix((s) => s.pending === 'cut');
   const phone = useIsPhone();
   const smartTip = ai === 'failed' ? 'Could not start on this device' : undefined;
@@ -161,9 +242,9 @@ function CutPanel({ layer }: { layer: Layer }) {
             if (m !== 'brush') prepareAi();
           }}
           options={[
-            { value: 'smart', label: phone ? 'Smart' : 'Smart brush', tip: smartTip ?? 'Click a thing, or brush over it, and it is found for you' },
-            { value: 'lasso', label: phone ? 'Lasso' : 'Smart lasso', tip: smartTip ?? 'Draw a loop around a thing and it is found inside the loop' },
-            { value: 'brush', label: 'Brush', tip: 'Paint it by hand' },
+            { value: 'smart', label: phone ? 'Smart' : 'Smart brush', tip: smartTip ?? 'Click or brush over a thing to select it' },
+            { value: 'lasso', label: phone ? 'Lasso' : 'Smart lasso', tip: smartTip ?? 'Draw a loop around a thing to select it' },
+            { value: 'brush', label: 'Brush', tip: 'Paint by hand' },
           ]}
         />
       </Row>
@@ -173,41 +254,58 @@ function CutPanel({ layer }: { layer: Layer }) {
           value={op}
           onChange={(v) => set({ cutOp: v })}
           options={[
-            { value: 'keep', label: 'Keep', tip: 'What you mark stays' },
-            { value: 'remove', label: 'Remove', tip: 'What you mark is taken away' },
+            { value: 'keep', label: 'Keep', tip: 'Marked parts stay' },
+            { value: 'remove', label: 'Remove', tip: 'Marked parts go' },
           ]}
         />
-        <Segmented
-          label="How removed parts show"
-          value={view}
-          onChange={(v) => set({ cutView: v })}
-          options={[
-            { value: 'red', label: 'Red', tip: 'Removed parts show red over the photo' },
-            { value: 'faded', label: 'Faded', tip: 'Removed parts fade back, kept parts stay bright' },
-          ]}
-        />
+        {adv && (
+          <Segmented
+            label="How removed parts show"
+            value={view}
+            onChange={(v) => set({ cutView: v })}
+            options={[
+              { value: 'red', label: 'Red', tip: 'Removed parts turn red' },
+              { value: 'faded', label: 'Faded', tip: 'Removed parts fade' },
+            ]}
+          />
+        )}
       </Row>
-      <BrushRow size={mode === 'brush'} softness />
+      {/* A brush has a size, and by hand also a softness. A lasso has neither. */}
+      <BrushRow
+        size={mode !== 'lasso'}
+        softness={mode === 'brush' && adv}
+        lead={
+          <Chip
+            icon={<WandSparkles aria-hidden />}
+            label="Auto"
+            tip={ai === 'failed' ? 'Could not start on this device' : 'Select the main subject'}
+            disabled={ai === 'failed'}
+            onClick={() => stageApi.autoCut()}
+          />
+        }
+      />
       <div className="pmm-chips">
         {pending ? (
           <>
-            <Chip
-              icon={<Check aria-hidden />}
-              label="Apply"
-              tip={op === 'keep' ? 'Keep what is shown in green (Enter)' : 'Remove what is shown in red (Enter)'}
-              primary
-              onClick={() => stageApi.applyPending()}
-            />
-            <Chip icon={<RotateCcw aria-hidden />} label="Discard" short="" tip="Drop what was found and try again (Esc)" onClick={() => stageApi.discardPending()} />
+            <Chip icon={<Check aria-hidden />} label="Apply" tip="Apply (Enter)" primary onClick={() => stageApi.applyPending()} />
+            <Chip icon={<RotateCcw aria-hidden />} label="Discard" short="" tip="Discard (Esc)" onClick={() => stageApi.discardPending()} />
           </>
         ) : (
           <>
             <UndoChip />
-            <Chip icon={<FlipHorizontal2 aria-hidden />} label="Invert" short="" tip="Swap what is kept and what is removed" onClick={() => stageApi.invertCut()} />
-            <Chip icon={<RotateCcw aria-hidden />} label="Reset" short="" tip="Back to the whole photo" disabled={!layer.mask} onClick={() => editLayer({ mask: null, feather: 0 })} />
+            {adv && <Chip icon={<FlipHorizontal2 aria-hidden />} label="Invert" short="" tip="Swap kept and removed" onClick={() => stageApi.invertCut()} />}
+            {adv && <Chip icon={<Magnet aria-hidden />} label="Snap" short="" tip="Snap the edge to edges in the photo" disabled={!layer.mask} onClick={() => stageApi.snapEdges()} />}
+            <Chip
+              icon={<RotateCcw aria-hidden />}
+              label="Reset"
+              short={adv ? '' : undefined}
+              tip="Show the whole photo again"
+              disabled={!layer.mask}
+              onClick={() => editLayer({ mask: null, feather: 0 })}
+            />
           </>
         )}
-        {mode !== 'brush' && <ReviewChip about="what Smart finds" />}
+        {adv && mode !== 'brush' && <ReviewChip />}
         <span className="pmm-spacer" />
         <Done />
       </div>
@@ -218,23 +316,23 @@ function CutPanel({ layer }: { layer: Layer }) {
 // --- Blend -------------------------------------------------------------------------------------
 
 const BLEND_TIPS: Record<string, string> = {
-  normal: 'Sits on top as it is',
-  multiply: 'Darkens: white disappears',
-  screen: 'Lightens: black disappears',
-  overlay: 'More contrast, mixing light and dark',
-  'soft-light': 'A gentle overlay',
-  'hard-light': 'A strong overlay',
-  darken: 'Keeps whichever is darker',
-  lighten: 'Keeps whichever is lighter',
-  difference: 'Inverts where the layer is light',
-  color: 'Its colors, on the brightness underneath',
-  luminosity: 'Its brightness, on the colors underneath',
+  normal: 'No mixing',
+  multiply: 'Darkens. White disappears',
+  screen: 'Lightens. Black disappears',
+  overlay: 'Adds contrast',
+  'soft-light': 'Gentle contrast',
+  'hard-light': 'Strong contrast',
+  darken: 'Keeps the darker',
+  lighten: 'Keeps the lighter',
+  difference: 'Inverts under light areas',
+  color: 'Colors only',
+  luminosity: 'Brightness only',
 };
 
 function BlendPanel({ layer }: { layer: Layer }) {
   return (
     <div className="pmm-panel glass rise">
-      <div className="pmm-chips pmm-wrap" role="radiogroup" aria-label="How this layer mixes with what is under it">
+      <Pager className="pmm-chips" group label="How this layer mixes with what is under it">
         {BLEND_MODES.map((m) => (
           <Tip key={m.id} label={BLEND_TIPS[m.id] ?? m.name} side="top">
             <button type="button" role="radio" aria-checked={layer.blend === m.id} className="chip" data-active={layer.blend === m.id} onClick={() => editLayer({ blend: m.id })}>
@@ -242,7 +340,7 @@ function BlendPanel({ layer }: { layer: Layer }) {
             </button>
           </Tip>
         ))}
-      </div>
+      </Pager>
       <Row label="Opacity">
         <Slider
           label="Opacity"
@@ -280,19 +378,19 @@ function PaintRow({ layer }: { layer: Layer }) {
   return (
     <>
       <div className="pmm-chips">
-        <Chip icon={<Brush aria-hidden />} label="Brush it on" tip="Brush where this applies, instead of everywhere" active={on} onClick={() => set({ paintFx: !on })} />
+        <Chip icon={<Brush aria-hidden />} label="Brush it on" tip="Apply only where you brush" active={on} onClick={() => set({ paintFx: !on })} />
         {on ? (
           <Segmented
             label="Brush adds or erases"
             value={op}
             onChange={(v) => set({ fxOp: v })}
             options={[
-              { value: 'add', label: 'Add', tip: 'Brush it onto more of the photo' },
-              { value: 'remove', label: 'Erase', tip: 'Brush it off again' },
+              { value: 'add', label: 'Add', tip: 'Brush it on' },
+              { value: 'remove', label: 'Erase', tip: 'Brush it off' },
             ]}
           />
         ) : (
-          layer.fxMask && <Chip icon={<RotateCcw aria-hidden />} label="Everywhere" tip="Forget the brushing: apply to the whole layer" onClick={() => editLayer({ fxMask: null })} />
+          layer.fxMask && <Chip icon={<RotateCcw aria-hidden />} label="Everywhere" tip="Apply to the whole layer" onClick={() => editLayer({ fxMask: null })} />
         )}
       </div>
       {on && <BrushRow softness />}
@@ -337,12 +435,12 @@ function LooksPage({ layer }: { layer: Layer }) {
   const current = layer.look && layer.look.amount > 0 ? layer.look.id : null;
   return (
     <>
-      <div className="pmm-looks pmm-wrap">
+      <Pager className="pmm-looks" label="Looks">
         <LookButton id={null} name="Original" base={base} layer={layer} active={!current} />
         {LOOKS.map((l) => (
           <LookButton key={l.id} id={l.id} name={l.name} base={base} layer={layer} active={current === l.id} />
         ))}
-      </div>
+      </Pager>
       {layer.look && (
         <Row label="Amount">
           <Slider
@@ -360,21 +458,30 @@ function LooksPage({ layer }: { layer: Layer }) {
   );
 }
 
-const ADJUST_NAMES: Record<AdjustKey, string> = { exposure: 'Exposure', contrast: 'Contrast', highlights: 'Highlights', shadows: 'Shadows', saturation: 'Saturation', warmth: 'Warmth' };
+const ADJUST_NAMES: Record<AdjustKey, string> = {
+  exposure: 'Exposure',
+  contrast: 'Contrast',
+  highlights: 'Highlights',
+  shadows: 'Shadows',
+  clarity: 'Clarity',
+  saturation: 'Saturation',
+  warmth: 'Warmth',
+};
 const ADJUST_TIPS: Record<AdjustKey, string> = {
-  exposure: 'Brighter or darker overall',
-  contrast: 'The gap between light and dark',
-  highlights: 'Only the bright parts',
-  shadows: 'Only the dark parts',
-  saturation: 'How strong the colors are',
-  warmth: 'Warmer (orange) or cooler (blue)',
+  exposure: 'Overall brightness',
+  contrast: 'Light against dark',
+  highlights: 'Bright areas only',
+  shadows: 'Dark areas only',
+  clarity: 'Detail and texture',
+  saturation: 'Color strength',
+  warmth: 'Orange or blue tint',
 };
 
 function LightPage({ layer }: { layer: Layer }) {
   const key = useMix((s) => s.adjustKey);
   return (
     <>
-      <div className="pmm-chips pmm-wrap">
+      <Pager className="pmm-chips" label="What to adjust">
         {ADJUST_KEYS.map((k) => (
           <Tip key={k} label={ADJUST_TIPS[k]} side="top">
             <button type="button" className="chip" data-active={k === key} aria-pressed={k === key} onClick={() => set({ adjustKey: k })}>
@@ -383,7 +490,7 @@ function LightPage({ layer }: { layer: Layer }) {
             </button>
           </Tip>
         ))}
-      </div>
+      </Pager>
       <Row>
         <Slider label={ADJUST_NAMES[key]} value={layer.adjust[key]} min={-100} max={100} onChange={(v) => editLayer({ adjust: { ...layer.adjust, [key]: v } }, { live: true })} onCommit={release} />
       </Row>
@@ -394,6 +501,13 @@ function LightPage({ layer }: { layer: Layer }) {
 function AdjustPanel({ layer, page }: { layer: Layer; page: 'adjust' | 'looks' }) {
   const plain = isPlain(layer.adjust);
   const looked = !!(layer.look && layer.look.amount > 0);
+  const adv = useMix((s) => s.advanced);
+  // Something visible underneath to match.
+  const under = useMix((s) => {
+    const layers = s.hist?.present.layers ?? [];
+    const at = layers.findIndex((l) => l.id === layer.id);
+    return layers.slice(0, Math.max(0, at)).some((l) => !l.hidden);
+  });
   const auto = (): void => {
     const p = getProxy(layer.src);
     if (p) editLayer({ adjust: autoAdjust(p.data) });
@@ -407,21 +521,22 @@ function AdjustPanel({ layer, page }: { layer: Layer; page: 'adjust' | 'looks' }
           // Two pages of one tool: nothing else changes when going between them.
           onChange={(v) => set({ tool: v })}
           options={[
-            { value: 'adjust', label: 'Light and color', tip: 'Sliders for brightness, contrast and color' },
-            { value: 'looks', label: 'Looks', tip: 'Ready-made styles, in one click' },
+            { value: 'adjust', label: 'Light and color', tip: 'Sliders' },
+            { value: 'looks', label: 'Looks', tip: 'One-click styles' },
           ]}
         />
       </Row>
       {page === 'adjust' ? <LightPage layer={layer} /> : <LooksPage layer={layer} />}
-      {(!plain || looked) && <PaintRow layer={layer} />}
+      {adv && (!plain || looked) && <PaintRow layer={layer} />}
       <div className="pmm-chips">
         <UndoChip />
-        {page === 'adjust' && <Chip icon={<WandSparkles aria-hidden />} label="Auto" tip="A balanced starting point, worked out from the photo" onClick={auto} />}
+        {page === 'adjust' && <Chip icon={<WandSparkles aria-hidden />} label="Auto fix" short="Auto" tip="Balance light and color" onClick={auto} />}
+        {page === 'adjust' && under && <Chip icon={<Palette aria-hidden />} label="Match colors" short="Match" tip="Match the layers underneath" onClick={() => matchColors(layer.id)} />}
         <Chip
           icon={<RotateCcw aria-hidden />}
           label="Reset"
           short=""
-          tip={page === 'adjust' ? 'All sliders back to zero' : 'No look'}
+          tip={page === 'adjust' ? 'Set every slider to 0' : 'Remove the look'}
           disabled={page === 'adjust' ? plain : !looked}
           onClick={() => editLayer(page === 'adjust' ? { adjust: { ...NO_ADJUST } } : { look: null })}
         />
@@ -437,28 +552,29 @@ function AdjustPanel({ layer, page }: { layer: Layer; page: 'adjust' | 'looks' }
 function FillPanel() {
   const pending = useMix((s) => s.pending === 'fill');
   const op = useMix((s) => s.fillOp);
+  const adv = useMix((s) => s.advanced);
   return (
     <div className="pmm-panel glass rise">
       <BrushRow />
       <div className="pmm-chips">
         {pending ? (
           <>
-            <Chip icon={<Check aria-hidden />} label="Fill" tip="Remove what is marked in red, filling in from around it (Enter)" primary onClick={() => stageApi.applyPending()} />
+            <Chip icon={<Check aria-hidden />} label="Fill" tip="Fill (Enter)" primary onClick={() => stageApi.applyPending()} />
             <Chip icon={<RotateCcw aria-hidden />} label="Reset" short="" tip="Clear the marks (Esc)" onClick={() => stageApi.discardPending()} />
             <Segmented
               label="Brush marks or unmarks"
               value={op}
               onChange={(v) => set({ fillOp: v })}
               options={[
-                { value: 'add', label: 'Mark', tip: 'Brush over more to remove' },
-                { value: 'remove', label: 'Unmark', tip: 'Brush marks away again' },
+                { value: 'add', label: 'Mark' },
+                { value: 'remove', label: 'Unmark' },
               ]}
             />
           </>
         ) : (
           <UndoChip />
         )}
-        <ReviewChip about="filling" />
+        {adv && <ReviewChip />}
         <span className="pmm-spacer" />
         <Done />
       </div>
@@ -471,15 +587,18 @@ function FillPanel() {
 function CropPanel() {
   const doc = useDoc();
   const aspect = useMix((s) => s.cropAspect);
+  const adv = useMix((s) => s.advanced);
+  const layer = useSelected();
+  const [grow, setGrow] = useState(15);
   if (!doc) return null;
   const shapes: { name: string; value: number | null; tip: string }[] = [
     { name: 'Free', value: null, tip: 'Any shape' },
-    { name: 'Original', value: doc.w / doc.h, tip: 'The shape the picture started with' },
+    { name: 'Original', value: doc.w / doc.h, tip: 'The shape it started with' },
     { name: 'Square', value: 1, tip: '1:1' },
-    { name: '4:3', value: 4 / 3, tip: 'A classic photo, lying down' },
-    { name: '3:4', value: 3 / 4, tip: 'A classic photo, standing up' },
-    { name: '16:9', value: 16 / 9, tip: 'Wide, like a screen' },
-    { name: '9:16', value: 9 / 16, tip: 'Tall, like a phone' },
+    { name: '4:3', value: 4 / 3, tip: 'Classic photo, wide' },
+    { name: '3:4', value: 3 / 4, tip: 'Classic photo, tall' },
+    { name: '16:9', value: 16 / 9, tip: 'Screen' },
+    { name: '9:16', value: 9 / 16, tip: 'Phone' },
   ];
   const same = (a: number | null, b: number | null): boolean => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-3);
   // "Original" and a named shape can be the same number: light up the first that matches.
@@ -487,7 +606,7 @@ function CropPanel() {
   const c = cropRect(doc);
   return (
     <div className="pmm-panel glass rise">
-      <div className="pmm-chips pmm-wrap" role="radiogroup" aria-label="Shape">
+      <Pager className="pmm-chips" group label="Shape">
         {shapes.map((s, i) => (
           <Tip key={s.name} label={s.tip} side="top">
             <button type="button" role="radio" aria-checked={i === active} className="chip" data-active={i === active} onClick={() => setCropAspect(s.value)}>
@@ -495,18 +614,28 @@ function CropPanel() {
             </button>
           </Tip>
         ))}
-      </div>
+      </Pager>
+      {adv && layer?.kind === 'photo' && (
+        <Row label="Expand">
+          <Slider label="Expand by" value={grow} min={5} max={50} step={5} format={(v) => `${v}%`} onChange={setGrow} />
+          <Chip icon={<Maximize aria-hidden />} label="Expand" tip="Make the photo bigger and fill the new edges" onClick={() => void expandPicture(grow / 100, layer.id)} />
+        </Row>
+      )}
+      <Row label="Straighten">
+        <Slider label="Straighten" value={Math.round((doc.angle ?? 0) * 10) / 10} min={-45} max={45} step={0.5} format={(v) => `${v}°`} onChange={(v) => straightenTo(v, true)} onCommit={release} />
+      </Row>
       <div className="pmm-chips">
         <UndoChip />
         <Chip
           icon={<RotateCcw aria-hidden />}
           label="Reset"
           short=""
-          tip="Back to the whole picture. Cropping never throws anything away"
-          disabled={!doc.crop}
+          tip="Show the whole picture again"
+          disabled={!doc.crop && !doc.angle}
           onClick={() => {
             set({ cropAspect: null });
-            applyCrop(null);
+            if (doc.angle) straightenTo(0);
+            if (doc.crop) applyCrop(null);
           }}
         />
         <span className="bar-hint" style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -515,6 +644,120 @@ function CropPanel() {
         <span className="pmm-spacer" />
         <Done />
       </div>
+    </div>
+  );
+}
+
+// --- Text and shapes: what shows while one is picked and no tool is in hand -------------------------
+
+function Swatches({ value, onPick, label }: { value: string; onPick: (color: string) => void; label: string }) {
+  return (
+    <Pager className="pmm-swatches" group label={label}>
+      {SWATCHES.map((c) => (
+        <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={c} className="pmm-swatch" data-active={value === c} style={{ background: c }} onClick={() => onPick(c)} />
+      ))}
+      <Tip label="Any color" side="top">
+        <label className="pmm-swatch pmm-swatch-any" data-active={!SWATCHES.includes(value)} style={SWATCHES.includes(value) ? undefined : { background: value }}>
+          <Palette aria-hidden />
+          <input type="color" aria-label="Any color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onChange={(e) => onPick(e.target.value)} />
+        </label>
+      </Tip>
+    </Pager>
+  );
+}
+
+function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
+  const [fonts, setFonts] = useState<FontChoice[]>([]);
+  const [, bump] = useState(0);
+  // The words as typed, so the box keeps up even while the picture of them is still being drawn.
+  const [typed, setTyped] = useState(text.content);
+  useEffect(() => setTyped(text.content), [layer.id, text.content]);
+  useEffect(() => {
+    let alive = true;
+    void fontChoices().then((list) => {
+      if (!alive) return;
+      setFonts(list);
+      // Each chip shows its own font once that font has arrived.
+      for (const f of list) void f.ready.then(() => alive && bump((n) => n + 1)).catch(() => undefined);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return (
+    <div className="pmm-panel glass rise">
+      <Row>
+        <textarea
+          className="field pmm-words"
+          rows={1}
+          value={typed}
+          aria-label="Words"
+          placeholder="Type here"
+          spellCheck={false}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            void editText(layer.id, { content: e.target.value }, true);
+          }}
+          onBlur={release}
+          onKeyDown={(e) => e.stopPropagation()}
+        />
+        <div className="pmm-align" role="radiogroup" aria-label="Line up">
+          {(
+            [
+              ['left', 'Left', <AlignLeft key="l" />],
+              ['center', 'Middle', <AlignCenter key="c" />],
+              ['right', 'Right', <AlignRight key="r" />],
+            ] as const
+          ).map(([align, name, icon]) => (
+            <Tip key={align} label={name} side="top">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={text.align === align}
+                aria-label={name}
+                className="ib"
+                data-active={text.align === align || undefined}
+                onClick={() => void editText(layer.id, { align })}
+              >
+                {icon}
+              </button>
+            </Tip>
+          ))}
+        </div>
+      </Row>
+      <Pager className="pmm-chips" group label="Font">
+        {fonts.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            role="radio"
+            aria-checked={text.font === f.id}
+            className="chip pmm-font"
+            data-active={text.font === f.id}
+            style={{ fontFamily: `"${f.family}", system-ui` }}
+            onClick={() => void editText(layer.id, { font: f.id })}
+          >
+            {f.name}
+          </button>
+        ))}
+      </Pager>
+      <Swatches label="Text color" value={text.color} onPick={(color) => void editText(layer.id, { color })} />
+    </div>
+  );
+}
+
+function ShapePanel({ layer }: { layer: Layer }) {
+  const shape = layer.shape!;
+  return (
+    <div className="pmm-panel glass rise">
+      <Pager className="pmm-chips" group label="Shape">
+        {SHAPES.map((t) => (
+          <button key={t} type="button" role="radio" aria-checked={shape.type === t} className="chip" data-active={shape.type === t} onClick={() => editShape(layer.id, { type: t })}>
+            {SHAPE_NAMES[t]}
+          </button>
+        ))}
+      </Pager>
+      <Swatches label="Shape color" value={shape.color} onPick={(color) => editShape(layer.id, { color })} />
     </div>
   );
 }
@@ -594,7 +837,8 @@ function DockGroup({
       onPointerEnter={(e) => {
         if (e.pointerType !== 'mouse' || disabled) return;
         clearTimeout(timer.current);
-        setOpen(true);
+        // Only when the pointer settles on the button: sweeping across the dock opens nothing.
+        timer.current = setTimeout(() => setOpen(true), 110);
       }}
       onPointerLeave={(e) => {
         if (e.pointerType !== 'mouse') return;
@@ -664,17 +908,17 @@ function DockTool({ label, tip, keys, icon, active, disabled, onClick }: { label
 }
 
 const MOVE_MODES: { id: MoveMode; label: string; icon: ReactNode; keys: string; tip: string }[] = [
-  { id: 'move', label: 'Move', icon: <MousePointer2 />, keys: 'V', tip: 'Drag a layer to move it; pull a corner to resize, the top handle to turn' },
-  { id: 'pan', label: 'Pan', icon: <Hand />, keys: 'H', tip: 'Drag to look around. Nothing in the picture moves' },
-  { id: 'pick', label: 'Select', icon: <MousePointerClick />, keys: 'S', tip: 'Click a layer to pick it; click again for the one underneath. Nothing moves' },
+  { id: 'move', label: 'Move', icon: <MousePointer2 />, keys: 'V', tip: 'Move, resize and turn layers' },
+  { id: 'pan', label: 'Pan', icon: <Hand />, keys: 'H', tip: 'Drag to look around' },
+  { id: 'pick', label: 'Select', icon: <MousePointerClick />, keys: 'S', tip: 'Click to pick a layer' },
 ];
 
 const TOOLS: { id: Tool; label: string; tip: string; icon: ReactNode; keys: string }[] = [
-  { id: 'fill', label: 'Fill', tip: 'Brush over something to remove it', icon: <Eraser />, keys: 'F' },
-  { id: 'cut', label: 'Cut out', tip: 'Keep just part of a layer', icon: <Scissors />, keys: 'C' },
+  { id: 'fill', label: 'Fill', tip: 'Brush over a thing to remove it', icon: <Eraser />, keys: 'F' },
+  { id: 'cut', label: 'Cut out', tip: 'Keep part of a layer', icon: <Scissors />, keys: 'C' },
   { id: 'adjust', label: 'Adjust', tip: 'Light, color and looks', icon: <SlidersHorizontal />, keys: 'A' },
-  { id: 'combine', label: 'Blend', tip: 'How a layer mixes with the ones under it', icon: <Blend />, keys: 'B' },
-  { id: 'crop', label: 'Crop', tip: 'Trim the picture to a shape', icon: <Crop />, keys: 'R' },
+  { id: 'combine', label: 'Blend', tip: 'Mix a layer with those under it', icon: <Blend />, keys: 'B' },
+  { id: 'crop', label: 'Crop', tip: 'Trim, straighten or expand the picture', icon: <Crop />, keys: 'R' },
 ];
 export const TOOL_KEYS: Record<string, Tool> = { ...Object.fromEntries(TOOLS.map((t) => [t.keys.toLowerCase(), t.id])), l: 'looks' };
 
@@ -684,19 +928,30 @@ export function setMoveMode(mode: MoveMode): void {
   set({ moveMode: mode });
 }
 
+/** What can be added to a mix. The same list serves the dock, the layer strip and the first screen. */
+export function addEntries(): Entry[] {
+  return [
+    { id: 'photo', label: 'Photo', icon: <ImagePlus />, run: () => void choosePhotos() },
+    { id: 'text', label: 'Text', icon: <Type />, run: () => void addText() },
+    { id: 'shape', label: 'Shape', icon: <Square />, run: () => addShape() },
+    { id: 'logo', label: 'Logo', icon: <Shapes />, run: () => set({ sheet: 'logos' }) },
+    { id: 'paste', label: 'Paste a photo', icon: <ClipboardPaste />, keys: 'Ctrl V', divide: true, run: () => void pastePhoto() },
+  ];
+}
+
 export function Bottom() {
   const tool = useMix((s) => s.tool);
   const moveMode = useMix((s) => s.moveMode);
+  const adv = useMix((s) => s.advanced);
   const layer = useSelected();
   const doc = useDoc();
-  if (!doc || doc.layers.length === 0) return <div className="chrome-bottom pmm-bottom" />;
-  const shown = MOVE_MODES.find((m) => m.id === moveMode)!;
+  if (!doc) return <div className="chrome-bottom pmm-bottom" />;
+  const empty = doc.layers.length === 0;
+  const modes = adv ? MOVE_MODES : MOVE_MODES.filter((m) => m.id !== 'pick');
+  const shown = modes.find((m) => m.id === moveMode) ?? modes[0];
   const moving = tool === null;
   const more: Entry[] = [
-    { id: 'photo', label: 'Add a photo', icon: <ImagePlus />, run: () => void choosePhotos() },
-    { id: 'paste', label: 'Paste a photo', icon: <ClipboardPaste />, keys: 'Ctrl V', run: () => void pastePhoto() },
-    { id: 'logo', label: 'Add a logo', icon: <Shapes />, run: () => set({ sheet: 'logos' }) },
-    { id: 'dup', label: 'Duplicate layer', icon: <Copy />, keys: 'Ctrl D', disabled: !layer, divide: true, run: () => copyLayer() },
+    { id: 'dup', label: 'Duplicate layer', icon: <Copy />, keys: 'Ctrl D', disabled: !layer, run: () => copyLayer() },
     { id: 'flipx', label: 'Flip sideways', icon: <FlipHorizontal2 />, disabled: !layer, run: () => flipLayer('x') },
     { id: 'flipy', label: 'Flip upside down', icon: <FlipVertical2 />, disabled: !layer, run: () => flipLayer('y') },
     { id: 'turn', label: 'Turn right', icon: <RotateCw />, disabled: !layer, run: () => turnLayer() },
@@ -704,12 +959,21 @@ export function Bottom() {
     { id: 'del', label: 'Delete layer', icon: <Trash2 />, keys: 'Del', disabled: !layer, danger: true, run: () => deleteLayer() },
     { id: 'fit', label: 'Fit to screen', icon: <Maximize />, keys: '0', divide: true, run: () => stageApi.fit() },
     { id: 'actual', label: 'Actual size', icon: <Scan />, keys: '1', run: () => stageApi.actualSize() },
-    { id: 'save', label: 'Save picture', icon: <Share />, divide: true, run: () => set({ sheet: 'export' }) },
+    { id: 'save', label: 'Save picture', icon: <Share />, divide: true, disabled: empty, run: () => set({ sheet: 'export' }) },
+    ...(adv
+      ? [
+          { id: 'savefile', label: 'Save project file', icon: <FileDown />, disabled: empty, run: () => void saveProjectFile() },
+          { id: 'openfile', label: 'Open project file', icon: <FileUp />, run: () => chooseProjectFile() },
+        ]
+      : []),
     { id: 'mixes', label: 'My mixes', icon: <LayoutGrid />, run: () => void showLibrary() },
+    { id: 'settings', label: 'Settings', icon: <Settings />, run: () => set({ sheet: 'settings' }) },
   ];
   return (
     <div className="chrome-bottom pmm-bottom">
-      {tool === 'crop' && <CropPanel />}
+      {tool === 'crop' && !empty && <CropPanel />}
+      {layer && tool === null && layer.kind === 'text' && layer.text && <TextPanel layer={layer} text={layer.text} />}
+      {layer && tool === null && layer.kind === 'shape' && layer.shape && <ShapePanel layer={layer} />}
       {layer && tool === 'cut' && <CutPanel layer={layer} />}
       {layer && tool === 'combine' && <BlendPanel layer={layer} />}
       {layer && (tool === 'looks' || tool === 'adjust') && <AdjustPanel layer={layer} page={tool} />}
@@ -728,8 +992,9 @@ export function Bottom() {
             setTool(null);
             return true;
           }}
-          entries={MOVE_MODES.map((m) => ({ id: m.id, label: m.label, icon: m.icon, keys: m.keys, active: moving && moveMode === m.id, run: () => setMoveMode(m.id) }))}
+          entries={modes.map((m) => ({ id: m.id, label: m.label, icon: m.icon, keys: m.keys, active: moving && moveMode === m.id, run: () => setMoveMode(m.id) }))}
         />
+        <DockGroup label="Add" tip="Add a photo, text, shape or logo" icon={<Plus />} entries={addEntries()} />
         {TOOLS.map((t) => (
           <DockTool
             key={t.id}
@@ -738,11 +1003,11 @@ export function Bottom() {
             keys={t.keys}
             icon={t.icon}
             active={tool === t.id || (t.id === 'adjust' && tool === 'looks')}
-            disabled={t.id !== 'crop' && !layer}
+            disabled={t.id === 'crop' ? empty : !layer}
             onClick={() => setTool(t.id === 'adjust' && tool === 'looks' ? 'looks' : t.id)}
           />
         ))}
-        <DockGroup label="More" tip="Add things, flip and turn, zoom, save" icon={<Ellipsis />} align="end" entries={more} />
+        <DockGroup label="More" tip="Flip, turn, zoom, save, settings" icon={<Ellipsis />} align="end" entries={more} />
       </div>
     </div>
   );

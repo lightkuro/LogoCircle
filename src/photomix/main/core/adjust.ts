@@ -30,6 +30,10 @@ export const LOOKS: Look[] = [
   { id: 'drama', name: 'Drama', adjust: { contrast: 42, shadows: -22, highlights: -24, saturation: -8 } },
   { id: 'sunset', name: 'Sunset', adjust: { warmth: 22, saturation: 16, contrast: 6 }, shadows: [0.06, -0.02, 0.09], highlights: [0.09, 0.03, -0.07] },
   { id: 'mint', name: 'Mint', adjust: { saturation: -10 }, fade: 0.08, shadows: [-0.05, 0.05, 0.04], highlights: [0.03, 0.04, -0.03] },
+  // Three from the first version A, which this set did not have.
+  { id: 'film', name: 'Film', adjust: { contrast: -10, saturation: -12, warmth: 12 }, fade: 0.08, shadows: [0, 0.03, 0.05], highlights: [0.05, 0.03, 0] },
+  { id: 'pastel', name: 'Pastel', adjust: { saturation: -30, exposure: 14, contrast: -18, highlights: -10 }, fade: 0.06, highlights: [0.03, 0, 0.04] },
+  { id: 'teal', name: 'Teal & orange', adjust: { contrast: 15, saturation: 15 }, shadows: [-0.05, 0.02, 0.06], highlights: [0.07, 0.02, -0.05] },
   { id: 'mono', name: 'Mono', adjust: { contrast: 10 }, mono: 1 },
   { id: 'noir', name: 'Noir', adjust: { contrast: 46, exposure: -6, shadows: -12 }, mono: 1 },
   { id: 'sepia', name: 'Sepia', adjust: { contrast: 4 }, mono: 1, fade: 0.06, shadows: [0.07, 0.02, -0.05], highlights: [0.07, 0.03, -0.08] },
@@ -262,5 +266,5 @@ export function autoAdjust(px: Uint8ClampedArray): Adjust {
   const shadows = mean * gain < 0.4 ? (0.4 - mean * gain) * 120 : 0;
   const colour = satSum / count / 255;
   const saturation = colour > 0.02 && colour < 0.22 ? (0.22 - colour) * 120 : 0;
-  return { exposure: round(exposure), contrast: round(contrast), highlights: 0, shadows: round(shadows), saturation: round(saturation), warmth: 0 };
+  return { exposure: round(exposure), contrast: round(contrast), highlights: 0, shadows: round(shadows), saturation: round(saturation), warmth: 0, clarity: 0 };
 }

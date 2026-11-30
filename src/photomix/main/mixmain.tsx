@@ -8,7 +8,7 @@ import { currentDoc, mix, useMix } from './state/store';
 import { ContextMenu } from '@/ui/ContextMenu';
 import { Editor } from './ui/Editor';
 import { Library, Start } from './ui/Home';
-import { ExportSheet, LogoSheet, MenuSheet } from './ui/Sheets';
+import { ExportSheet, LogoSheet, MenuSheet, SettingsSheet } from './ui/Sheets';
 import './styles.css';
 
 /** Photos dropped anywhere on the page, or pasted, come in as layers (or start a project). */
@@ -97,9 +97,10 @@ function Messages({ hint }: { hint?: string | null }) {
 /**
  * PhotoCircle Mix, the main version: a few photos stacked as layers, each of which can be cut
  * out, blended, given a look, cleaned up and cropped. Everything runs on this device.
- * It grew out of version B (its engine and layout) with what was liked in version A.
+ * It grew out of version B (its engine and layout) with what was liked in version A. Those two
+ * are still at /photo?v=a and /photo?v=b; this version no longer shows the switch between them.
  */
-export default function PhotoCircleMix({ switcher }: { switcher: ReactNode }) {
+export default function PhotoCircleMix(_: { switcher: ReactNode }) {
   const screen = useMix((s) => s.screen);
   const dropping = useMix((s) => s.dropping);
   useEffect(() => {
@@ -111,10 +112,11 @@ export default function PhotoCircleMix({ switcher }: { switcher: ReactNode }) {
   return (
     <div className="pmm">
       {screen === 'loading' && <div className="pm-loading">Loading PhotoCircle Mix…</div>}
-      {screen === 'start' && <Start switcher={switcher} messages={<Messages />} />}
-      {screen === 'library' && <Library switcher={switcher} messages={<Messages />} />}
-      {screen === 'editor' && <Editor switcher={switcher} messages={(hint) => <Messages hint={hint} />} />}
+      {screen === 'start' && <Start messages={<Messages />} />}
+      {screen === 'library' && <Library messages={<Messages />} />}
+      {screen === 'editor' && <Editor messages={(hint) => <Messages hint={hint} />} />}
       <MenuSheet />
+      <SettingsSheet />
       <ExportSheet />
       <LogoSheet />
       <ContextMenu />

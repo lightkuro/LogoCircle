@@ -1,12 +1,14 @@
 /** The panels that open over the page: the menu, saving the picture, and picking a logo. */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Download, FilePlus2, ImagePlus, LayoutGrid, Shapes, Share } from 'lucide-react';
-import { Segmented, Sheet, Slider } from '@/ui/primitives';
+import { ArrowLeft, Download, FileDown, FileUp, FilePlus2, ImagePlus, LayoutGrid, Settings, Shapes, Share } from 'lucide-react';
+import { Segmented, Sheet, Slider, useIsPhone } from '@/ui/primitives';
 import { addLogo, choosePhotos, closeProject, notify, renameOpen, saveNow, showLibrary } from '../state/actions';
 import { canShare, download, exportSize, renderFile, share, type Format } from '../state/exporter';
 import { listLogos, type LogoChoice } from '../state/importers';
 import { drawThumb } from '../state/render';
-import { useDoc, useMix } from '../state/store';
+import { chooseProjectFile, saveProjectFile } from '../state/extra';
+import { keep, useDoc, useMix } from '../state/store';
+import { ModeSwitch } from './Editor';
 
 const close = (): void => useMix.setState({ sheet: null });
 
@@ -197,6 +199,8 @@ export function MenuSheet() {
   const name = useMix((s) => s.hist?.present.name ?? null);
   const editing = useMix((s) => s.screen === 'editor');
   const has = useMix((s) => (s.hist?.present.layers.length ?? 0) > 0);
+  const adv = useMix((s) => s.advanced);
+  const phone = useIsPhone();
   const row = (icon: ReactNode, label: string, onClick: () => void): ReactNode => (
     <button type="button" className="row-btn" onClick={onClick}>
       {icon}
@@ -217,6 +221,11 @@ export function MenuSheet() {
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       )}
+      {phone && (
+        <div className="pb-3">
+          <ModeSwitch />
+        </div>
+      )}
       {row(<FilePlus2 />, 'New mix', () => {
         close();
         void closeProject();
@@ -228,8 +237,107 @@ export function MenuSheet() {
       })}
       {row(<Shapes />, 'Add a logo', () => useMix.setState({ sheet: 'logos' }))}
       {editing && has && row(<Share />, 'Save picture', () => useMix.setState({ sheet: 'export' }))}
+      {adv &&
+        editing &&
+        has &&
+        row(<FileDown />, 'Save project file', () => {
+          close();
+          void saveProjectFile();
+        })}
+      {adv &&
+        row(<FileUp />, 'Open project file', () => {
+          close();
+          chooseProjectFile();
+        })}
+      {row(<Settings />, 'Settings', () => useMix.setState({ sheet: 'settings' }))}
       {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign('/')))}
       <p className="pmm-menu-foot">Photos stay on this device. Mixes save in this browser as you go.</p>
     </Sheet>
   );
+}
+
+/**
+ * Settings: the mode, which way each tool works where there is a choice, and (in Advanced) the
+ * earlier versions kept for comparing.
+ */
+export function SettingsSheet() {
+  const open = useMix((s) => s.sheet === 'settings');
+  const adv = useMix((s) => s.advanced);
+  const auto = useMix((s) => s.autoMethod);
+  const fill = useMix((s) => s.fillMethod);
+  const [stays, setStays] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (open) void navigator.storage?.persisted?.().then(setStays, () => setStays(null));
+  }, [open]);
+  return (
+    <Sheet open={open} onClose={close} title="Settings" place="top-left">
+      <div className="pmm-settings">
+        <span className="label">Mode</span>
+        <ModeSwitch />
+        <p className="pmm-note">Standard shows the essentials. Advanced adds Review first, Snap, Invert, softness, brushed-on looks, Expand, Select and project files.</p>
+
+        <span className="label">How tools work</span>
+        <div className="pmm-setting">
+          <span>Auto cut-out</span>
+          <Segmented
+            label="Auto cut-out method"
+            value={auto}
+            onChange={(v) => {
+              keep('pcm.auto', v);
+              useMix.setState({ autoMethod: v });
+            }}
+            options={[
+              { value: 'built-in', label: 'Built-in', tip: 'Knows people, pets and everyday objects' },
+              { value: 'pack', label: 'Select subject', tip: 'A download. Finds the subject of any photo' },
+            ]}
+          />
+        </div>
+        <div className="pmm-setting">
+          <span>Fill and Expand</span>
+          <Segmented
+            label="Fill method"
+            value={fill}
+            onChange={(v) => {
+              keep('pcm.fill', v);
+              useMix.setState({ fillMethod: v });
+            }}
+            options={[
+              { value: 'built-in', label: 'Built-in', tip: 'Copies nearby texture' },
+              { value: 'pack', label: 'Smart fill', tip: 'A download. Rebuilds what was behind' },
+            ]}
+          />
+        </div>
+        <p className="pmm-note">A method that needs a download is used once that download is installed below. Until then the built-in one is used.</p>
+
+        <span className="label">Better tools to download</span>
+        <ExtrasSlot />
+
+        <span className="label">Keeping your mixes</span>
+        <p className="pmm-note">
+          Mixes are kept in this browser.{' '}
+          {stays === true ? 'This browser has agreed to keep them.' : 'A browser can clear them when it runs low on space, and Safari clears sites not visited for 7 days.'} Save a project file to keep
+          a mix for good.
+        </p>
+        {stays === false && (
+          <button type="button" className="btn" onClick={() => void navigator.storage.persist().then(setStays)}>
+            Ask this browser to keep them
+          </button>
+        )}
+
+        {adv && (
+          <>
+            <span className="label">Earlier versions</span>
+            <p className="pmm-note">
+              The two first builds, kept to compare: <a href="/photo?v=a">version A</a> and <a href="/photo?v=b">version B</a>. Each keeps its own mixes.
+            </p>
+          </>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Where the list of downloads goes. */
+function ExtrasSlot() {
+  return <p className="pmm-note">Nothing to download yet.</p>;
 }

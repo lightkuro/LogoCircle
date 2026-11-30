@@ -58,7 +58,12 @@ export interface MixState {
   view: View;
   /** True until the view is moved by hand: the picture then stays fitted as things change around it. */
   fitted: boolean;
-  sheet: 'export' | 'logos' | 'menu' | null;
+  sheet: 'export' | 'logos' | 'menu' | 'settings' | null;
+  /** Advanced shows every control; Standard keeps to what most pictures need. Kept on this device. */
+  advanced: boolean;
+  /** Which way to do a thing, where there is a choice (the better ones are downloads: see Settings). Kept on this device. */
+  autoMethod: 'built-in' | 'pack';
+  fillMethod: 'built-in' | 'pack';
   busy: { text: string; progress?: number } | null;
   notice: Notice | null;
   ai: 'idle' | 'loading' | 'ready' | 'failed';
@@ -68,12 +73,32 @@ export interface MixState {
   dropping: boolean;
 }
 
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Remember a choice for next time. */
+export function keep(key: 'pcm.mode' | 'pcm.auto' | 'pcm.fill', value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* private mode: the choice lasts for this visit */
+  }
+}
+
 export const useMix = create<MixState>(() => ({
   screen: 'loading',
   projects: [],
   hist: null,
   sel: null,
   tool: null,
+  advanced: read('pcm.mode') === 'advanced',
+  autoMethod: read('pcm.auto') === 'pack' ? 'pack' : 'built-in',
+  fillMethod: read('pcm.fill') === 'pack' ? 'pack' : 'built-in',
   moveMode: 'move',
   cutMode: 'smart',
   cutOp: 'keep',

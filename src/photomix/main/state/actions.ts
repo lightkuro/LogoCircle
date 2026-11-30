@@ -12,17 +12,21 @@ import {
   patchLayer,
   removeLayer,
   setCrop,
+  straighten,
   uid,
   usedAssets,
   type Doc,
   type Layer,
   type LayerSource,
   type Rect,
+  type ShapeSpec,
+  type TextSpec,
 } from '../core/model';
 import { warmUp } from '../ai/client';
 import { forget, warmPixels } from '../pixels/client';
 import { clearAssets, ensureAsset, onAssetReady, persistAssets, squeeze } from './assets';
-import { clipboardImage, importLogo, importPhoto, maxLayers, pickPhotos } from './importers';
+import { clipboardImage, comfortableLayers, importLogo, importPhoto, pickPhotos } from './importers';
+import { redrawShape, redrawText, shapeSource, textSource } from './drawn';
 import { drawThumb } from './render';
 import { deleteProject, getCurrent, listProjects, loadProject, renameProject, saveProject, setCurrent } from './storage';
 import { currentDoc, mix, useMix, type Tool } from './store';
@@ -172,10 +176,10 @@ export function deleteLayer(id = mix().sel): void {
 export function copyLayer(id = mix().sel): void {
   const doc = currentDoc();
   if (!doc || !id) return;
-  if (doc.layers.length >= maxLayers()) return notify(`A mix holds up to ${maxLayers()} layers.`);
   const copy = uid('l');
   commit(duplicateLayer(doc, id, copy));
   set({ sel: copy });
+  warnIfMany(doc.layers.length, doc.layers.length + 1);
 }
 
 export function reorderLayer(by: number, id = mix().sel): void {
@@ -222,7 +226,7 @@ function place(sources: LayerSource[]): void {
     // A new project, the size of its first photo.
     const first = sources[0];
     doc = newDoc(uid('p'), first.name, first.w, first.h);
-    for (const src of sources.slice(0, maxLayers())) doc = addLayer(doc, makeLayer(doc, src));
+    for (const src of sources) doc = addLayer(doc, makeLayer(doc, src));
     pruneSurfaces(new Set(doc.layers.map((l) => l.id)));
     forget(usedAssets(doc));
     set({ screen: 'editor', hist: H.start(doc), sel: doc.layers[doc.layers.length - 1].id, tool: null, fitted: true, sheet: null, pending: null, paintFx: false });
@@ -234,13 +238,17 @@ function place(sources: LayerSource[]): void {
   let next = doc;
   // An emptied project takes the size of the next photo.
   if (next.layers.length === 0) next = { ...next, w: sources[0].w, h: sources[0].h, crop: null };
-  const room = maxLayers() - next.layers.length;
-  if (room <= 0) return notify(`A mix holds up to ${maxLayers()} layers.`);
-  for (const src of sources.slice(0, room)) next = addLayer(next, makeLayer(next, src));
-  if (sources.length > room) notify(`A mix holds up to ${maxLayers()} layers.`);
+  for (const src of sources) next = addLayer(next, makeLayer(next, src));
   commit(next);
   set({ sel: next.layers[next.layers.length - 1].id, sheet: null });
   if (next.layers.length > 1) tipOnce('move', 'Drag it into place. Pull a corner to resize.');
+  warnIfMany(doc.layers.length, next.layers.length);
+}
+
+/** No limit on layers, only a word of warning the moment a mix grows past what stays quick. */
+function warnIfMany(before: number, after: number): void {
+  const many = comfortableLayers();
+  if (before <= many && after > many) notify(`${after} layers. More layers can slow this device down.`);
 }
 
 /** A tip shown the first time something comes up on this device, and never again. */
@@ -260,7 +268,7 @@ export async function addPhotos(files: Blob[]): Promise<void> {
   await withBusy(files.length > 1 ? 'Opening photos…' : 'Opening photo…', async () => {
     const sources: LayerSource[] = [];
     let failed = 0;
-    for (const f of files.slice(0, maxLayers())) {
+    for (const f of files) {
       try {
         sources.push(await importPhoto(f, f instanceof File ? f.name : undefined));
       } catch {
@@ -302,6 +310,73 @@ export async function addLogo(id: string): Promise<void> {
       notify('Could not add that logo.');
     }
   });
+}
+
+// --- Text and shapes ---------------------------------------------------------------------------------
+
+/** The first thing in a new mix needs a canvas to sit on. */
+function ensureCanvas(): void {
+  if (mix().screen === 'editor' && currentDoc()) return;
+  const doc = newDoc(uid('p'), 'Untitled', 1600, 1200);
+  set({ screen: 'editor', hist: H.start(doc), sel: null, tool: null, fitted: true, sheet: null, pending: null, paintFx: false });
+  void setCurrent(doc.id);
+}
+
+function placeDrawn(source: Awaited<ReturnType<typeof textSource>>): void {
+  ensureCanvas();
+  const doc = currentDoc();
+  if (!doc) return;
+  // On an empty canvas it must not become the canvas: makeLayer sizes "first" layers to fill it.
+  const layer = makeLayer(doc.layers.length ? doc : { ...doc, layers: [{} as Layer] }, source);
+  const next = addLayer(doc, layer);
+  commit(next);
+  set({ sel: layer.id, sheet: null, tool: null });
+  warnIfMany(doc.layers.length, next.layers.length);
+}
+
+export async function addText(): Promise<void> {
+  const doc = currentDoc();
+  // White on a photo reads more often than not; on an empty canvas, dark.
+  const color = doc && doc.layers.length ? '#ffffff' : '#111113';
+  placeDrawn(await textSource({ content: 'Your text', font: 'poppins', color, align: 'center' }));
+}
+
+export function addShape(type: ShapeSpec['type'] = 'rect'): void {
+  placeDrawn(shapeSource({ type, color: '#ffffff' }));
+}
+
+let drawing = 0;
+
+/** Change a text layer's words, font, color or alignment. `live` while typing; `release` makes it one undo step. */
+export async function editText(id: string, change: Partial<TextSpec>, live = false): Promise<void> {
+  const l = getLayer(currentDoc(), id);
+  if (!l?.text) return;
+  const text = { ...l.text, ...change };
+  const turn = ++drawing;
+  const drawn = await redrawText(text);
+  // Typing fast: only the latest drawing counts.
+  if (turn !== drawing) return;
+  // The words are a new picture of a new size, so a cut-out or brushed look made for the old one no longer fits.
+  editLayer({ ...drawn, text, mask: null, fxMask: null, feather: 0 }, { id, live });
+}
+
+export function editShape(id: string, change: Partial<ShapeSpec>): void {
+  const l = getLayer(currentDoc(), id);
+  if (!l?.shape) return;
+  const shape = { ...l.shape, ...change };
+  const drawn = redrawShape(shape);
+  const resized = drawn.w !== l.w || drawn.h !== l.h;
+  editLayer({ ...drawn, shape, ...(resized ? { mask: null, fxMask: null, feather: 0 } : null) }, { id });
+}
+
+/** Straighten: turn the whole picture to `angle` degrees. */
+export function straightenTo(angle: number, live = false): void {
+  const doc = currentDoc();
+  if (!doc) return;
+  const from = live ? (mix().hist!.held ?? doc) : doc;
+  const next = straighten(live ? { ...from, angle: from.angle ?? 0 } : doc, angle);
+  if (live) preview(next);
+  else commit(next);
 }
 
 // --- Tools -------------------------------------------------------------------------------------------

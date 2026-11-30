@@ -283,8 +283,11 @@ async function desktop(browser) {
   await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
   check(new URL(page.url()).searchParams.get('v') === 'main', 'the menu entry is there in Classic mode and opens the main version');
   check(await page.getByRole('heading', { name: 'PhotoCircle Mix' }).isVisible(), 'the first screen is called PhotoCircle Mix');
-  const order = await page.getByRole('radiogroup', { name: 'PhotoCircle Mix version' }).getByRole('radio').allTextContents();
-  check(order.join(',') === 'Main,A,B', `the switch reads ${order.join(' | ')}`);
+  const order = await page.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio').allTextContents();
+  check(
+    order.join(',') === 'Standard,Advanced' && (await page.getByRole('radiogroup', { name: 'PhotoCircle Mix version' }).count()) === 0,
+    `the top bar has ${order.join(' | ')}, and no version switch`,
+  );
   await snap(page, 'desktop-01-start');
 
   // A first photo.
@@ -314,20 +317,36 @@ async function desktop(browser) {
 
   // The dock.
   const dock = await page.getByRole('toolbar', { name: 'Tools' }).locator('button.tool > span').allTextContents();
-  check(dock.join(',') === 'Move,Fill,Cut out,Adjust,Blend,Crop,More', `the dock reads ${dock.join(', ')}`);
+  check(dock.join(',') === 'Move,Add,Fill,Cut out,Adjust,Blend,Crop,More', `the dock reads ${dock.join(', ')}`);
 
-  // A second photo, from More.
+  // Standard keeps Move to two choices and Cut out to the essentials.
+  await page.getByRole('button', { name: 'Move', exact: true }).hover();
+  await page.getByRole('menu', { name: 'Move' }).waitFor();
+  const plain = await page.getByRole('menu', { name: 'Move' }).getByRole('menuitem').allTextContents();
+  check(plain.map((m) => m.replace(/[A-Z]$/, '')).join(',') === 'Move,Pan', `Standard: Move lists ${plain.join(', ')}`);
+  await page.mouse.move(700, 300);
+  await tool(page, 'Cut out');
+  check(
+    (await chip(page, 'Review first').count()) === 0 && (await page.getByRole('radio', { name: 'Faded' }).count()) === 0 && (await chip(page, 'Auto').count()) === 1,
+    'Standard: Cut out has Auto, and no Review first or view switch',
+  );
+  check((await page.getByRole('slider', { name: 'Brush size' }).count()) === 1 && (await page.getByRole('slider', { name: 'Softness' }).count()) === 0, 'Smart brush has a size and no softness');
+  await chip(page, 'Done').click();
+  await page.getByRole('radio', { name: 'Advanced' }).click();
+
+  // A second photo, from Add.
   const flower = await makeFlower(page, 1200, 1200);
-  await page.getByRole('button', { name: 'More', exact: true }).hover();
-  await choose(page, () => page.getByRole('menuitem', { name: 'Add a photo' }).click(), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add', exact: true }).hover();
+  await choose(page, () => page.getByRole('menuitem', { name: 'Photo', exact: true }).click(), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
   s = await state(page);
-  check(s.doc.layers.length === 2 && s.sel === s.doc.layers[1].id, 'More adds a second photo, on top and selected');
+  check(s.doc.layers.length === 2 && s.sel === s.doc.layers[1].id, 'Add brings in a second photo, on top and selected');
   await settle(page);
   const flowerId = s.doc.layers[1].id;
   const beachId = s.doc.layers[0].id;
 
   // Move has a list: Move, Pan, Select.
   await page.getByRole('button', { name: 'Move', exact: true }).hover();
+  await page.getByRole('menu', { name: 'Move' }).waitFor();
   const modes = await page.getByRole('menu', { name: 'Move' }).getByRole('menuitem').allTextContents();
   check(modes.map((m) => m.replace(/[A-Z]$/, '')).join(',') === 'Move,Pan,Select', `Move opens a list: ${modes.join(', ')}`);
   await snap(page, 'desktop-04-move-menu');
@@ -403,7 +422,7 @@ async function desktop(browser) {
   await page.mouse.down();
   await page.mouse.move((a.x + b.x) / 2, a.y + 4, { steps: 8 });
   await snap(page, 'desktop-06-smart-brush-stroke');
-  check((await page.locator('.pmm-trail-band').count()) === 1, 'brushing shows a wide highlighter band, not a thin line');
+  check((await page.locator('.pmm-trail-band').count()) === 1 && (await page.locator('.pmm-trail .pmm-line').count()) === 0, 'brushing shows a wide band with a rim, and no line down its middle');
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
   await page.waitForFunction((id) => !!window.__pcm.doc().layers.find((l) => l.id === id).mask && !window.__pcm.mix().busy, flowerId, { timeout: 60000 });
@@ -445,7 +464,7 @@ async function desktop(browser) {
 
   // Tooltips.
   await chip(page, 'Invert').hover();
-  await page.getByText('Swap what is kept and what is removed').waitFor({ timeout: 3000 });
+  await page.getByText('Swap kept and removed').waitFor({ timeout: 3000 });
   check(true, 'buttons in the panel explain themselves on hover');
   await page.mouse.move(stage.x + 20, stage.y + 200);
 
@@ -470,6 +489,12 @@ async function desktop(browser) {
   check(true, 'Apply (Enter) makes the cut-out');
   await chip(page, 'Review first').click();
   await chip(page, 'Reset').click();
+
+  // Auto on a drawing it cannot recognise: it says so and changes nothing. (Real photos are tried by hand: see the dev log.)
+  await chip(page, 'Auto').click();
+  await page.waitForFunction(() => !window.__pcm.mix().busy && !!window.__pcm.mix().notice, null, { timeout: 60000 });
+  const said = await page.evaluate(() => window.__pcm.mix().notice?.text ?? '');
+  check(/No clear subject/.test(said) && (await state(page)).doc.layers[1].mask === null, `Auto says when it finds no subject ("${said}")`);
 
   // Smart lasso: a loop around the flower; nothing outside the loop.
   await page.getByRole('radio', { name: 'Smart lasso' }).click();
@@ -520,6 +545,17 @@ async function desktop(browser) {
   check(crisp[0] === 255 && crisp[1] === 255 && crisp[2] === 0, `a crisp brush is all or nothing (${crisp})`);
   check(softEdge[0] > 225 && softEdge[1] > 15 && softEdge[1] < 235 && softEdge[2] < 30, `a soft brush fades at its edge (${softEdge})`);
   await page.evaluate(() => window.__pcm.set({ soft: 0, brush: 36 }));
+  // Snap pulls a rough hand-made edge onto the flower's own edge.
+  const q0 = await layerPoint(page, flowerId, 0.3, 0.5);
+  const q1 = await layerPoint(page, flowerId, 0.7, 0.5);
+  await page.evaluate(() => window.__pcm.set({ brush: 150 }));
+  await drag(page, [q0, q1], 10);
+  const rough = (await state(page)).doc.layers[1].mask;
+  await chip(page, 'Snap').click();
+  const snapped = (await state(page)).doc.layers[1].mask;
+  check(!!snapped && snapped !== rough, 'Snap redraws the edge of a cut-out');
+  await chip(page, 'Reset').click();
+  await page.evaluate(() => window.__pcm.set({ brush: 36 }));
   await snap(page, 'desktop-12-brush-panel');
   await chip(page, 'Done').click();
   check((await state(page)).tool === null, 'Done goes back to moving');
@@ -558,28 +594,107 @@ async function desktop(browser) {
   await page.evaluate((id) => window.__pcm.editLayer({ hidden: false }, { id }), flowerId);
   await page.evaluate((id) => window.__pcm.select(id), flowerId);
 
-  // --- Adjust holds Looks; nothing is cut off ---------------------------------------------------
+  // --- Adjust holds Looks; long rows come a set at a time --------------------------------------------
+  /** Turn a paged row forward to its end, and say whether its last choice is then in reach. */
+  const pageToEnd = async (row) => {
+    for (let i = 0; i < 8 && (await page.locator(`${row} + .pmm-page[data-side="on"], ${row} ~ .pmm-page[data-side="on"]`).count()); i++) {
+      await page.locator(`${row} ~ .pmm-page[data-side="on"]`).click();
+      await page.waitForTimeout(450);
+    }
+    return page.evaluate((row) => {
+      const el = document.querySelector(row);
+      const last = el?.lastElementChild?.getBoundingClientRect();
+      const box = el?.getBoundingClientRect();
+      return !!last && !!box && last.right <= box.right + 1 && last.left >= box.left - 1;
+    }, row);
+  };
   await tool(page, 'Adjust');
   check(await page.getByRole('radio', { name: 'Looks' }).isVisible(), 'Adjust has two pages: Light and color, and Looks');
-  let reach = await allReachable(page, '.pmm-panel .chip, .pmm-panel .seg button');
-  check(reach.count > 8 && reach.bad.length === 0, `every Adjust control can be reached (${reach.count})${reach.bad.length ? ': not ' + reach.bad : ''}`);
+  await page.locator('.pmm-panel').getByRole('button', { name: 'Clarity' }).click();
+  await page.getByRole('textbox', { name: 'Clarity value' }).fill('60');
+  await page.keyboard.press('Enter');
+  check((await state(page)).doc.layers[1].adjust.clarity === 60, 'Clarity is one of the sliders');
+  await chip(page, 'Reset').click();
+  await chip(page, 'Match colors').click();
+  const matched = (await state(page)).doc.layers[1].adjust;
+  check(
+    ['exposure', 'contrast', 'saturation', 'warmth'].some((k) => matched[k] !== 0),
+    `Match colors sets the sliders from the layers underneath (${JSON.stringify(matched)})`,
+  );
+  await chip(page, 'Reset').click();
   await page.getByRole('radio', { name: 'Looks' }).click();
   await settle(page);
-  reach = await allReachable(page, '.pmm-look');
-  check(reach.count === 12 && reach.bad.length === 0, `all ${reach.count} looks are on screen${reach.bad.length ? ': not ' + reach.bad : ''}`);
+  const looks = await page.locator('.pmm-look').count();
+  check(looks === 15 && (await page.locator('.pmm-looks ~ .pmm-page[data-side="on"]').count()) === 1, `${looks} looks, shown a set at a time with an arrow for more`);
   await snap(page, 'desktop-16-looks');
-  await page.locator('.pmm-look', { hasText: 'Noir' }).click();
-  check((await state(page)).doc.layers[1].look?.id != null, 'a look applies');
+  check(await pageToEnd('.pmm-looks'), 'the arrow pages through to the last look');
+  await page.locator('.pmm-look', { hasText: 'Teal & orange' }).click();
+  check((await state(page)).doc.layers[1].look?.id === 'teal', 'a look from the last page applies');
   await page.keyboard.press('Control+z');
   await tool(page, 'Blend');
-  reach = await allReachable(page, '.pmm-panel .chip');
-  check(reach.count >= 13 && reach.bad.length === 0, `every blend mode can be reached (${reach.count})${reach.bad.length ? ': not ' + reach.bad : ''}`);
   await snap(page, 'desktop-17-blend');
-  await tool(page, 'Crop');
-  reach = await allReachable(page, '.pmm-panel .chip');
-  check(reach.count >= 9 && reach.bad.length === 0, `every crop shape can be reached (${reach.count})${reach.bad.length ? ': not ' + reach.bad : ''}`);
-  await snap(page, 'desktop-18-crop');
+  check(await pageToEnd('.pmm-panel .pmm-chips.pmm-paged'), 'every blend mode can be reached');
   await chip(page, 'Done').click();
+
+  // --- Crop: straighten ----------------------------------------------------------------------------
+  await tool(page, 'Crop');
+  const rot0 = (await state(page)).doc.layers.map((l) => l.rot);
+  await nudge(page, 'Straighten', 'ArrowRight', 6);
+  await page.locator('.pmm-panel').click({ position: { x: 5, y: 5 } });
+  s = await state(page);
+  check(s.doc.angle === 3 && s.doc.layers.every((l, i) => Math.abs(l.rot - rot0[i] - (3 * Math.PI) / 180) < 1e-6), 'Straighten turns every layer together (3°)');
+  await snap(page, 'desktop-18-crop');
+  await chip(page, 'Reset').click();
+  check(!(await state(page)).doc.angle, 'Reset puts the picture straight again');
+  await chip(page, 'Done').click();
+
+  // --- Add: text and a shape ------------------------------------------------------------------------
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Text', exact: true }).click();
+  await page.waitForFunction(() => window.__pcm.doc().layers.length === 3);
+  let words = (await state(page)).doc.layers[2];
+  check(words.kind === 'text' && words.text.content === 'Your text', 'Add, Text puts words on the picture');
+  await page.getByRole('textbox', { name: 'Words' }).fill('Beach day');
+  await page.waitForFunction(() => window.__pcm.doc().layers[2].text.content === 'Beach day');
+  await page.getByRole('radio', { name: 'Anton' }).click();
+  await page.waitForFunction(() => window.__pcm.doc().layers[2].text.font === 'anton');
+  await page.locator('.pmm-swatch').nth(3).click();
+  await page.waitForFunction(() => window.__pcm.doc().layers[2].text.color !== '#ffffff');
+  const redrawn = (await state(page)).doc.layers[2];
+  check(redrawn.src !== words.src && redrawn.name === 'Beach day', 'typing, a font and a color redraw the words');
+  await settle(page, 500);
+  await snap(page, 'desktop-20-text');
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'Shape', exact: true }).click();
+  await page.waitForFunction(() => window.__pcm.doc().layers.length === 4);
+  await page.getByRole('radio', { name: 'Star' }).click();
+  check((await state(page)).doc.layers[3].shape?.type === 'star', 'Add, Shape puts a shape on the picture, and its kind can change');
+  await snap(page, 'desktop-21-shape');
+
+  // No limit on layers: only a word of warning.
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Control+d');
+  s = await state(page);
+  const warned = await page.evaluate(() => window.__pcm.mix().notice?.text ?? '');
+  check(s.doc.layers.length === 10 && /layers/.test(warned), `a mix can hold more than 8 layers, with a warning ("${warned}")`);
+  for (let i = 0; i < 20 && (await state(page)).doc.layers.length > 2; i++) await page.keyboard.press('Control+z');
+  check((await state(page)).doc.layers.length === 2, 'undo takes them all back, the text and shape too');
+
+  // --- Project file -----------------------------------------------------------------------------------
+  await page.getByRole('button', { name: 'More', exact: true }).hover();
+  const [fileDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project file' }).click()]);
+  const filePath = await fileDownload.path();
+  check(/\.pcmix\.json$/.test(fileDownload.suggestedFilename()), `saves a project file (${fileDownload.suggestedFilename()})`);
+  await page.getByRole('button', { name: 'More', exact: true }).hover();
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: 'Open project file' }).click()]);
+  await picker.setFiles(filePath);
+  await page.waitForFunction((id) => window.__pcm.mix().screen === 'editor' && window.__pcm.doc() && window.__pcm.doc().id !== id && !window.__pcm.mix().busy, docId, { timeout: 30000 });
+  s = await state(page);
+  check(s.doc.layers.length === 2 && s.doc.name === 'beach', 'opening the file brings the mix back as a copy');
+  await page.getByRole('button', { name: 'My mixes' }).click();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'library');
+  await page.locator(`[data-project="${docId}"] .pmm-card-open`).click();
+  await page.waitForFunction((id) => window.__pcm.mix().screen === 'editor' && window.__pcm.doc()?.id === id, docId);
+  await settle(page, 600);
 
   // --- Save, reload, start again -----------------------------------------------------------------
   await page.getByRole('button', { name: 'Save picture' }).click();
@@ -600,16 +715,19 @@ async function desktop(browser) {
   await page.waitForFunction(() => window.__pcm.mix().screen === 'library');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   check((await state(page)).screen === 'start', 'from My mixes with nothing open, Back goes to the first screen');
-  await page.locator('.pmm-recent-item').first().click();
+  await page.locator(`.pmm-recent-item[data-project="${docId}"]`).click();
   await page.waitForFunction(() => window.__pcm.mix().screen === 'editor');
   check((await state(page)).doc.id === docId, 'Recent opens the mix again');
 
-  // The other versions are still there.
-  await page.getByRole('radio', { name: 'A', exact: true }).click();
+  // Settings: methods, and the earlier versions as plain links.
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByText('Settings', { exact: true }).click();
+  await page.getByRole('radiogroup', { name: 'Fill method' }).waitFor();
+  check(await page.getByRole('link', { name: 'version A' }).isVisible(), 'Settings lets you pick methods, and (in Advanced) links to versions A and B');
+  await snap(page, 'desktop-22-settings');
+  await page.getByRole('link', { name: 'version A' }).click();
   await page.waitForFunction(() => document.documentElement.dataset.pmVersion === 'a');
-  await page.getByRole('radio', { name: 'Main', exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.pmVersion === 'main');
-  check(true, 'the switch still goes to A and back to Main');
+  check(true, 'the link opens version A');
   check(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`);
   await context.close();
 }
@@ -630,7 +748,7 @@ async function phone(browser) {
   const vp = page.viewportSize();
   const dock = await page.locator('.pmm-dock').boundingBox();
   const tools = await allReachable(page, '.pmm-dock button.tool');
-  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 7 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
+  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 8 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
   const top = await page.locator('.pmm-top').boundingBox();
   check(top.x >= 0 && top.x + top.width <= vp.width, 'the top bars fit');
   await snap(page, 'phone-02-editor');
@@ -667,18 +785,59 @@ async function phone(browser) {
   await page.getByRole('menuitem', { name: /^Pan/ }).tap();
   check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pan', 'Pan can be picked with a finger');
 
-  // The menu, My mixes, and back.
+  // Text on a phone.
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add' }).tap();
+  await page.getByRole('menuitem', { name: 'Text', exact: true }).tap();
+  await page.waitForFunction(() => window.__pcm.doc().layers.length === 2);
+  await settle(page, 500);
+  const words = await allReachable(page, '.pmm-panel .pmm-words, .pmm-panel .pmm-align button');
+  check(words.count === 4 && words.bad.length === 0, 'the words box and its buttons fit');
+  await snap(page, 'phone-08b-text');
+
+  // The menu (with the mode switch), My mixes, and back.
   await page.getByRole('button', { name: 'Menu' }).tap();
   await page.getByText('Back to LogoCircle').waitFor();
   await settle(page);
+  check(await page.getByRole('dialog').getByRole('radio', { name: 'Advanced' }).isVisible(), 'on a phone the mode switch is in the menu');
   await snap(page, 'phone-09-menu');
-  await page.getByText('My mixes').tap();
+  await page.getByRole('dialog').getByText('My mixes').tap();
   await page.waitForFunction(() => window.__pcm.mix().screen === 'library');
   await settle(page);
   await snap(page, 'phone-10-library');
   await page.getByRole('button', { name: 'Back', exact: true }).tap();
   check((await state(page)).screen === 'editor', 'Back returns to the photo');
   check(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`);
+  await context.close();
+}
+
+async function expand(browser) {
+  console.log('Expand (Advanced)');
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await context.newPage();
+  page.__tag = 'desktop';
+  await page.goto(`${BASE}/photo`);
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
+  const beach = await makeBeach(page, 800, 600);
+  await choose(page, () => page.getByRole('button', { name: 'Add photos' }).click(), [{ name: 'small.jpg', mimeType: 'image/jpeg', buffer: beach }]);
+  await settle(page);
+  await tool(page, 'Crop');
+  check((await page.getByRole('slider', { name: 'Expand by' }).count()) === 0, 'Standard has no Expand');
+  await page.getByRole('radio', { name: 'Advanced' }).click();
+  await nudge(page, 'Expand by', 'ArrowLeft', 1);
+  const before = await photoColour(page, (await state(page)).doc.layers[0].src, 0.5, 0.2);
+  await chip(page, 'Expand').click();
+  await page.waitForFunction(() => window.__pcm.doc().w > 800 && !window.__pcm.mix().busy, null, { timeout: 120000 });
+  const s = await state(page);
+  const l = s.doc.layers[0];
+  check(s.doc.w === 960 && s.doc.h === 720 && l.w === 960 && l.h === 720, `Expand by 10% makes the picture ${s.doc.w} × ${s.doc.h}`);
+  // The new top edge is sky like the sky it grew from, and the photo itself is untouched.
+  const edge = await photoColour(page, l.src, 0.5, 0.03);
+  const same = await photoColour(page, l.src, 0.5, (0.2 * 600 + 60) / 720);
+  check(edge[2] > 150 && edge[2] > edge[0] && same.every((v, i) => Math.abs(v - before[i]) <= 3), `the new edge is filled in to match (${edge}), and the photo is unchanged`);
+  await settle(page, 600);
+  await snap(page, 'desktop-23-expand');
+  await page.keyboard.press('Control+z');
+  check((await state(page)).doc.w === 800, 'undo puts it back');
   await context.close();
 }
 
@@ -690,6 +849,7 @@ try {
   const only = process.env.E2E_ONLY;
   if (!only || only === 'desktop') await desktop(browser);
   if (!only || only === 'phone') await phone(browser);
+  if (!only || only === 'expand') await expand(browser);
 } catch (e) {
   console.log('  FAIL', e.message.split('\n').slice(0, 6).join('\n'));
   failures++;

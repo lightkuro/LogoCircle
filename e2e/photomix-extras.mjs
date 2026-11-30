@@ -473,7 +473,7 @@ async function subjectOn(page, name, b64, { compare = true, sheet = true, maxSid
 }
 
 /** Run Smart fill (and the built-in Fill) on one marked thing; saves a comparison sheet. */
-async function fillOn(page, name, hole, b64, { compare = true } = {}) {
+async function fillOn(page, name, hole, b64, { compare = true, shots: keep = compare } = {}) {
   const polygons = PHOTOS[name].holes[hole];
   const r = await page.evaluate(
     async ({ b64, polygons, compare }) => {
@@ -575,8 +575,10 @@ async function fillOn(page, name, hole, b64, { compare = true } = {}) {
     },
     { b64, polygons, compare },
   );
-  save(`fill-${name}-${hole}.jpg`, r.sheet);
-  save(`fill-${name}-${hole}-detail.jpg`, r.detail);
+  if (keep) {
+    save(`fill-${name}-${hole}.jpg`, r.sheet);
+    save(`fill-${name}-${hole}-detail.jpg`, r.detail);
+  }
   return r;
 }
 
@@ -877,6 +879,87 @@ try {
     }, photos.beach);
     check(two.rect[2] > 1000 && two.rect[3] > 700, `two marks far apart come back as one rectangle ${two.rect[2]}×${two.rect[3]} (${secs(two.ms)}, two model runs)`);
   }
+  // ---- 7b. Expand: the hole is a frame around the whole picture ----
+  console.log('\nSmart fill on a frame around the picture (Expand)');
+  {
+    const r = await page.evaluate(async (b64) => {
+      const { api, lastRun, builtInFill } = window.pcx;
+      // A real photo at 960 × 720 whose outer 80 pixels are empty and see-through, as Expand hands it over.
+      const whole = await window.pcxLoad(b64, 960);
+      const w = whole.width;
+      const h = whole.height;
+      const image = new ImageData(new Uint8ClampedArray(whole.data), w, h);
+      const marks = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (x >= 80 && x < w - 80 && y >= 80 && y < h - 80) continue;
+          marks[y * w + x] = 255;
+          image.data.fill(0, (y * w + x) * 4, (y * w + x) * 4 + 4);
+        }
+      }
+      const t0 = performance.now();
+      const res = await api.smartFill(image, marks);
+      const ms = performance.now() - t0;
+      const after = window.pcxPaste(image, res);
+      let solid = true,
+        innerChanged = 0,
+        frameSum = 0,
+        frameCount = 0,
+        innerSum = 0,
+        innerCount = 0,
+        dark = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          if (after.data[i + 3] !== 255) solid = false;
+          const lum = 0.299 * after.data[i] + 0.587 * after.data[i + 1] + 0.114 * after.data[i + 2];
+          if (marks[y * w + x]) {
+            frameSum += lum;
+            frameCount++;
+            if (lum < 40) dark++;
+          } else {
+            innerSum += lum;
+            innerCount++;
+            const deep = x >= 96 && x < w - 96 && y >= 96 && y < h - 96;
+            if (deep && (after.data[i] !== whole.data[i] || after.data[i + 1] !== whole.data[i + 1] || after.data[i + 2] !== whole.data[i + 2])) innerChanged++;
+          }
+        }
+      }
+      const t1 = performance.now();
+      const old = window.pcxPaste(image, builtInFill(image, marks));
+      const builtInMs = performance.now() - t1;
+      const sheet = await window.pcxSheet(
+        [
+          { label: 'The real photo', image: whole },
+          { label: 'Handed over: frame empty', image },
+          { label: 'Built-in Fill', image: old },
+          { label: 'Smart fill', image: after },
+        ],
+        420,
+      );
+      return {
+        ms,
+        builtInMs,
+        info: lastRun(),
+        size: [w, h],
+        rect: [res.x, res.y, res.data.width, res.data.height],
+        solid,
+        innerChanged,
+        frame: frameSum / frameCount,
+        inner: innerSum / innerCount,
+        dark: dark / frameCount,
+        sheet,
+      };
+    }, photos.beach);
+    save('fill-beach-expand.jpg', r.sheet);
+    check(
+      r.size[0] === 960 && r.size[1] === 720 && r.rect.join() === '0,0,960,720',
+      `a ${r.size.join('×')} picture with an 80 px empty frame comes back whole (${r.rect[2]}×${r.rect[3]} at ${r.rect[0]},${r.rect[1]})`,
+    );
+    check(r.solid && r.innerChanged === 0, 'the frame is solid right to the corners, and the middle is the photo, untouched');
+    check(Math.abs(r.frame - r.inner) < 30 && r.dark < 0.02, `the frame is as bright as the middle (${r.frame.toFixed(0)} against ${r.inner.toFixed(0)}), not the black it was handed`);
+    note(`Expand by 80 px on 960×720: Smart fill ${secs(r.ms)} (one model run), built-in Fill ${secs(r.builtInMs)}`);
+  }
   await page.close();
 
   // ---- 8. The same on a 2560 px photo, alone, for time and memory at the editor's working size ----
@@ -1120,7 +1203,7 @@ try {
           measured(`Select subject on a software WebGPU adapter: ${secs(real.ms)} (correctness only)`);
           await page.evaluate(() => window.pcx.api.installPack('smart-fill'));
           const filled = await fillOn(page, 'woman', 'cone', photos.woman, { compare: false });
-          save('fill-woman-cone-webgpu-detail.jpg', readFileSync(join(shots, 'fill-woman-cone-detail.jpg')).toString('base64'));
+          save('fill-woman-cone-webgpu-detail.jpg', filled.detail);
           check(filled.info.backend === 'webgpu' && filled.holeChanged > 0.97 && filled.farChanged === 0, `Smart fill on WebGPU (software): ${secs(filled.ms)}`);
           measured(`Smart fill on a software WebGPU adapter: ${secs(filled.ms)} (correctness only)`);
         }

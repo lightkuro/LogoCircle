@@ -269,6 +269,9 @@ export function prepareFill(rgba: Uint8ClampedArray | Uint8Array, hole: Uint8Arr
   const small = resizePlane(Float32Array.from(wide), cw, ch, FILL_SIZE, FILL_SIZE);
   const mask = new Float32Array(n);
   for (let i = 0; i < n; i++) mask[i] = small[i] > 1e-4 ? 1 : 0;
+  // What is under the marks is blanked, so nothing of it (a removed thing, or the empty edge of
+  // a picture being made larger) can colour the fill.
+  for (let i = 0; i < n; i++) if (mask[i]) image[i] = image[n + i] = image[2 * n + i] = 0;
 
   let x0 = cw;
   let y0 = ch;
@@ -416,6 +419,49 @@ export function borrowDetail(photo: Float32Array[], filled: Float32Array[], job:
   return acc;
 }
 
+/** The fill's colour is never moved by more than this (each of red, green, blue, 0 to 255). */
+const MAX_COLOUR_SHIFT = 28;
+
+/**
+ * Take a colour cast off the fill. The model sometimes answers a shade off, most of all when
+ * the marks are a frame around the whole picture (a picture being made larger). The fill just
+ * inside the seam and the photo just outside it show much the same things, so the difference
+ * between their average colours is the cast; it is taken off the whole fill, within a limit.
+ * `filled` is changed in place.
+ */
+export function matchColour(photo: Float32Array[], filled: Float32Array[], job: FillJob): void {
+  const { w: cw, h: ch } = job.crop;
+  const reach = Math.max(8, job.grown * 3);
+  // Kept pixels near the fill, but not so near that they are smeared with what was there.
+  const near = grow(job.made, cw, ch, reach);
+  const smeared = grow(job.made, cw, ch, Math.ceil(Math.max(cw, ch) / FILL_SIZE) + 1);
+  // Made-up pixels near kept ones: everything made up, less what is deeper in than `reach`.
+  const kept = new Uint8Array(cw * ch);
+  for (let i = 0; i < kept.length; i++) kept[i] = job.made[i] ? 0 : 1;
+  const rim = grow(kept, cw, ch, reach);
+  const outside = [0, 0, 0];
+  const inside = [0, 0, 0];
+  let nOut = 0;
+  let nIn = 0;
+  for (let i = 0; i < kept.length; i++) {
+    if (job.made[i]) {
+      if (!rim[i]) continue;
+      nIn++;
+      for (let c = 0; c < 3; c++) inside[c] += filled[c][i];
+    } else if (near[i] && !smeared[i]) {
+      nOut++;
+      for (let c = 0; c < 3; c++) outside[c] += photo[c][i];
+    }
+  }
+  if (nOut < 64 || nIn < 64) return;
+  for (let c = 0; c < 3; c++) {
+    const shift = Math.max(-MAX_COLOUR_SHIFT, Math.min(MAX_COLOUR_SHIFT, outside[c] / nOut - inside[c] / nIn));
+    if (Math.abs(shift) < 0.5) continue;
+    const plane = filled[c];
+    for (let i = 0; i < plane.length; i++) plane[i] += shift;
+  }
+}
+
 /**
  * Put the model's answer (red, green, blue planes at 512 × 512, each 0 to 255) into the photo.
  * Only pixels on or just around the marks change; where the photo was see-through and is
@@ -427,6 +473,7 @@ export function pasteFill(rgba: Uint8ClampedArray, w: number, job: FillJob, answ
   const n = FILL_SIZE * FILL_SIZE;
   const planes = [0, 1, 2].map((c) => resizePlane(answer.subarray(c * n, (c + 1) * n), FILL_SIZE, FILL_SIZE, cw, ch));
   const photo = [0, 1, 2].map((c) => channelOf(rgba, w, cx, cy, cw, ch, c));
+  matchColour(photo, planes, job);
   const detail = borrowDetail(photo, planes, job);
   const { changed } = job;
   for (let y = changed.y - cy; y < changed.y - cy + changed.h; y++) {

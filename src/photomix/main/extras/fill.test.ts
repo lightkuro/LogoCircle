@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FILL_SIZE, borrowDetail, cropFor, grow, growFor, holeBounds, pasteFill, planRegions, prepareFill, union, type FillJob, type Rect } from './fill';
+import { channelOf, resizePlane } from './resample';
+import { FILL_SIZE, borrowDetail, cropFor, matchColour, grow, growFor, holeBounds, pasteFill, planRegions, prepareFill, union, type FillJob, type Rect } from './fill';
 
 const N = FILL_SIZE * FILL_SIZE;
 
@@ -30,8 +31,13 @@ const flatAnswer = (r: number, g: number, b: number): Float32Array => {
   return a;
 };
 
-/** A stand-in for the model that gives back the picture it was shown. */
-const sameAnswer = (job: FillJob): Float32Array => job.image.map((v) => v * 255);
+/** A stand-in for a perfect model: answers with the piece as it was, marks and all, at 512 × 512. */
+function sameAnswer(px: Uint8ClampedArray, w: number, job: FillJob): Float32Array {
+  const { x, y, w: cw, h: ch } = job.crop;
+  const a = new Float32Array(N * 3);
+  for (let c = 0; c < 3; c++) a.set(resizePlane(channelOf(px, w, x, y, cw, ch, c), cw, ch, FILL_SIZE, FILL_SIZE), c * N);
+  return a;
+}
 
 describe('finding the marks', () => {
   it('bounds everything above 127 and nothing else', () => {
@@ -168,6 +174,16 @@ describe('what goes into the fill model', () => {
     expect(job.mask.reduce((a, b) => a + b, 0)).toBe(38 * 28);
   });
 
+  it('blanks what is under the marks', () => {
+    const hole = marks(w, h, { x: 600, y: 500, w: 30, h: 20 });
+    const crop = cropFor(holeBounds(hole, w, h) as Rect, w, h);
+    const job = prepareFill(px, hole, w, crop) as FillJob;
+    for (let i = 0; i < N; i++) {
+      if (job.mask[i]) expect(job.image[i] + job.image[N + i] + job.image[2 * N + i]).toBe(0);
+    }
+    expect(job.image[0]).toBeGreaterThan(0);
+  });
+
   it('never half-keeps a mark when the piece is shrunk', () => {
     const hole = marks(w, h, { x: 300, y: 200, w: 500, h: 400 });
     const crop = cropFor(holeBounds(hole, w, h) as Rect, w, h);
@@ -219,13 +235,14 @@ describe('putting the fill back', () => {
     const job = prepareFill(px, hole, w, crop) as FillJob;
     pasteFill(px, w, job, flatAnswer(10, 200, 30));
     const rgb = (x: number, y: number): number[] => [...px.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)];
-    expect(rgb(610, 510)).toEqual([10, 200, 30, 255]);
-    expect(rgb(600, 500)).toEqual([10, 200, 30, 255]);
+    // The stand-in's colour is far from the photo around the marks, so it is pulled towards it by the limit, 28.
+    expect(rgb(610, 510)).toEqual([38, 172, 58, 255]);
+    expect(rgb(600, 500)).toEqual([38, 172, 58, 255]);
     // Just outside the marks: between the photo and the fill.
     const seam = rgb(598, 510);
     const was = [...before.subarray((510 * w + 598) * 4, (510 * w + 598) * 4 + 3)];
     expect(seam[1]).toBeGreaterThan(was[1]);
-    expect(seam[1]).toBeLessThanOrEqual(200);
+    expect(seam[1]).toBeLessThanOrEqual(172);
     let outside = 0;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -245,7 +262,7 @@ describe('putting the fill back', () => {
     const px = new Uint8ClampedArray(before);
     const hole = marks(w, h, { x: 600, y: 500, w: 30, h: 20 });
     const job = prepareFill(px, hole, w, cropFor(holeBounds(hole, w, h) as Rect, w, h)) as FillJob;
-    pasteFill(px, w, job, sameAnswer(job));
+    pasteFill(px, w, job, sameAnswer(px, w, job));
     let worst = 0;
     for (let i = 0; i < px.length; i++) worst = Math.max(worst, Math.abs(px[i] - before[i]));
     expect(worst).toBeLessThanOrEqual(1);
@@ -268,7 +285,7 @@ describe('putting the fill back', () => {
     const crop = cropFor(holeBounds(hole, w, h) as Rect, w, h);
     expect(crop.w).toBe(800);
     const job = prepareFill(px, hole, w, crop) as FillJob;
-    pasteFill(px, w, job, sameAnswer(job));
+    pasteFill(px, w, job, sameAnswer(px, w, job));
     // The model's answer, grown back from 512 pixels, has lost the grit; the paste must have most of it back.
     const spread = (data: Uint8ClampedArray): number => {
       let sum = 0;
@@ -317,12 +334,77 @@ describe('putting the fill back', () => {
     expect(before[(300 * w + 900) * 4]).toBe(px[(300 * w + 900) * 4]);
   });
 
+  it('fills a frame around the whole picture (making a picture larger) in one piece', () => {
+    // 960 × 720 with the outer 80 pixels empty and see-through, as Expand hands it over.
+    const fw = 960;
+    const fh = 720;
+    const px = photo(fw, fh);
+    const hole = new Uint8Array(fw * fh);
+    for (let y = 0; y < fh; y++) {
+      for (let x = 0; x < fw; x++) {
+        if (x >= 80 && x < fw - 80 && y >= 80 && y < fh - 80) continue;
+        hole[y * fw + x] = 255;
+        px.set([0, 0, 0, 0], (y * fw + x) * 4);
+      }
+    }
+    const before = new Uint8ClampedArray(px);
+    const regions = planRegions(hole, fw, fh);
+    expect(regions).toEqual([{ x: 0, y: 0, w: fw, h: fh }]);
+    const crop = cropFor(regions[0], fw, fh);
+    expect(crop).toEqual({ x: 0, y: 0, w: fw, h: fh });
+    const job = prepareFill(px, hole, fw, crop) as FillJob;
+    expect(job.changed).toEqual({ x: 0, y: 0, w: fw, h: fh });
+    // The model is shown the kept middle and a blank, masked frame.
+    expect(job.mask[0]).toBe(1);
+    expect(job.mask[511 * 512 + 511]).toBe(1);
+    expect(job.mask[256 * 512 + 256]).toBe(0);
+    expect(job.mask[256 * 512 + 20]).toBe(1);
+    expect(job.mask[256 * 512 + 60]).toBe(0);
+    pasteFill(px, fw, job, flatAnswer(90, 120, 150));
+    // The frame is filled and solid, right into the corners; the middle is the photo's own.
+    // (It carries the grain of the middle and is nudged towards its colour, so each value is near the model's, not exactly it.)
+    for (const [x, y] of [
+      [0, 0],
+      [fw - 1, fh - 1],
+      [40, 360],
+      [480, 700],
+      [fw - 1, 0],
+    ]) {
+      const [r, g, b, a] = px.subarray((y * fw + x) * 4, (y * fw + x) * 4 + 4);
+      expect(Math.abs(r - 90)).toBeLessThan(50);
+      expect(Math.abs(g - 120)).toBeLessThan(50);
+      expect(Math.abs(b - 150)).toBeLessThan(50);
+      expect(a).toBe(255);
+    }
+    let inner = 0;
+    for (let y = 80 + job.grown; y < fh - 80 - job.grown; y++)
+      for (let x = 80 + job.grown; x < fw - 80 - job.grown; x++) for (let c = 0; c < 4; c++) if (px[(y * fw + x) * 4 + c] !== before[(y * fw + x) * 4 + c]) inner++;
+    expect(inner).toBe(0);
+  });
+
+  it('takes a colour cast off the fill, within a limit', () => {
+    const cw = 600;
+    const job = prepareFill(photo(w, h), marks(w, h, { x: 500, y: 400, w: 200, h: 200 }), w, { x: 300, y: 200, w: cw, h: cw }) as FillJob;
+    const flat = (v: number): Float32Array[] => [new Float32Array(cw * cw).fill(v), new Float32Array(cw * cw).fill(v), new Float32Array(cw * cw).fill(v)];
+    // The photo around the marks is grey 100; the fill came back at 110, 90 and 180.
+    const filled = [new Float32Array(cw * cw).fill(110), new Float32Array(cw * cw).fill(90), new Float32Array(cw * cw).fill(180)];
+    matchColour(flat(100), filled, job);
+    expect(filled[0][300 * cw + 300]).toBeCloseTo(100, 3);
+    expect(filled[1][300 * cw + 300]).toBeCloseTo(100, 3);
+    // Too far off to be a cast: moved by the limit only.
+    expect(filled[2][300 * cw + 300]).toBeCloseTo(152, 3);
+    // A fill of the right colour is left alone.
+    const right = flat(100);
+    matchColour(flat(100), right, job);
+    expect(right[0][300 * cw + 300]).toBe(100);
+  });
+
   it('borrows the same detail every time', () => {
     const run = (): Uint8ClampedArray => {
       const px = photo(w, h);
       const hole = marks(w, h, { x: 400, y: 250, w: 400, h: 400 });
       const job = prepareFill(px, hole, w, cropFor(holeBounds(hole, w, h) as Rect, w, h)) as FillJob;
-      pasteFill(px, w, job, sameAnswer(job));
+      pasteFill(px, w, job, sameAnswer(px, w, job));
       return px;
     };
     expect(run()).toEqual(run());

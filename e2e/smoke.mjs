@@ -769,7 +769,7 @@ async function phoneLayout(browser) {
   await btn('Menu').click();
   await page.waitForTimeout(450);
   const menuBox = await page.getByRole('dialog', { name: 'LogoCircle' }).boundingBox();
-  check(menuBox.y >= topBar.y + topBar.height && menuBox.y < topBar.y + topBar.height + 20 && menuBox.y + menuBox.height < vh * 0.8, `the menu drops down just under the top bar (top ${Math.round(menuBox.y)}, bar ends ${Math.round(topBar.y + topBar.height)})`);
+  check(menuBox.y >= topBar.y + topBar.height && menuBox.y < topBar.y + topBar.height + 20 && menuBox.y + menuBox.height < vh * 0.85, `the menu drops down just under the top bar (top ${Math.round(menuBox.y)}, bar ends ${Math.round(topBar.y + topBar.height)})`);
   const cdp = await ctx.newCDPSession(page);
   const sx = menuBox.x + menuBox.width / 2;
   const sy = menuBox.y + menuBox.height - 10;

@@ -280,10 +280,10 @@ async function desktop(browser) {
   await page.screenshot({ path: join(shots, 'd7-reloaded.png') });
 
   // the version switch
-  await page.getByRole('radio', { name: 'B' }).click();
+  await page.getByRole('radio', { name: 'B', exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.pmVersion === 'b');
   check(new URL(page.url()).searchParams.get('v') === 'b', 'the A/B switch changes version');
-  await page.getByRole('radio', { name: 'A' }).click();
+  await page.getByRole('radio', { name: 'A', exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.pmVersion === 'a');
   await context.close();
 }

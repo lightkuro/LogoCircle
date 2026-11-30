@@ -1216,3 +1216,8 @@ button.pmm-home-link {
     border-style: dotted;
   }
 }
+/* Opened by a key: there at once, no slide. */
+html[data-by='keys'] .pmm .rise,
+html[data-by='keys'] .pmm .rise-down {
+  animation: none;
+}

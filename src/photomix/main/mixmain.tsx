@@ -109,6 +109,22 @@ export default function PhotoCircleMix(_: { switcher: ReactNode }) {
     (window as unknown as { __pcm?: unknown }).__pcm = { mix, doc: currentDoc, ensureAsset, getCanvas, drawThumb, exportImage, set: useMix.setState, select, editLayer };
   }, []);
   useDropAndPaste();
+  // What the last action came from. Things that slide in for a click or a tap appear at once for a key:
+  // a key is pressed many times a minute, and its result should be there the moment it is.
+  useEffect(() => {
+    const root = document.documentElement;
+    const keys = (e: KeyboardEvent): void => {
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) root.dataset.by = 'keys';
+    };
+    const pointer = (): void => void (root.dataset.by = 'pointer');
+    window.addEventListener('keydown', keys, true);
+    window.addEventListener('pointerdown', pointer, true);
+    return () => {
+      window.removeEventListener('keydown', keys, true);
+      window.removeEventListener('pointerdown', pointer, true);
+      delete root.dataset.by;
+    };
+  }, []);
   return (
     <div className="pmm">
       {screen === 'loading' && <div className="pm-loading">Loading PhotoCircle Mix…</div>}

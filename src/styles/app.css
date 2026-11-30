@@ -1963,7 +1963,8 @@ html[data-layout='side'] .chrome-bottom {
   right: calc(var(--safe-right) + 80px);
   bottom: calc(var(--safe-bottom) + 8px);
 }
-html[data-layout='side'] .dialog[data-place] {
+/* Side panels only: a centred dialog stays centred (it is placed by its own middle). */
+html[data-layout='side'] .dialog[data-place]:not([data-place='center']) {
   top: calc(var(--safe-top) + 10px);
   bottom: calc(var(--safe-bottom) + 10px);
   max-height: none;

@@ -1,5 +1,5 @@
 /** The panels that open over the page: the menu, saving the picture, and picking a logo. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Download, FileDown, FileUp, FilePlus2, ImagePlus, LayoutGrid, Settings, Shapes, Share } from 'lucide-react';
 import { Segmented, Sheet, Slider, useIsPhone } from '@/ui/primitives';
 import { addLogo, choosePhotos, closeProject, notify, renameOpen, saveNow, showLibrary } from '../state/actions';
@@ -8,6 +8,7 @@ import { listLogos, type LogoChoice } from '../state/importers';
 import { drawThumb } from '../state/render';
 import { chooseProjectFile, saveProjectFile } from '../state/extra';
 import { keep, useDoc, useMix } from '../state/store';
+import { installed, syncTools } from '../state/tools';
 import { ModeSwitch } from './Editor';
 
 const close = (): void => useMix.setState({ sheet: null });
@@ -256,19 +257,81 @@ export function MenuSheet() {
   );
 }
 
+const ExtrasList = lazy(() => import('../extras/ExtrasList'));
+
+type Method = 'built-in' | 'pack';
+
+/** One tool's choice of method. The downloaded way can only be picked once it is installed. */
+function MethodRow({
+  name,
+  label,
+  value,
+  pack,
+  packName,
+  has,
+  tips,
+  onPick,
+}: {
+  name: string;
+  label: string;
+  value: Method;
+  pack: string;
+  packName: string;
+  has: boolean;
+  tips: [string, string];
+  onPick: (v: Method) => void;
+}) {
+  return (
+    <div className="pmm-setting">
+      <span>{name}</span>
+      <Segmented
+        label={label}
+        value={value === 'pack' && has ? 'pack' : 'built-in'}
+        onChange={(v) => {
+          if (v === 'pack' && !has) return notify(`Download ${packName} below first.`);
+          onPick(v);
+        }}
+        options={[
+          { value: 'built-in', label: 'Built-in', tip: tips[0] },
+          { value: 'pack', label: pack, tip: has ? tips[1] : `${tips[1]}. Not downloaded yet` },
+        ]}
+      />
+    </div>
+  );
+}
+
 /**
- * Settings: the mode, which way each tool works where there is a choice, and (in Advanced) the
- * earlier versions kept for comparing.
+ * Settings: the mode, which way each tool works where there is a choice, the better tools that
+ * can be downloaded, and (in Advanced) the earlier versions kept for comparing.
  */
 export function SettingsSheet() {
   const open = useMix((s) => s.sheet === 'settings');
   const adv = useMix((s) => s.advanced);
   const auto = useMix((s) => s.autoMethod);
   const fill = useMix((s) => s.fillMethod);
+  const expand = useMix((s) => s.expandMethod);
   const [stays, setStays] = useState<boolean | null>(null);
+  const [has, setHas] = useState({ 'select-subject': false, 'smart-fill': false });
   useEffect(() => {
-    if (open) void navigator.storage?.persisted?.().then(setStays, () => setStays(null));
+    if (!open) return;
+    void navigator.storage?.persisted?.().then(setStays, () => setStays(null));
+    let alive = true;
+    let stop = (): void => undefined;
+    const refresh = (): void => void installed().then((h) => alive && setHas(h));
+    refresh();
+    void import('../extras').then((x) => {
+      if (alive) stop = x.onPacksChanged(refresh);
+    });
+    return () => {
+      alive = false;
+      stop();
+    };
   }, [open]);
+  const pick = (key: 'pcm.auto' | 'pcm.fill' | 'pcm.expand', field: 'autoMethod' | 'fillMethod' | 'expandMethod') => (v: Method) => {
+    keep(key, v);
+    useMix.setState({ [field]: v } as Partial<ReturnType<typeof useMix.getState>>);
+    void syncTools();
+  };
   return (
     <Sheet open={open} onClose={close} title="Settings" place="top-left">
       <div className="pmm-settings">
@@ -277,40 +340,43 @@ export function SettingsSheet() {
         <p className="pmm-note">Standard shows the essentials. Advanced adds Review first, Snap, Invert, softness, brushed-on looks, Expand, Select and project files.</p>
 
         <span className="label">How tools work</span>
-        <div className="pmm-setting">
-          <span>Auto cut-out</span>
-          <Segmented
-            label="Auto cut-out method"
-            value={auto}
-            onChange={(v) => {
-              keep('pcm.auto', v);
-              useMix.setState({ autoMethod: v });
-            }}
-            options={[
-              { value: 'built-in', label: 'Built-in', tip: 'Knows people, pets and everyday objects' },
-              { value: 'pack', label: 'Select subject', tip: 'A download. Finds the subject of any photo' },
-            ]}
+        <MethodRow
+          name="Auto cut-out"
+          label="Auto cut-out method"
+          value={auto}
+          pack="Select subject"
+          packName="Select subject"
+          has={has['select-subject']}
+          tips={['Knows people, pets and everyday objects', 'Finds the subject of any photo. Slower']}
+          onPick={pick('pcm.auto', 'autoMethod')}
+        />
+        <MethodRow
+          name="Fill"
+          label="Fill method"
+          value={fill}
+          pack="Smart fill"
+          packName="Smart fill"
+          has={has['smart-fill']}
+          tips={['Copies nearby texture', 'Rebuilds what was behind. Slower']}
+          onPick={pick('pcm.fill', 'fillMethod')}
+        />
+        {adv && (
+          <MethodRow
+            name="Expand"
+            label="Expand method"
+            value={expand}
+            pack="Smart fill"
+            packName="Smart fill"
+            has={has['smart-fill']}
+            tips={['Copies nearby texture', 'Draws new edges. Best for small amounts']}
+            onPick={pick('pcm.expand', 'expandMethod')}
           />
-        </div>
-        <div className="pmm-setting">
-          <span>Fill and Expand</span>
-          <Segmented
-            label="Fill method"
-            value={fill}
-            onChange={(v) => {
-              keep('pcm.fill', v);
-              useMix.setState({ fillMethod: v });
-            }}
-            options={[
-              { value: 'built-in', label: 'Built-in', tip: 'Copies nearby texture' },
-              { value: 'pack', label: 'Smart fill', tip: 'A download. Rebuilds what was behind' },
-            ]}
-          />
-        </div>
-        <p className="pmm-note">A method that needs a download is used once that download is installed below. Until then the built-in one is used.</p>
-
-        <span className="label">Better tools to download</span>
-        <ExtrasSlot />
+        )}
+        {open && (
+          <Suspense fallback={<p className="pmm-note">Loading…</p>}>
+            <ExtrasList />
+          </Suspense>
+        )}
 
         <span className="label">Keeping your mixes</span>
         <p className="pmm-note">
@@ -335,9 +401,4 @@ export function SettingsSheet() {
       </div>
     </Sheet>
   );
-}
-
-/** Where the list of downloads goes. */
-function ExtrasSlot() {
-  return <p className="pmm-note">Nothing to download yet.</p>;
 }

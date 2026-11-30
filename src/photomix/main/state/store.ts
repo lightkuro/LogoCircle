@@ -64,6 +64,7 @@ export interface MixState {
   /** Which way to do a thing, where there is a choice (the better ones are downloads: see Settings). Kept on this device. */
   autoMethod: 'built-in' | 'pack';
   fillMethod: 'built-in' | 'pack';
+  expandMethod: 'built-in' | 'pack';
   busy: { text: string; progress?: number } | null;
   notice: Notice | null;
   ai: 'idle' | 'loading' | 'ready' | 'failed';
@@ -82,7 +83,7 @@ function read(key: string): string | null {
 }
 
 /** Remember a choice for next time. */
-export function keep(key: 'pcm.mode' | 'pcm.auto' | 'pcm.fill', value: string): void {
+export function keep(key: 'pcm.mode' | 'pcm.auto' | 'pcm.fill' | 'pcm.expand', value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -99,6 +100,7 @@ export const useMix = create<MixState>(() => ({
   advanced: read('pcm.mode') === 'advanced',
   autoMethod: read('pcm.auto') === 'pack' ? 'pack' : 'built-in',
   fillMethod: read('pcm.fill') === 'pack' ? 'pack' : 'built-in',
+  expandMethod: read('pcm.expand') === 'pack' ? 'pack' : 'built-in',
   moveMode: 'move',
   cutMode: 'smart',
   cutOp: 'keep',

@@ -5,6 +5,9 @@ import { ensureAsset, getCanvas } from './state/assets';
 import { imageFiles } from './state/importers';
 import { drawThumb } from './state/render';
 import { currentDoc, mix, useMix } from './state/store';
+import { fillProvider } from './state/extra';
+import { syncTools } from './state/tools';
+import { autoProvider } from './ui/Stage';
 import { ContextMenu } from '@/ui/ContextMenu';
 import { Editor } from './ui/Editor';
 import { Library, Start } from './ui/Home';
@@ -105,8 +108,21 @@ export default function PhotoCircleMix(_: { switcher: ReactNode }) {
   const dropping = useMix((s) => s.dropping);
   useEffect(() => {
     void boot();
+    // A downloaded tool chosen on an earlier visit takes its place again.
+    void syncTools();
     // For the end-to-end script.
-    (window as unknown as { __pcm?: unknown }).__pcm = { mix, doc: currentDoc, ensureAsset, getCanvas, drawThumb, exportImage, set: useMix.setState, select, editLayer };
+    (window as unknown as { __pcm?: unknown }).__pcm = {
+      mix,
+      doc: currentDoc,
+      ensureAsset,
+      getCanvas,
+      drawThumb,
+      exportImage,
+      set: useMix.setState,
+      select,
+      editLayer,
+      tools: () => ({ auto: !!autoProvider.find, fill: !!fillProvider.fill, expand: !!fillProvider.expand }),
+    };
   }, []);
   useDropAndPaste();
   // What the last action came from. Things that slide in for a click or a tap appear at once for a key:

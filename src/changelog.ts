@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.24',
+    date: '30 Nov 2026',
+    changes: [
+      'PhotoCircle Mix, Settings: two better tools to download. Select subject finds the subject of any photo in one click; Smart fill rebuilds what was behind the thing you remove',
+      'They run on your device like everything else, and are used once you pick them under How tools work',
+      'On a phone held sideways, panels in the middle of the screen stay on it',
+    ],
+  },
+  {
     version: '1.23',
     date: '30 Nov 2026',
     changes: [

@@ -841,6 +841,70 @@ async function expand(browser) {
   await context.close();
 }
 
+/** The downloaded tools, end to end: install from Settings, choose them, and use them. Slow (large downloads, no GPU here), so only with E2E_ONLY=extras. */
+async function extras(browser) {
+  console.log('Downloaded tools');
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await context.newPage();
+  page.__tag = 'desktop';
+  await page.goto(`${BASE}/photo`);
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
+  const beach = await makeBeach(page, 800, 600);
+  await choose(page, () => page.getByRole('button', { name: 'Add photos' }).click(), [{ name: 'small.jpg', mimeType: 'image/jpeg', buffer: beach }]);
+  await settle(page);
+  const openSettings = async () => {
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByText('Settings', { exact: true }).click();
+    await page.getByRole('radiogroup', { name: 'Fill method' }).waitFor();
+  };
+  await openSettings();
+  await page.getByRole('radiogroup', { name: 'Fill method' }).getByRole('radio', { name: 'Smart fill' }).click();
+  check((await page.evaluate(() => window.__pcm.mix().fillMethod)) === 'built-in', 'a tool that is not downloaded cannot be chosen');
+  await snap(page, 'extras-01-settings');
+  for (const name of ['Smart fill', 'Select subject']) {
+    await page.getByRole('button', { name: `Download ${name}` }).click();
+    await page.getByRole('button', { name: `Remove ${name}` }).waitFor({ timeout: 300000 });
+  }
+  check(true, 'Smart fill and Select subject download and install from Settings');
+  await page.getByRole('radiogroup', { name: 'Fill method' }).getByRole('radio', { name: 'Smart fill' }).click();
+  await page.getByRole('radiogroup', { name: 'Auto cut-out method' }).getByRole('radio', { name: 'Select subject' }).click();
+  await page.waitForFunction(() => window.__pcm.tools().fill && window.__pcm.tools().auto);
+  check(true, 'once installed they can be chosen, and the tools switch over');
+  await snap(page, 'extras-02-installed');
+  await page.keyboard.press('Escape');
+  await settle(page);
+
+  await tool(page, 'Fill');
+  const id = (await state(page)).doc.layers[0].id;
+  const src = (await state(page)).doc.layers[0].src;
+  const before = await photoColour(page, src, 0.78, 0.82);
+  await page.evaluate(() => window.__pcm.set({ brush: 40 }));
+  await drag(page, [await layerPoint(page, id, 0.73, 0.82), await layerPoint(page, id, 0.83, 0.82)], 8);
+  await page.waitForFunction((s) => window.__pcm.doc().layers[0].src !== s && !window.__pcm.mix().busy, src, { timeout: 300000 });
+  const after = await photoColour(page, (await state(page)).doc.layers[0].src, 0.78, 0.82);
+  check(before[0] < 80 && after[0] > 170 && after[0] > after[2], `Fill with Smart fill removes the rock (was ${before}, now ${after})`);
+  await snap(page, 'extras-03-smart-fill');
+  await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).click();
+
+  await tool(page, 'Cut out');
+  await chip(page, 'Auto').click();
+  await page.waitForFunction(() => !!window.__pcm.doc().layers[0].mask && !window.__pcm.mix().busy, null, { timeout: 300000 });
+  const m = await maskInfo(page, (await state(page)).doc.layers[0].mask, [
+    [0.36, 0.6],
+    [0.8, 0.15],
+  ]);
+  check(m.at[0] > 200 && m.at[1] < 40, `Auto with Select subject keeps the ball and not the sky (${(m.share * 100).toFixed(1)}% kept)`);
+  await page.waitForTimeout(1100);
+  await snap(page, 'extras-04-select-subject');
+
+  // A reload: the tools are still installed and still chosen.
+  await page.reload();
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'editor');
+  await page.waitForFunction(() => window.__pcm.tools().fill && window.__pcm.tools().auto, null, { timeout: 20000 });
+  check(true, 'after a reload the downloaded tools are still in use');
+  await context.close();
+}
+
 let server;
 if (!process.env.E2E_URL) server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd: join(here, '..'), stdio: 'ignore' });
 await waitForServer();
@@ -850,6 +914,7 @@ try {
   if (!only || only === 'desktop') await desktop(browser);
   if (!only || only === 'phone') await phone(browser);
   if (!only || only === 'expand') await expand(browser);
+  if (only === 'extras') await extras(browser);
 } catch (e) {
   console.log('  FAIL', e.message.split('\n').slice(0, 6).join('\n'));
   failures++;

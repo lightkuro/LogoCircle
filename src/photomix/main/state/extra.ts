@@ -197,7 +197,8 @@ export function chooseProjectFile(): void {
 // --- Expand ------------------------------------------------------------------------------------------
 
 /** A better filler, when one has been installed and chosen (see Settings). Takes the picture and one byte per pixel (above 127 = fill). */
-export const fillProvider: { fill: ((image: ImageData, hole: Uint8Array) => Promise<{ data: ImageData; x: number; y: number }>) | null } = { fill: null };
+type Filler = (image: ImageData, hole: Uint8Array) => Promise<{ data: ImageData; x: number; y: number }>;
+export const fillProvider: { fill: Filler | null; expand: Filler | null } = { fill: null, expand: null };
 
 const EXPAND_LIMIT = 4096;
 
@@ -234,7 +235,7 @@ export async function expandPicture(amount: number, id = mix().sel): Promise<voi
     for (let y = my; y < my + l.h; y++) hole.fill(0, y * w + mx, y * w + mx + l.w);
     let region: { data: ImageData; x: number; y: number } | null;
     const dst = uid('i');
-    if (fillProvider.fill) region = await fillProvider.fill(g.getImageData(0, 0, w, h), Uint8Array.from(hole));
+    if (fillProvider.expand) region = await fillProvider.expand(g.getImageData(0, 0, w, h), Uint8Array.from(hole));
     else {
       // The built-in filler works from a stored picture: the bigger, still empty one goes in first.
       const tmp = createAsset('image', copyCanvas(big), false);
@@ -271,8 +272,9 @@ export async function expandPicture(amount: number, id = mix().sel): Promise<voi
     });
     commit({ ...now, w: now.w + dx * 2, h: now.h + dy * 2, crop: null, layers, updatedAt: Date.now() });
     useMix.setState({ fitted: true });
-  } catch {
-    notify('Could not expand that far. Try a smaller amount.');
+  } catch (err) {
+    // A downloaded tool says what went wrong in words fit to show.
+    notify((err as { code?: string }).code ? (err as Error).message : 'Could not expand that far. Try a smaller amount.');
   } finally {
     useMix.setState({ busy: null });
   }

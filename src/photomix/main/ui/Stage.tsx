@@ -11,6 +11,7 @@ import { fill } from '../pixels/client';
 import { alphaCanvas, assetInfo, copyCanvas, createAsset, getCanvas, getProxy, makeCanvas } from '../state/assets';
 import { applyCrop, cancelLive, editLayer, notify, preview, release, select } from '../state/actions';
 import { applyShape, clearMarks, commitSession, invert, openSession, readMarks, strokeEnd, strokeFlush, strokeMove, strokeStart, syncSession, type PaintKind, type Session } from '../state/paint';
+import { fillProvider } from '../state/extra';
 import { openStageMenu } from './menus';
 import { drawLayers, drawMatrix } from '../state/render';
 import { currentDoc, mix, selectedLayer, useMix, type MixState, type View } from '../state/store';
@@ -820,8 +821,13 @@ export function Stage() {
       try {
         result = auto && autoProvider.find ? await autoProvider.find(image()) : await cutOut(l.src, image, auto ? 'auto' : picked);
       } catch (err) {
-        if (auto && err instanceof Error && /no-subject/.test(err.message)) {
+        if (auto && err instanceof Error && (/no-subject/.test(err.message) || (err as { code?: string }).code === 'no-subject')) {
           notify('No clear subject found. Click it with Smart brush instead.');
+          return;
+        }
+        // A downloaded tool that failed says why; the built-in cut-out is not to blame.
+        if ((err as { code?: string }).code) {
+          notify((err as Error).message);
           return;
         }
         throw err;
@@ -871,7 +877,11 @@ export function Stage() {
     useMix.setState({ busy: { text: 'Filling…', progress: 0 } });
     try {
       const dst = uid('i');
-      const region = await fill(l.src, dst, marks, (progress) => useMix.setState({ busy: { text: 'Filling…', progress } }));
+      let region: { data: ImageData; x: number; y: number } | null;
+      if (fillProvider.fill) {
+        const c = copyCanvas(src);
+        region = await fillProvider.fill(c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height), Uint8Array.from(marks));
+      } else region = await fill(l.src, dst, marks, (progress) => useMix.setState({ busy: { text: 'Filling…', progress } }));
       if (!region) return;
       const next = copyCanvas(src);
       next.getContext('2d')!.putImageData(region.data, region.x, region.y);
@@ -879,8 +889,8 @@ export function Stage() {
       // A line around where it worked, for a moment.
       rt.found = { kind: 'fill', layerId: l.id, shape: copyCanvas(sess.work), erase: false, pending: false, at: performance.now() };
       editLayer({ src: dst }, { id: l.id });
-    } catch {
-      notify('Fill did not work that time. Try a smaller area.');
+    } catch (err) {
+      notify((err as { code?: string }).code ? (err as Error).message : 'Fill did not work that time. Try a smaller area.');
     } finally {
       clearMarks(sess);
       useMix.setState({ busy: null });

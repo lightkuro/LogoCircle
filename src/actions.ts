@@ -477,6 +477,18 @@ export function ungroupSelection(): void {
 export type Order = 'front' | 'forward' | 'backward' | 'back';
 
 /** Move the selected shapes up or down the stack. */
+/** Whether the selected shapes are already all the way at the front, or at the back. */
+export function orderEnds(): { front: boolean; back: boolean } {
+  const shapes = getDoc().shapes;
+  const sel = new Set(ui().selection);
+  const k = shapes.filter((s) => sel.has(s.id)).length;
+  if (!k) return { front: true, back: true };
+  return {
+    front: shapes.slice(shapes.length - k).every((s) => sel.has(s.id)),
+    back: shapes.slice(0, k).every((s) => sel.has(s.id)),
+  };
+}
+
 export function orderSelection(order: Order): void {
   const doc = getDoc();
   const sel = new Set(ui().selection);
@@ -590,7 +602,8 @@ async function shrink(file: Blob): Promise<{ blob: Blob; w: number; h: number }>
 }
 
 /** Place a reference photo. Classic keeps one at a time. */
-export async function addPhoto(file: Blob): Promise<void> {
+/** Put a photo in, sized to the frame: centred on the frame, or on `at` (a point in the document). */
+export async function addPhoto(file: Blob, at?: Pt): Promise<void> {
   try {
     const { blob, w, h } = await shrink(file);
     const id = uid('i');
@@ -601,8 +614,8 @@ export async function addPhoto(file: Blob): Promise<void> {
     const ref: RefImage = {
       id: uid('r'),
       blob: id,
-      cx: b.x + b.w / 2,
-      cy: b.y + b.h / 2,
+      cx: at?.x ?? b.x + b.w / 2,
+      cy: at?.y ?? b.y + b.h / 2,
       w: w * fit,
       h: h * fit,
       rot: 0,
@@ -820,15 +833,25 @@ export function pasteFromSystem(image: File | null): boolean {
 
 export const hasClipboard = (): boolean => clipboard !== null;
 
-export function pasteClipboard(): void {
+/**
+ * Paste what was copied here: a little further along each time, or centred on
+ * `at` (a point in the document), for Paste here in the right-click menu.
+ */
+export function pasteClipboard(at?: Pt): void {
   if (!clipboard) return;
-  pasteCount += 1;
   // Paste through a scratch document so copies get fresh ids and their own word groups.
   const doc = getDoc();
   const scratch: Doc = { ...doc, guides: clipboard.guides, shapes: clipboard.shapes, groups: clipboard.groups, refs: [] };
-  const d = (20 / ui().view.k) * pasteCount;
   const ids = [...clipboard.guides.map((g) => g.id), ...clipboard.shapes.map((s) => s.id)];
-  const r = duplicateItems(scratch, ids, translate(d, d));
+  let m: Mat;
+  const box = at ? selectionBBox(scratch, ids) : null;
+  if (at && box) m = translate(at.x - (box.x + box.w / 2), at.y - (box.y + box.h / 2));
+  else {
+    pasteCount += 1;
+    const d = (20 / ui().view.k) * pasteCount;
+    m = translate(d, d);
+  }
+  const r = duplicateItems(scratch, ids, m);
   const added = new Set(r.ids);
   commit({
     ...doc,
@@ -838,4 +861,32 @@ export function pasteClipboard(): void {
     updatedAt: Date.now(),
   });
   useUi.setState({ selection: r.ids, tool: 'arrange', erasing: false });
+}
+
+/** An image on the system clipboard, if the browser lets us see one. */
+async function clipboardImage(): Promise<Blob | null> {
+  try {
+    if (!navigator.clipboard?.read) return null;
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith('image/'));
+      if (type) return await item.getType(type);
+    }
+  } catch {
+    /* not allowed, or nothing readable */
+  }
+  return null;
+}
+
+/**
+ * Paste here, from the right-click menu: centred on `at` (a point in the
+ * document). Like the paste key, whatever was copied last goes in: something
+ * copied here since the page last lost focus, otherwise an image copied
+ * elsewhere, otherwise what was copied here before.
+ */
+export async function pasteAt(at: Pt): Promise<void> {
+  if (clipboard && copiedAt > leftAt) return pasteClipboard(at);
+  const image = await clipboardImage();
+  if (image) return addPhoto(image, at);
+  if (clipboard) return pasteClipboard(at);
+  toast('Nothing to paste', { description: isTouch() ? 'Copy something first: press and hold it, then Copy.' : 'Copy something first, or copy an image to trace over.' });
 }

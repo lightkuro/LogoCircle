@@ -9,7 +9,8 @@ import { useDocumentAttributes, useIsDark, useLayoutKind } from '@/store/setting
 import { useShortcuts } from '@/shortcuts';
 import { TopBar } from '@/ui/TopBar';
 import { ColorStrip, Dock, SideControls } from '@/ui/Dock';
-import { ContextBar, TopHint } from '@/ui/ContextBar';
+import { ContextBar } from '@/ui/ContextBar';
+import { TopStatus, useStatusDepth } from '@/ui/Status';
 import { TipProvider, useIsPhone } from '@/ui/primitives';
 import { Sheets } from '@/ui/Sheets';
 import { ContextMenu } from '@/ui/ContextMenu';
@@ -34,6 +35,8 @@ export function App() {
   const kind = useLayoutKind();
   const side = kind === 'side';
   const dark = useIsDark();
+  // messages go below the label of what is selected
+  const depth = useStatusDepth();
   useDocumentAttributes();
   useShortcuts();
 
@@ -107,7 +110,7 @@ export function App() {
       <div className="app">
         <Stage />
         <TopBar />
-        {phone && <TopHint />}
+        <TopStatus />
         {phone && !side && <ColorStrip />}
         <div className="chrome-bottom">
           <ContextBar />
@@ -128,7 +131,7 @@ export function App() {
         <AdvancedPanel />
         <Sheets />
         <ContextMenu />
-        <Toaster theme={dark ? 'dark' : 'light'} position="top-center" offset={phone ? 76 : 72} mobileOffset={76} toastOptions={{ style: { borderRadius: 14 } }} />
+        <Toaster theme={dark ? 'dark' : 'light'} position="top-center" offset={(phone ? 76 : 72) + depth} mobileOffset={76 + depth} toastOptions={{ style: { borderRadius: 14 } }} />
       </div>
     </TipProvider>
   );

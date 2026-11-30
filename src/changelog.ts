@@ -11,6 +11,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.21',
+    date: '30 Nov 2026',
+    changes: [
+      'A small label at the top says what is selected: an outline (and which), a colored shape (and its color), text, a photo, a group, or a mix',
+      'Modes that change what a tap does show there too, like Selecting, One at a time or Move points; tap the label to end the mode',
+      'Paste here is in every right-click and press-and-hold menu, and pastes right where the menu was opened',
+      'Phones: Options keeps the flips together under Flip, and has Order (bring forward, send back) for colored shapes',
+    ],
+  },
+  {
     version: '1.20',
     date: '29 Nov 2026',
     changes: [

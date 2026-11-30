@@ -29,9 +29,9 @@ import {
   startPattern,
   startMirror,
   groupSelection,
-  hasClipboard,
+  orderEnds,
   orderSelection,
-  pasteClipboard,
+  pasteAt,
   removeSwatch,
   repeatDuplicate,
   selectAll,
@@ -89,6 +89,15 @@ const open = (at: Pt, items: MenuItem[]): void => {
 };
 
 const patchGuide = (g: Guide): void => commit(updateGuide(getDoc(), g.id, g));
+
+/** Paste, centred where the menu was opened (`d`, in the document). Offered in every menu. */
+const pasteItem = (d: Pt, divide = false): MenuItem => ({
+  label: 'Paste here',
+  icon: ClipboardPaste,
+  keys: key('paste'),
+  divide,
+  onSelect: () => void pasteAt(d),
+});
 
 /** A rectangle's corner handles, in the order its rounding is stored. */
 const RECT_CORNER: Partial<Record<string, number>> = {
@@ -158,6 +167,11 @@ function moveCornerItem(): MenuItem | null {
 }
 
 function pointMenu(g: Guide, h: Handle, d: Pt, covered = false): MenuItem[] {
+  const items = pointItems(g, h, d, covered);
+  return items.length ? [...items, pasteItem(d, true)] : items;
+}
+
+function pointItems(g: Guide, h: Handle, d: Pt, covered = false): MenuItem[] {
   const items: MenuItem[] = [];
   // On a side's small dot: the whole menu, which starts with "Add a point here".
   if (h.kind === 'mid') return items;
@@ -172,7 +186,7 @@ function pointMenu(g: Guide, h: Handle, d: Pt, covered = false): MenuItem[] {
       // A point under the stretch handle (a triangle's corners, a polygon's top): its menu, as if clicked directly.
       const tol = 10 / ui().view.k;
       const i = guideHandles(g).findIndex((p) => Math.hypot(p.x - d.x, p.y - d.y) <= tol);
-      if (i >= 0) return pointMenu(g, { kind: 'pt', index: i }, d, true);
+      if (i >= 0) return pointItems(g, { kind: 'pt', index: i }, d, true);
     }
     return items;
   }
@@ -275,6 +289,7 @@ function selectionMenu(d?: Pt, tol = 8): MenuItem[] {
       icon: Layers2,
       onSelect: () => set({ above: !r.above }),
     });
+    if (d) items.push(pasteItem(d, true));
     items.push({
       label: 'Remove photo',
       icon: Trash2,
@@ -333,6 +348,7 @@ function selectionMenu(d?: Pt, tol = 8): MenuItem[] {
     keys: key('copy'),
     onSelect: () => void copySelection(),
   });
+  if (d) items.push(pasteItem(d));
   items.push({
     label: 'Repeat',
     icon: Repeat2,
@@ -350,10 +366,7 @@ function selectionMenu(d?: Pt, tol = 8): MenuItem[] {
   items.push({ label: 'Flip', icon: FlipVertical2, children: flips, onSelect: () => undefined });
 
   if (shapes.length) {
-    const first = doc.shapes[0];
-    const last = doc.shapes[doc.shapes.length - 1];
-    const atTop = shapes.includes(last!) && shapes.length === 1;
-    const atBottom = shapes.includes(first!) && shapes.length === 1;
+    const { front: atTop, back: atBottom } = orderEnds();
     items.push({
       label: 'Order',
       icon: Layers2,
@@ -410,17 +423,10 @@ function selectionMenu(d?: Pt, tol = 8): MenuItem[] {
   return items;
 }
 
-function canvasMenu(at?: Pt): MenuItem[] {
+function canvasMenu(at: Pt, d: Pt): MenuItem[] {
   const s = ui();
   const doc = getDoc();
-  const items: MenuItem[] = [];
-  if (hasClipboard())
-    items.push({
-      label: 'Paste',
-      icon: ClipboardPaste,
-      keys: key('paste'),
-      onSelect: pasteClipboard,
-    });
+  const items: MenuItem[] = [pasteItem(d)];
   items.push({
     label: 'Select all',
     icon: SquareDashedMousePointer,
@@ -458,7 +464,7 @@ function canvasMenu(at?: Pt): MenuItem[] {
     icon: PaintBucket,
     onSelect: () =>
       openBackground(
-        at && {
+        {
           left: at.x,
           top: at.y,
           right: at.x,
@@ -536,7 +542,7 @@ function openMenuWith(open: (at: Pt, items: MenuItem[]) => void, at: Pt, d: Pt, 
   }
   if (handle && s.selection.length) return open(at, selectionMenu(d, tol));
   useUi.setState({ selection: [] });
-  open(at, canvasMenu(at));
+  open(at, canvasMenu(at, d));
 }
 
 /** The menu for a color swatch in the dock. */

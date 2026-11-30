@@ -1510,6 +1510,66 @@ async function pasting(browser) {
   await ctx.close();
 }
 
+async function statusAndPaste(browser) {
+  console.log('\nWhat is selected, said at the top; Paste here where the menu opens; Flip and Order on a phone');
+  {
+    const { ctx, page, errors } = await fresh(browser, false);
+    const label = () => page.locator('.status-pill').textContent();
+    await add(page, false, 'Circle');
+    const l = await label();
+    check(l?.includes('Outline') && l.includes('Circle'), `a selected circle is called an outline (${l})`);
+    await page.keyboard.press('Control+c');
+    // right-click empty canvas, away from the circle: Paste here, first
+    const b = await page.evaluate(() => window.__lc.doc().artboard);
+    const at = { x: (b.x ?? 0) + b.w * 0.15, y: (b.y ?? 0) + b.h * 0.85 };
+    const p = await toScreen(page, at.x, at.y);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    const first = await page.locator('.ctx-menu .menu-item').first().textContent();
+    check(first?.startsWith('Paste here'), `empty canvas: the menu starts with Paste here (${first})`);
+    await page.getByRole('menuitem', { name: /^Paste here/ }).click();
+    await page.waitForTimeout(200);
+    const copy = await page.evaluate(() => window.__lc.doc().guides[1]);
+    check(copy && Math.abs(copy.cx - at.x) < 1 && Math.abs(copy.cy - at.y) < 1, `it pastes right where the menu was opened (${copy && Math.round(copy.cx)}, ${copy && Math.round(copy.cy)})`);
+    // on a thing too
+    const q = await toScreen(page, copy.cx + copy.rx, copy.cy);
+    await page.mouse.click(q.x, q.y, { button: 'right' });
+    check((await page.getByRole('menuitem', { name: /^Paste here/ }).count()) === 1, 'the menu for a thing offers Paste here too');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+a');
+    await page.waitForTimeout(100);
+    check((await label())?.includes('2 outlines'), 'two outlines are counted as such');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    check((await page.locator('.status-pill').count()) === 0, 'nothing selected: no label');
+    check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, errors } = await fresh(browser, true, { starter: true });
+    await page.waitForFunction(() => window.__lc.doc().shapes.length > 0);
+    const shape = await page.evaluate(() => window.__lc.doc().shapes[0].id);
+    await page.evaluate((id) => window.__lc.ui().set({ selection: [id] }), shape);
+    await page.waitForTimeout(100);
+    check((await page.locator('.status-pill').textContent())?.includes('Colored shape'), 'a selected fill is called a colored shape');
+    await page.getByRole('button', { name: 'Options', exact: true }).click();
+    check((await page.getByRole('button', { name: 'Flip sideways' }).count()) === 0, 'Options: the flips are folded under Flip');
+    await page.getByRole('button', { name: 'Flip', exact: true }).click();
+    check((await page.getByRole('button', { name: 'Flip sideways' }).count()) === 1, 'tapping Flip shows them');
+    await page.getByRole('button', { name: 'Order', exact: true }).click();
+    await page.getByRole('button', { name: 'Bring forward' }).click();
+    await page.waitForTimeout(100);
+    const at = await page.evaluate((id) => window.__lc.doc().shapes.findIndex((s) => s.id === id), shape);
+    check(at === 1 && (await page.getByRole('button', { name: 'Bring forward' }).count()) === 1, `Order › Bring forward moves it up one and stays open for another step (now ${at})`);
+    await page.getByRole('button', { name: 'Select more' }).click();
+    await page.waitForTimeout(100);
+    check((await page.locator('.status-mode').textContent())?.includes('Selecting'), 'Select more shows Selecting at the top');
+    await page.locator('.status-mode').click();
+    check(!(await page.evaluate(() => window.__lc.ui().multi)), 'tapping Selecting ends it');
+    check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
+    await ctx.close();
+  }
+}
+
 async function recipes(browser) {
   console.log('\nLogo recipes: built by npm run logo, dropped onto the canvas');
   const out = join(shots, 'recipe');
@@ -1615,7 +1675,8 @@ async function mirrorAndPicking(browser) {
     const square = await page.evaluate(() => window.__lc.doc().guides[1]);
     check((await tap(circle.cx + circle.rx, circle.cy)) === 1, 'one at a time: the first tap selects');
     check((await tap(square.cx + square.w / 2, square.cy)) === 2, 'the next tap adds to the selection');
-    check((await page.getByRole('status').or(page.locator('.hint-pill')).first().textContent())?.includes('2 selected'), 'the hint counts what is selected');
+    const label = await page.locator('.status-pill').textContent();
+    check(label?.includes('One at a time') && label.includes('2 outlines'), `the label at the top names the mode and counts what is selected (${label})`);
     check((await tap(circle.cx + circle.rx, circle.cy)) === 1, 'tapping a selected piece takes it away again');
     check((await tap(cx, cy + 400)) === 1, 'a tap on empty canvas keeps the selection');
     check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
@@ -1861,7 +1922,7 @@ try {
       await fn(b, false);
       await fn(b, true);
     };
-    const flows = { controls, refinements, phoneLayout, sideways, touch, mirrorAndPicking, desktopBar, help, textDesktop, shapesAndMenus, listsAndPhoneText, movePoints, bordersAndFlips, whatMoves, pasting, recipes, wordmark: both(wordmark), photoToLogo: both(photoToLogo), geometric: both(geometric), firstVisit: both(firstVisit) };
+    const flows = { controls, refinements, phoneLayout, sideways, touch, mirrorAndPicking, desktopBar, help, textDesktop, shapesAndMenus, listsAndPhoneText, movePoints, bordersAndFlips, whatMoves, pasting, statusAndPaste, recipes, wordmark: both(wordmark), photoToLogo: both(photoToLogo), geometric: both(geometric), firstVisit: both(firstVisit) };
     for (const name of process.env.E2E_ONLY.split(',')) await flows[name](browser);
     throw 'only';
   }
@@ -1885,6 +1946,7 @@ try {
   await bordersAndFlips(browser);
   await whatMoves(browser);
   await pasting(browser);
+  await statusAndPaste(browser);
   await recipes(browser);
   await textDesktop(browser);
 } catch (err) {

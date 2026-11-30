@@ -1,6 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
   Check,
+  ChevronDown,
   CircleDot,
   CopyPlus,
   Crop,
@@ -12,7 +17,6 @@ import {
   Grid2x2,
   FlipHorizontal2,
   Group as GroupIcon,
-  Info,
   Layers2,
   Lock,
   LockOpen,
@@ -51,6 +55,8 @@ import {
   startPattern,
   startMirror,
   groupSelection,
+  orderEnds,
+  orderSelection,
   pickPhoto,
   repeatDuplicate,
   selectionGroups,
@@ -164,6 +170,26 @@ function Row({ icon, label, onClick, disabled, active, tone, keep }: { icon: Rea
   );
 }
 
+/** A heading in such a panel: its rows fold out beneath it, in place. */
+function Fold({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="menu-item" aria-expanded={open} data-open={open || undefined} onClick={() => setOpen(!open)}>
+        {icon}
+        {label}
+        <ChevronDown className="menu-fold" data-open={open || undefined} />
+      </button>
+      {open && (
+        // the list may need to scroll to show what just folded out
+        <div className="fold-rows" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>
+          {children}
+        </div>
+      )}
+    </>
+  );
+}
+
 const Hint = ({ children }: { children: ReactNode }) => <span className="bar-hint">{children}</span>;
 
 function Done({ onClick = doneTool, label = 'Done' }: { onClick?: () => void; label?: string }) {
@@ -182,7 +208,7 @@ const MODE_HINT = (tap: string): Record<string, string> => ({
 });
 
 /** One line about what the current tool or mode expects. Null when nothing needs saying. */
-function useHint(): string | null {
+export function useHint(): string | null {
   const touch = useIsTouch();
   const tool = useUi((s) => s.tool);
   const erasing = useUi((s) => s.erasing);
@@ -203,25 +229,11 @@ function useHint(): string | null {
   if (tool === 'draw') return 'Draw line. It becomes smooth curve.';
   if (tool === 'mirror') return `${tap} line to mirror across, or draw one`;
   if (corner) return corner.index < 0 ? 'Rounding all corners' : 'Rounding one corner';
-  if (multi) return `${tap} items to add to selection`;
+  if (multi) return `${tap} items to add or take away`;
   if (selectMode === 'points' && tool === 'arrange' && !none) return 'Move points: drag corners and points';
   if (selectMode === 'single' && tool === 'arrange' && !none) return `${count} selected. ${tap} pieces to add or remove.`;
   if (none && selectMode !== 'move') return MODE_HINT(tap)[selectMode] ?? null;
   return null;
-}
-
-/** Phones: the hint sits under the top bar, leaving the bottom for the controls. */
-export function TopHint() {
-  const text = useHint();
-  if (!text) return null;
-  return (
-    <div className="hint-area" aria-live="polite">
-      <div className="glass hint-pill rise-down" key={text.replace(/\d+/g, '#')}>
-        <Info />
-        <span>{text}</span>
-      </div>
-    </div>
-  );
 }
 
 // --- Thickness and corners ------------------------------------------------------
@@ -737,6 +749,7 @@ export function ContextBar() {
 
   if (phone) {
     // One or two buttons; the rest is one tap away under Options.
+    const ends = orderEnds();
     return (
       <div className="glass bar rise" role="toolbar" aria-label="Selection">
         <Menu name="Options" icon={<SlidersHorizontal />} label="Options" width={272}>
@@ -756,9 +769,19 @@ export function ContextBar() {
           {editable && <Row icon={<CopyPlus />} label="Duplicate" onClick={duplicateSelection} />}
           <Row icon={<Repeat2 />} label="Repeat, same spacing" disabled={!canRepeat()} onClick={repeatDuplicate} />
           <Row icon={<Grid2x2 />} label="Pattern" onClick={() => startPattern()} />
-          <Row icon={<FlipVertical2 />} label="Flip sideways" onClick={() => flipSelection('h')} />
-          <Row icon={<FlipHorizontal2 />} label="Flip upside down" onClick={() => flipSelection('v')} />
-          <Row icon={<FlipHorizontal />} label="Mirror copy" onClick={startMirror} />
+          <Fold icon={<FlipVertical2 />} label="Flip">
+            <Row icon={<FlipVertical2 />} label="Flip sideways" onClick={() => flipSelection('h')} />
+            <Row icon={<FlipHorizontal2 />} label="Flip upside down" onClick={() => flipSelection('v')} />
+            <Row icon={<FlipHorizontal />} label="Mirror copy" onClick={startMirror} />
+          </Fold>
+          {shapes.length > 0 && (
+            <Fold icon={<Layers2 />} label="Order">
+              <Row icon={<ArrowUp />} label="Bring forward" keep disabled={ends.front} onClick={() => orderSelection('forward')} />
+              <Row icon={<ArrowDown />} label="Send backward" keep disabled={ends.back} onClick={() => orderSelection('backward')} />
+              <Row icon={<ArrowUpToLine />} label="Bring to front" disabled={ends.front} onClick={() => orderSelection('front')} />
+              <Row icon={<ArrowDownToLine />} label="Send to back" disabled={ends.back} onClick={() => orderSelection('back')} />
+            </Fold>
+          )}
           {selection.length > 1 && !grouped && <Row icon={<GroupIcon />} label="Group" onClick={groupSelection} />}
           {grouped && !group?.text && <Row icon={<Ungroup />} label="Ungroup" onClick={ungroupSelection} />}
           {selectMode === 'single' ? (

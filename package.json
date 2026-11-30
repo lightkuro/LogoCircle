@@ -5,7 +5,9 @@
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
+    "predev": "node scripts/fetch-extras.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/fetch-extras.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -88,6 +90,7 @@
     "@mediapipe/tasks-vision": "1.2.3",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.79.0",
+    "onnxruntime-web": "1.31.1",
     "opentype.js": "^2.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

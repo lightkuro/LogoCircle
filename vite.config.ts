@@ -65,7 +65,7 @@ export default defineConfig({
         // Fonts are fetched when first used, then kept for offline use.
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         // Photo Mix (its page, code, workers, WebAssembly and model) is only for those who open it.
-        globIgnores: ['photomix/**', 'photo.html', 'assets/photo-*', 'assets/mixmain-*', 'assets/a-*', 'assets/b-*', 'assets/vision_bundle-*', 'assets/*.worker-*'],
+        globIgnores: ['photomix/**', 'photo.html', 'assets/photo-*', 'assets/mixmain-*', 'assets/a-*', 'assets/b-*', 'assets/vision_bundle-*', 'assets/*.worker-*', 'assets/extras-*'],
         // The privacy page and Photo Mix are pages of their own, not routes of the app.
         navigateFallbackDenylist: [/^\/privacy/, /^\/photo/],
         runtimeCaching: [
@@ -89,6 +89,9 @@ export default defineConfig({
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         photo: fileURLToPath(new URL('./photo.html', import.meta.url)),
       },
+      // Photo Mix extras (src/photomix/main/extras) get a chunk of their own, `assets/extras-*`, which the
+      // offline cache leaves out (see globIgnores) however the editor imports them.
+      output: { advancedChunks: { groups: [{ name: 'extras', test: /[\\/]src[\\/]photomix[\\/]main[\\/]extras[\\/]/ }] } },
     },
   },
   server: { host: true },

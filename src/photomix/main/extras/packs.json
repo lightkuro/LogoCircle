@@ -1,0 +1,107 @@
+{
+  "runtime": {
+    "package": "onnxruntime-web",
+    "version": "1.31.1",
+    "licence": "MIT",
+    "variants": {
+      "wasm": [
+        {
+          "name": "ort.wasm.bundle.min.mjs",
+          "bytes": 77024,
+          "sha256": "51bd7168175767324ab0acfcfc4ca94a096a3826e3ebac9ccc4f195eb865f8dd",
+          "parts": ["51bd7168175767324ab0acfcfc4ca94a096a3826e3ebac9ccc4f195eb865f8dd"]
+        },
+        {
+          "name": "ort-wasm-simd-threaded.wasm",
+          "bytes": 14848852,
+          "sha256": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d",
+          "parts": ["4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d"]
+        }
+      ],
+      "webgpu": [
+        {
+          "name": "ort.webgpu.bundle.min.mjs",
+          "bytes": 122491,
+          "sha256": "c90275ffcd0e74e8929f527840ce9339399bfd45f11a74887e4b81a893907b70",
+          "parts": ["c90275ffcd0e74e8929f527840ce9339399bfd45f11a74887e4b81a893907b70"]
+        },
+        {
+          "name": "ort-wasm-simd-threaded.asyncify.wasm",
+          "bytes": 28747738,
+          "sha256": "ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec",
+          "parts": [
+            "84328754170c9d2e57c0cb1588fa856ca997dbfbc4926f2ab336c695d948debb",
+            "75ad9053d210933cb524efe0a055a39131f162d19d417057f4bf51697b6f97cf",
+            "a949c9bd67acef113ace07b2d48f2d9511d6a11d1f22381a5338fa124fa42495",
+            "4259bf521ffe160c140f1d8746816a3dd84b7c18d0acc657cc8eb818fb84cdf6"
+          ]
+        }
+      ]
+    }
+  },
+  "packs": [
+    {
+      "id": "select-subject",
+      "name": "Select subject",
+      "gives": "One click finds the main subject of a photo.",
+      "licence": "Apache-2.0",
+      "from": "IS-Net general use (Xuebin Qin and others), ONNX file from rembg",
+      "link": "https://github.com/xuebinqin/DIS",
+      "files": [
+        {
+          "name": "isnet-general-use.onnx",
+          "url": "https://huggingface.co/BritishWerewolf/IS-Net/resolve/9783722d9f964c0286a411e7e8e6fede947d5a53/onnx/model.onnx",
+          "bytes": 178648008,
+          "sha256": "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
+          "parts": [
+            "543ea2c6b3b8fec5831745de68ac79bd43d392d4c4c8f37e42aa1df61985e573",
+            "6d2da875c7d47433489f096d60bb68dfe3601417835a606e6bde7175b8aafb64",
+            "1b7495aa24d7270c06ecbe9a488416008eece2882a12ceda42a6d03c322fc497",
+            "c56349b093ee5cd036f299c63a59fec49f8e5b17b6e5af01239c62dab41f3919",
+            "388174f1d72b1b62a7892c1c08dcca9a6048527e304cbc03ee29cbeca5e6e878",
+            "96c9e305b5c10c4682b536c771cd3a12ea4f6fb27516a865cca9e577e02146d9",
+            "35e19d3242bc7ecd47be1b28fddc9e5e246c5d2866e28b789d1051cdc9b6a8b5",
+            "9fc6842f7fb3cb23b32c272f66fe2fcc16bba8e63c6bbfd73019bbc94ed24646",
+            "7a1e37808961bf16bbc449ae2c326681d59849ab0476360f911cc6d62e65bcad",
+            "17eb4d6ea1b52070fe423dfffe9344e0cbd5355ac668292d2845d85e9b0e595c",
+            "3da75fedca108d3d57a6becefb78cd0a0822ec6bacc034aa931953463d914604",
+            "05db2b291c4dafd539e65c0239f7dc3cb6ede7a44f30f298c6871591041c89e7",
+            "03bf62e0cf8bf84ec114ca830d7ae26c71f0583f619ebc4f0b634d2fe53423d2",
+            "e3fd4064532e91f143a677e30918ebe28157991a9d6ff2be9c3243a43e386679",
+            "3f0adc7b3232f6f75c51a7f4d4d654ceb49ac305b941514a6791cb20b4ab1404",
+            "70269a66db44b2fb0aef504b069e32dc23ce15c599c297b56e93f468acbdb055",
+            "b8538f9ce165ac7d839bf11eab5dbdc054ee39662a80bfd0ba841d7244cb9a22",
+            "3f1a0bf160c9d4e8c9748363799954abea772f2e7c04dc04be8cd3e174df0ee6",
+            "3b07602e9a2d21e2743d08e8f3ce2ab87f2c9262840d35e075e07a918ae3003d",
+            "ac56f375624ecc425e222f41b4c6ee5e89a9436a63f2dad694e92f508d1538aa",
+            "32fe356a55ef2cbc51a7761f1d870942193b60813a9b6d8a84706105b0b54e79",
+            "47ae8bdd343230e024ab3c0375516f1b91cd8b7bed12dccd16989ceda919b26b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "smart-fill",
+      "name": "Smart fill",
+      "gives": "Removes marked things where Fill smears.",
+      "licence": "Apache-2.0",
+      "from": "LaMa (Samsung Research), smaller ONNX file by othytenk",
+      "link": "https://github.com/advimman/lama",
+      "files": [
+        {
+          "name": "lama.onnx",
+          "url": "https://huggingface.co/othytenk/lama-int4-int8/resolve/b52ebb642126086fe3da1524a3b1d7629ae4c6a9/lama_int4_int8_r4.onnx",
+          "bytes": 36931151,
+          "sha256": "4e3b78a253eb4abf21896811c928ffa91214b916e5d6ced24cecdd7999b4aaa1",
+          "parts": [
+            "c36d60ff5ee9bc8e5c8abf7aa3a74101fd4d57407d69caa1d626fd95d7038180",
+            "6ce96b9ac5aa24d0d585fcb24928e74cab5217171ffb8702e12e24c3d3c1daa2",
+            "4c043d7b68652d2d7e647f5bf0b138deb26980e67f3624394a79c3e6518d3e6a",
+            "54da975a8fcc84aafb547deb13b50a347e72da4d654e05aa84bc75e8527a4380",
+            "d0b22daaf51ca8c510ed5ce371abc8bea1ab409d478cd9d32b457447c107af17"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+# How the installers are made. `npm run dist` builds the one for the computer it runs on;
+# .github/workflows/desktop.yml builds all three.
+appId: dev.kurolight.photocirclemix
+productName: PhotoCircle Mix
+copyright: Copyright © 2026 Kurolight. Free software under GPL-3.0-or-later.
+artifactName: PhotoCircle-Mix-${version}-${os}-${arch}.${ext}
+directories:
+  output: release
+  buildResources: build
+files:
+  - src/**
+  - web/**
+  - packs.json
+  - package.json
+# Nothing is published from here, and the app does not update itself.
+publish: null
+# The native runtime is used as shipped (it is built against N-API, not against one Node version).
+npmRebuild: false
+# Native libraries cannot be loaded from inside the archive.
+asarUnpack:
+  - node_modules/onnxruntime-node/bin/**
+# Each installer carries only its own system's native runtime.
+linux:
+  target:
+    - target: AppImage
+      arch: x64
+    - target: deb
+      arch: x64
+  category: Graphics
+  syncDesktopName: true
+  icon: ../public/icons/icon-512.png
+  maintainer: Kurolight
+  synopsis: Photo editor that cuts out, combines and fills on your own computer
+  files:
+    - '!node_modules/onnxruntime-node/bin/napi-v6/win32'
+    - '!node_modules/onnxruntime-node/bin/napi-v6/darwin'
+    - '!node_modules/onnxruntime-node/bin/napi-v6/linux/arm64'
+win:
+  target:
+    - target: nsis
+      arch: x64
+  icon: ../public/icons/icon-512.png
+  files:
+    - '!node_modules/onnxruntime-node/bin/napi-v6/linux'
+    - '!node_modules/onnxruntime-node/bin/napi-v6/darwin'
+    - '!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64'
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  category: public.app-category.photography
+  icon: ../public/icons/icon-512.png
+  # No Apple developer certificate: signed "ad hoc", which Apple silicon needs to run an app at all.
+  identity: '-'
+  files:
+    - '!node_modules/onnxruntime-node/bin/napi-v6/linux'
+    - '!node_modules/onnxruntime-node/bin/napi-v6/win32'

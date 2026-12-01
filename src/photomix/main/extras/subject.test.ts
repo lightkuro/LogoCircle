@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { channelOf, resizePlane } from './resample';
-import { SUBJECT_SIZE, dropSpecks, normaliseAnswer, subjectInput, subjectMask, tone } from './subject';
+import { PACKS } from './packs';
+import { SUBJECT_SIZE, dropSpecks, normaliseAnswer, squashAnswer, subjectInput, subjectMask, tone } from './subject';
 
 const N = SUBJECT_SIZE * SUBJECT_SIZE;
 
@@ -156,5 +157,42 @@ describe("what is made of the subject model's answer", () => {
     dropSpecks(mask, w, 20);
     expect(mask[10 * w + 8]).toBe(255);
     expect(mask[10 * w + 30]).toBe(255);
+  });
+});
+
+describe('the fine cut-out model (desktop app)', () => {
+  it('takes each colour centred and scaled the way it was trained', () => {
+    const input = subjectInput(solid(8, 6, 255, 0, 124), 8, 6, 'birefnet');
+    expect(input[0]).toBeCloseTo((1 - 0.485) / 0.229, 4);
+    expect(input[N]).toBeCloseTo(-0.456 / 0.224, 4);
+    expect(input[2 * N]).toBeCloseTo((124 / 255 - 0.406) / 0.225, 4);
+  });
+
+  it('squashes a raw answer to 0–1, and finds no subject in one that never reaches half', () => {
+    const squashed = squashAnswer(Float32Array.from([-20, 0, 20])) as Float32Array;
+    expect(squashed[0]).toBeLessThan(1e-6);
+    expect(squashed[1]).toBeCloseTo(0.5, 6);
+    expect(squashed[2]).toBeGreaterThan(1 - 1e-6);
+    expect(squashAnswer(Float32Array.from([-9, -3, -0.1]))).toBeNull();
+  });
+
+  it('makes a mask from a raw answer and keeps soft edges soft', () => {
+    const w = 64;
+    const h = 48;
+    // Raw numbers: strongly yes in the middle, strongly no outside, undecided in a band on the right.
+    const raw = answer(0.25, 0.25, 0.75, 0.75, 8, -8);
+    for (let y = Math.round(0.25 * SUBJECT_SIZE); y < Math.round(0.75 * SUBJECT_SIZE); y++)
+      raw.fill(0, y * SUBJECT_SIZE + Math.round(0.75 * SUBJECT_SIZE), y * SUBJECT_SIZE + Math.round(0.85 * SUBJECT_SIZE));
+    const mask = subjectMask(raw, solid(w, h, 90, 90, 90), w, h, 'birefnet') as Uint8Array;
+    expect(mask[24 * w + 32]).toBe(255);
+    expect(mask[4 * w + 4]).toBe(0);
+    const soft = mask[24 * w + 51];
+    expect(soft).toBeGreaterThan(90);
+    expect(soft).toBeLessThan(165);
+  });
+
+  it('is not offered in a browser', () => {
+    expect(PACKS.map((p) => p.id)).toEqual(['select-subject', 'smart-fill']);
+    expect(PACKS.find((p) => p.id === 'smart-fill')?.bytes).toBe(36931151);
   });
 });

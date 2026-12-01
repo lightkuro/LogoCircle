@@ -1193,6 +1193,12 @@ button.pmm-home-link {
   font-size: 14px;
   font-weight: 550;
 }
+/* Three choices (the desktop app) do not fit beside the name: the name goes above. */
+.pmm-setting[data-wide] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
 .pmm-settings .pmm-note {
   margin: 0;
   text-align: left;

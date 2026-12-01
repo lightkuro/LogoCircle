@@ -2,11 +2,16 @@
 import pins from './packs.json';
 import type { PinnedFile } from './parts';
 
-export type PackId = 'select-subject' | 'smart-fill';
+import { DESKTOP } from './desktop';
+
+export type PackId = 'select-subject' | 'smart-fill' | 'subject-fine';
+/** What a pack does: find the subject of a photo, or fill marked parts of it. */
+export type PackTool = 'subject' | 'fill';
 
 /** One optional tool. */
 export interface Pack {
   id: PackId;
+  tool: PackTool;
   /** Short name, as on its button. */
   name: string;
   /** One plain line on what it gives. */
@@ -21,15 +26,30 @@ export interface Pack {
   link: string;
   /** Set when the tool cannot run without it. None of today's packs needs WebGPU: each also runs on WebAssembly, slower. */
   needs?: 'webgpu';
+  /** Gigabytes of free memory the tool takes while it runs, when that is a lot. */
+  memoryGb?: number;
+  /** Set on packs that only the desktop app can run: too large, or too hungry for memory, for a browser. */
+  desktopOnly?: boolean;
 }
 
 interface PinnedPack extends Omit<Pack, 'bytes'> {
   files: PinnedFile[];
 }
 
-const pinned = pins.packs as PinnedPack[];
+/** Packs every browser can run. `scripts/fetch-extras.mjs` puts these, and only these, on the site. */
+const webPacks = pins.packs as PinnedPack[];
+/**
+ * What the desktop app does differently: a pack with a browser pack's id takes its place (a
+ * larger, better file of the same model), any other is a tool only the app has. These files
+ * come from the pinned source and are never on the site.
+ */
+const desktopPacks = pins.desktop as PinnedPack[];
+const pinned: PinnedPack[] = DESKTOP
+  ? [...webPacks.map((p) => desktopPacks.find((d) => d.id === p.id) ?? p), ...desktopPacks.filter((d) => !webPacks.some((p) => p.id === d.id)).map((p) => ({ ...p, desktopOnly: true }))]
+  : webPacks;
 const sum = (files: PinnedFile[]): number => files.reduce((n, f) => n + f.bytes, 0);
 
+/** The packs this app can run: all of them in the desktop app, the browser ones on the web. */
 export const PACKS: Pack[] = pinned.map(({ files, ...pack }) => ({ ...pack, bytes: sum(files) }));
 
 /** The files of one pack. */
@@ -58,7 +78,7 @@ export function runtimeFiles(variant: Variant): PinnedFile[] {
   return pins.runtime.variants[variant];
 }
 
-/** Every pinned file, for telling current downloads from left-overs. */
+/** Every pinned file a browser may hold, for telling current downloads from left-overs. */
 export function allFiles(): PinnedFile[] {
-  return [...VARIANTS.flatMap(runtimeFiles), ...pinned.flatMap((p) => p.files)];
+  return [...VARIANTS.flatMap(runtimeFiles), ...webPacks.flatMap((p) => p.files)];
 }

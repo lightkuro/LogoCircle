@@ -62,9 +62,9 @@ export interface MixState {
   /** Advanced shows every control; Standard keeps to what most pictures need. Kept on this device. */
   advanced: boolean;
   /** Which way to do a thing, where there is a choice (the better ones are downloads: see Settings). Kept on this device. */
-  autoMethod: 'built-in' | 'pack';
-  fillMethod: 'built-in' | 'pack';
-  expandMethod: 'built-in' | 'pack';
+  autoMethod: Method;
+  fillMethod: Method;
+  expandMethod: Method;
   busy: { text: string; progress?: number } | null;
   notice: Notice | null;
   ai: 'idle' | 'loading' | 'ready' | 'failed';
@@ -73,6 +73,10 @@ export interface MixState {
   /** A file is being dragged over the window. */
   dropping: boolean;
 }
+
+/** How a tool works: the built-in way, the downloaded tool, or (Auto cut-out in the desktop app only) the heavier downloaded tool. */
+export type Method = 'built-in' | 'pack' | 'best';
+const asMethod = (v: string | null): Method => (v === 'pack' || v === 'best' ? v : 'built-in');
 
 function read(key: string): string | null {
   try {
@@ -98,9 +102,9 @@ export const useMix = create<MixState>(() => ({
   sel: null,
   tool: null,
   advanced: read('pcm.mode') === 'advanced',
-  autoMethod: read('pcm.auto') === 'pack' ? 'pack' : 'built-in',
-  fillMethod: read('pcm.fill') === 'pack' ? 'pack' : 'built-in',
-  expandMethod: read('pcm.expand') === 'pack' ? 'pack' : 'built-in',
+  autoMethod: asMethod(read('pcm.auto')),
+  fillMethod: asMethod(read('pcm.fill')),
+  expandMethod: asMethod(read('pcm.expand')),
   moveMode: 'move',
   cutMode: 'smart',
   cutOp: 'keep',

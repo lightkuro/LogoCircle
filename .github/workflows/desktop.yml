@@ -1,0 +1,107 @@
+# Builds the PhotoCircle Mix desktop app for Windows, macOS and Linux, starts each built app to
+# check it runs, and puts the installers in a draft release named after the app's version
+# (desktop/package.json). A draft is only visible to people who can write to this repository;
+# publish it from the Releases page when it should be public. A release that is already
+# published is left alone: raise the version to make a new one.
+name: Desktop app
+on:
+  push:
+    branches: [main]
+    paths:
+      - desktop/**
+      - .github/workflows/desktop.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            app: release/linux-unpacked/photocircle-mix
+            run: xvfb-run -a
+          - os: windows-latest
+            app: release/win-unpacked/PhotoCircle Mix.exe
+            run: ''
+          - os: macos-latest
+            app: release/mac-arm64/PhotoCircle Mix.app/Contents/MacOS/PhotoCircle Mix
+            run: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - name: Build the site
+        run: |
+          npm ci
+          npm run build
+        env:
+          # The models for browsers are not part of the app.
+          EXTRAS_FETCH: '0'
+      - name: Build the app
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run dist
+      - name: Start the built app and check it
+        working-directory: desktop
+        shell: bash
+        run: |
+          npm install --no-save playwright-core@1.63.0
+          ${{ matrix.run }} node test/desktop.e2e.mjs
+        env:
+          DESKTOP_QUICK: '1'
+          DESKTOP_APP: ${{ github.workspace }}/desktop/${{ matrix.app }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.dmg
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: desktop/test/shots
+
+  draft-release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: installers
+      - name: Put the installers in the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          tag="desktop-v$version"
+          state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$state" = "false" ]; then
+            echo "::notice::Release $tag is already published and was left alone. Raise the version in desktop/package.json to make a new one."
+            exit 0
+          fi
+          if [ "$state" = "none" ]; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "PhotoCircle Mix desktop $version" --notes-file desktop/RELEASE_NOTES.md
+          fi
+          gh release upload "$tag" installers/* --clobber

@@ -1,5 +1,7 @@
 /** The page's side of the runtime worker. The worker is started by the first tool call, not before. */
+import { DESKTOP } from './desktop';
 import { ExtrasError } from './errors';
+import type { PackId } from './packs';
 import type { RunInfo, RuntimeReply, RuntimeRequest } from './runtime.worker';
 
 type Send = RuntimeRequest extends infer R ? (R extends { id: number } ? Omit<R, 'id'> : never) : never;
@@ -26,6 +28,30 @@ export function setBackend(value: Backend): void {
     /* not kept: private window */
   }
 }
+
+const GPU_KEY = 'pm.extras.gpu';
+
+/** Desktop app: true when the tools should try the graphics card before the processor. Off unless turned on. */
+export function nativeGpu(): boolean {
+  try {
+    return localStorage.getItem(GPU_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Desktop app: choose whether the tools try the graphics card. Kept for next time. */
+export function setNativeGpu(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(GPU_KEY, '1');
+    else localStorage.removeItem(GPU_KEY);
+  } catch {
+    /* not kept */
+  }
+}
+
+/** In a browser: WebAssembly only when asked. In the desktop app: the processor only unless the graphics card was turned on. */
+const plainOnly = (): boolean => (DESKTOP ? !nativeGpu() : backend() === 'wasm');
 
 /** The worker is stopped after this long without a job: that is the only way its memory (a gigabyte or more) goes back. */
 const IDLE_MS = 120_000;
@@ -106,8 +132,8 @@ function call(msg: Send, progress?: (fraction: number) => void): Promise<Done> {
   });
 }
 
-export async function runSubject(image: ImageData, onProgress?: (fraction: number) => void): Promise<{ mask: Uint8Array; w: number; h: number }> {
-  const r = await call({ type: 'subject', w: image.width, h: image.height, rgba: image.data.buffer as ArrayBuffer, wasmOnly: backend() === 'wasm' }, onProgress);
+export async function runSubject(image: ImageData, onProgress?: (fraction: number) => void, pack: PackId = 'select-subject'): Promise<{ mask: Uint8Array; w: number; h: number }> {
+  const r = await call({ type: 'subject', pack, w: image.width, h: image.height, rgba: image.data.buffer as ArrayBuffer, wasmOnly: plainOnly() }, onProgress);
   if (r.type !== 'mask') throw new ExtrasError('failed', 'Unexpected reply.');
   last = r.info;
   onProgress?.(1);
@@ -116,7 +142,7 @@ export async function runSubject(image: ImageData, onProgress?: (fraction: numbe
 
 export async function runFill(image: ImageData, hole: Uint8Array | Uint8ClampedArray, onProgress?: (fraction: number) => void): Promise<{ data: ImageData; x: number; y: number }> {
   const marks = hole.buffer.slice(hole.byteOffset, hole.byteOffset + hole.byteLength) as ArrayBuffer;
-  const r = await call({ type: 'fill', w: image.width, h: image.height, rgba: image.data.buffer as ArrayBuffer, hole: marks, wasmOnly: backend() === 'wasm' }, onProgress);
+  const r = await call({ type: 'fill', w: image.width, h: image.height, rgba: image.data.buffer as ArrayBuffer, hole: marks, wasmOnly: plainOnly() }, onProgress);
   if (r.type !== 'region') throw new ExtrasError('failed', 'Unexpected reply.');
   last = r.info;
   onProgress?.(1);

@@ -1,25 +1,49 @@
 /**
- * Select subject, the parts without a model in them: what goes into IS-Net and what is made
- * of its answer.
+ * Select subject, the parts without a model in them: what goes into the model and what is
+ * made of its answer.
  *
- * IS-Net looks at a 1024 × 1024 picture and answers with one number per pixel, near 1 on the
- * main subject and near 0 elsewhere. Its answer is already fine-grained (hair, spokes), so it
- * is kept as it is: stretched over the photo, with only the faint haze cut away.
+ * Both models look at a 1024 × 1024 picture and answer with one number per pixel. IS-Net's is
+ * near 1 on the main subject and near 0 elsewhere; it is already fine-grained (hair, spokes),
+ * so it is kept as it is: stretched over the photo, with only the faint haze cut away.
+ * BiRefNet (the desktop app's fine cut-out) answers before the squashing step, so its numbers
+ * are squashed to 0–1 here; its edges are cleaner, so less is cut away.
  */
 import { channelOf, resizePlane } from './resample';
 
 /** Side of the square the model looks at. */
 export const SUBJECT_SIZE = 1024;
 
-/** The photo as the model wants it: stretched to 1024 × 1024, red, green and blue planes, each value / 255 − 0.5. */
-export function subjectInput(rgba: Uint8ClampedArray | Uint8Array, w: number, h: number): Float32Array {
+export type SubjectModel = 'isnet' | 'birefnet';
+
+/** What BiRefNet was trained to expect of each colour: (value / 255 − mean) / spread. */
+const MEAN = [0.485, 0.456, 0.406];
+const SPREAD = [0.229, 0.224, 0.225];
+
+/**
+ * The photo as the model wants it: stretched to 1024 × 1024, red, green and blue planes.
+ * IS-Net takes each value / 255 − 0.5; BiRefNet takes it centred and scaled per colour.
+ */
+export function subjectInput(rgba: Uint8ClampedArray | Uint8Array, w: number, h: number, model: SubjectModel = 'isnet'): Float32Array {
   const n = SUBJECT_SIZE * SUBJECT_SIZE;
   const out = new Float32Array(n * 3);
   for (let c = 0; c < 3; c++) {
     const plane = resizePlane(channelOf(rgba, w, 0, 0, w, h, c), w, h, SUBJECT_SIZE, SUBJECT_SIZE);
-    for (let i = 0; i < n; i++) out[c * n + i] = plane[i] / 255 - 0.5;
+    if (model === 'birefnet') for (let i = 0; i < n; i++) out[c * n + i] = (plane[i] / 255 - MEAN[c]) / SPREAD[c];
+    else for (let i = 0; i < n; i++) out[c * n + i] = plane[i] / 255 - 0.5;
   }
   return out;
+}
+
+/** BiRefNet's raw answer squashed to 0–1. Null when nothing in it reaches half: no subject. */
+export function squashAnswer(raw: Float32Array): Float32Array | null {
+  const out = new Float32Array(raw.length);
+  let max = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const v = 1 / (1 + Math.exp(-raw[i]));
+    out[i] = v;
+    if (v > max) max = v;
+  }
+  return max > 0.5 ? out : null;
 }
 
 /** Stretch the model's answer over its own range, as its authors do. Null when it found nothing to speak of. */
@@ -44,9 +68,13 @@ const FLOOR = 0.2;
 /** From here up the answer counts as fully subject. Thin things (a wheel rim, a strap) often answer no higher. */
 const CEIL = 0.6;
 
+/** BiRefNet's answer is a clean cut-out already: only its faintest and its nearly-solid ends are tidied. */
+const FINE_FLOOR = 0.06;
+const FINE_CEIL = 0.94;
+
 /** The answer (0 to 1) as a mask value (0 to 255): nothing below the floor, solid from the ceiling up, smooth between. */
-export function tone(v: number): number {
-  const t = (v - FLOOR) / (CEIL - FLOOR);
+export function tone(v: number, floor = FLOOR, ceil = CEIL): number {
+  const t = (v - floor) / (ceil - floor);
   if (t <= 0) return 0;
   if (t >= 1) return 255;
   return Math.round(t * t * (3 - 2 * t) * 255);
@@ -89,14 +117,15 @@ export function dropSpecks(mask: Uint8Array, w: number, h: number, minShare = 0.
  * subject, soft along its edge and on fine detail. Transparent pixels are never subject, and
  * loose specks are dropped. Null when there is no clear subject.
  */
-export function subjectMask(prob: Float32Array, rgba: Uint8ClampedArray | Uint8Array, w: number, h: number): Uint8Array | null {
-  const norm = normaliseAnswer(prob);
+export function subjectMask(prob: Float32Array, rgba: Uint8ClampedArray | Uint8Array, w: number, h: number, model: SubjectModel = 'isnet'): Uint8Array | null {
+  const fine = model === 'birefnet';
+  const norm = fine ? squashAnswer(prob) : normaliseAnswer(prob);
   if (!norm) return null;
   const conf = resizePlane(norm, SUBJECT_SIZE, SUBJECT_SIZE, w, h);
   const mask = new Uint8Array(w * h);
   let any = false;
   for (let i = 0; i < mask.length; i++) {
-    let v = tone(conf[i]);
+    let v = fine ? tone(conf[i], FINE_FLOOR, FINE_CEIL) : tone(conf[i]);
     const a = rgba[i * 4 + 3];
     if (a < 255) v = Math.round((v * a) / 255);
     mask[i] = v;

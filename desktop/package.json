@@ -1,0 +1,31 @@
+{
+  "name": "photocircle-mix",
+  "productName": "PhotoCircle Mix",
+  "version": "0.1.0",
+  "description": "PhotoCircle Mix as a desktop app: the same editor, with downloadable tools that run natively.",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "author": "Kurolight",
+  "homepage": "https://logo.kurolight.dev/photo",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "prepare-web": "node scripts/prepare.mjs",
+    "start": "node scripts/prepare.mjs && electron .",
+    "test": "node test/desktop.e2e.mjs",
+    "dist": "node scripts/prepare.mjs && electron-builder --publish never"
+  },
+  "dependencies": {
+    "onnxruntime-node": "1.31.1"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lightkuro/LogoCircle.git",
+    "directory": "desktop"
+  },
+  "desktopName": "photocircle-mix.desktop"
+}

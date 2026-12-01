@@ -42,6 +42,7 @@
   "packs": [
     {
       "id": "select-subject",
+      "tool": "subject",
       "name": "Select subject",
       "gives": "One click finds the main subject of a photo.",
       "licence": "Apache-2.0",
@@ -82,6 +83,7 @@
     },
     {
       "id": "smart-fill",
+      "tool": "fill",
       "name": "Smart fill",
       "gives": "Removes marked things where Fill smears.",
       "licence": "Apache-2.0",
@@ -100,6 +102,45 @@
             "54da975a8fcc84aafb547deb13b50a347e72da4d654e05aa84bc75e8527a4380",
             "d0b22daaf51ca8c510ed5ce371abc8bea1ab409d478cd9d32b457447c107af17"
           ]
+        }
+      ]
+    }
+  ],
+  "desktop": [
+    {
+      "id": "smart-fill",
+      "tool": "fill",
+      "name": "Smart fill",
+      "gives": "Removes marked things where Fill smears.",
+      "licence": "Apache-2.0",
+      "from": "LaMa (Samsung Research), full-precision ONNX file by Carve",
+      "link": "https://github.com/advimman/lama",
+      "files": [
+        {
+          "name": "lama-fp32.onnx",
+          "url": "https://huggingface.co/Carve/LaMa-ONNX/resolve/c3c0c9e468934d62e79c329e35d82dd09ff8c444/lama_fp32.onnx",
+          "bytes": 208044816,
+          "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+          "parts": []
+        }
+      ]
+    },
+    {
+      "id": "subject-fine",
+      "tool": "subject",
+      "name": "Fine cut-out",
+      "gives": "Cleaner edges on hair, fur and thin parts. Leaves out reflections and clutter.",
+      "licence": "MIT",
+      "from": "BiRefNet lite (Peng Zheng and others), ONNX file from onnx-community",
+      "link": "https://github.com/ZhengPeng7/BiRefNet",
+      "memoryGb": 7,
+      "files": [
+        {
+          "name": "birefnet-lite.onnx",
+          "url": "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model.onnx",
+          "bytes": 224005088,
+          "sha256": "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
+          "parts": []
         }
       ]
     }

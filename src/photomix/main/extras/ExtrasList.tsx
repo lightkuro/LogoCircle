@@ -4,7 +4,7 @@
  * No props; it reads and changes everything through ./index.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PACKS, RUNTIME, downloadPlan, installPack, onPacksChanged, packStatus, removePack, spaceUsed, type DownloadPlan, type Pack, type PackState, type SpaceUsed } from './index';
+import { DESKTOP, PACKS, RUNTIME, downloadPlan, installPack, onPacksChanged, packStatus, removePack, spaceUsed, type DownloadPlan, type Pack, type PackState, type SpaceUsed } from './index';
 import './extras.css';
 
 /** Sizes as file managers show them: decimal megabytes. */
@@ -57,7 +57,8 @@ function Row({
             {pack.licence}
           </a>
         </div>
-        {!installed && plan?.outside && <div className="pcx-meta">Downloads from {plan.outside}, not from this site.</div>}
+        {pack.memoryGb && <div className="pcx-meta">Needs about {pack.memoryGb} GB of free memory while it runs.</div>}
+        {!installed && plan?.outside && <div className="pcx-meta">{DESKTOP ? `Downloads from ${plan.outside}.` : `Downloads from ${plan.outside}, not from this site.`}</div>}
         {!installed && plan && !plan.available && <div className="pcx-meta">Not available right now.</div>}
         {stoppedAt > 0 && <div className="pcx-meta">Stopped at {formatSize(stoppedAt)}. Download carries on from there.</div>}
         {download && (
@@ -161,7 +162,7 @@ export default function ExtrasList() {
   return (
     <section className="pcx-list" aria-label="Extra tools">
       <span className="label">Extra tools</span>
-      <p className="pcx-note">Optional downloads, kept in this browser. Photos stay on this device.</p>
+      <p className="pcx-note">Optional downloads, kept {DESKTOP ? 'on this computer' : 'in this browser'}. Photos stay on this device.</p>
       <ul className="pcx-rows">
         {PACKS.map((pack) => (
           <Row

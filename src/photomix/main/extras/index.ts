@@ -9,18 +9,24 @@
  * Downloads come from this site when the build put the files here (see
  * `scripts/fetch-extras.mjs`), and otherwise from the pinned source. Either way every part is
  * checked against its pinned size and SHA-256 before it is kept.
+ *
+ * In the desktop app the same calls go to the app instead (see `desktop.ts`): it keeps the
+ * files in a folder on the computer and runs the models natively, so nothing here touches the
+ * browser's storage or the browser runtime.
  */
 import { checkBytes } from './checksum';
+import { DESKTOP, nativePacks, nativePost, type NativePack } from './desktop';
 import { ExtrasError } from './errors';
 import { PACKS, RUNTIME, VARIANTS, allFiles, packFiles, runtimeFiles, type Pack, type PackId, type Variant } from './packs';
 import { EMPTY_MANIFEST, allLocal, outsideHost, parseManifest, partSource, planParts, type Manifest, type Part, type PinnedFile } from './parts';
 import { clearStore, deleteFile, dropLeftovers, hasPart, isWhole, openStore, peekStore, putPart, storedBytes, storedKeys } from './store';
 import { runFill, runSubject, stopRuntime } from './client';
 
-export { PACKS, RUNTIME, ExtrasError };
+export { DESKTOP, PACKS, RUNTIME, ExtrasError };
+export { nativeInfo, type NativeInfo } from './desktop';
 export type { Pack, PackId, Variant };
 export type { ExtrasErrorCode } from './errors';
-export { backend, lastRun, releaseExtras, setBackend, type Backend } from './client';
+export { backend, lastRun, nativeGpu, releaseExtras, setBackend, setNativeGpu, type Backend } from './client';
 export type { RunInfo } from './runtime.worker';
 
 /** Where the build puts the files, and its list of them. */
@@ -71,6 +77,11 @@ function storedVariant(keys: Set<string>): Variant | null {
 /** What is installed, per pack id. Reads the browser's storage; fetches nothing. */
 export async function packStatus(): Promise<Record<string, PackState>> {
   const out: Record<string, PackState> = {};
+  if (DESKTOP) {
+    const native = await nativePacks();
+    for (const pack of PACKS) out[pack.id] = { installed: !!native[pack.id]?.installed, bytes: native[pack.id]?.bytes ?? 0 };
+    return out;
+  }
   const cache = await peekStore();
   const keys = await storedKeys(cache);
   if (cache) await dropLeftovers(cache, keys, allFiles()).catch(() => undefined);
@@ -93,6 +104,11 @@ export interface SpaceUsed {
 
 /** Space the downloads take on this device. */
 export async function spaceUsed(): Promise<SpaceUsed> {
+  if (DESKTOP) {
+    const native = await nativePacks();
+    // A folder on the computer: nothing clears it but Remove.
+    return { total: Object.values(native).reduce((n, p) => n + p.bytes, 0), runtime: 0, persistent: true };
+  }
   const keys = await storedKeys(await peekStore());
   const runtime = VARIANTS.flatMap(runtimeFiles).reduce((n, f) => n + storedBytes(keys, f), 0);
   const packs = PACKS.flatMap((p) => packFiles(p.id)).reduce((n, f) => n + storedBytes(keys, f), 0);
@@ -150,7 +166,13 @@ export interface DownloadPlan {
 
 /** What installing a pack would download, and from where. Fetches only the site's small list of files. */
 export async function downloadPlan(id: string): Promise<DownloadPlan> {
-  findPack(id);
+  const pack = findPack(id);
+  if (DESKTOP) {
+    const stored = (await nativePacks())[id]?.bytes ?? 0;
+    const url = packFiles(id)[0]?.url;
+    // The runtime is part of the app, and the files come straight from the pinned source.
+    return { bytes: Math.max(0, pack.bytes - stored), runtime: 0, outside: url ? new URL(url).host : null, available: true, webgpu: true };
+  }
   const m = await loadManifest();
   const keys = await storedKeys(await peekStore());
   const variant = await wantedVariant(keys);
@@ -274,6 +296,7 @@ async function install(id: PackId, stop: AbortController, report: (fraction: num
  */
 export function installPack(id: string, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<void> {
   const pack = findPack(id);
+  if (DESKTOP) return installNative(pack.id, onProgress, signal).finally(changed);
   if (pack.needs === 'webgpu') {
     return hasWebGpu().then((ok) => {
       if (!ok) throw new ExtrasError('needs-webgpu', `${pack.name} needs WebGPU, which this browser does not offer.`);
@@ -302,9 +325,40 @@ function startInstall(id: PackId, onProgress?: (fraction: number) => void, signa
   return run.done;
 }
 
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** The desktop app downloads to its folder; this starts it and watches until the pack is whole or the download stops. */
+async function installNative(id: PackId, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw cancelled();
+  const q = `id=${encodeURIComponent(id)}`;
+  const stop = (): void => void nativePost(`cancel?${q}`).catch(() => undefined);
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    await nativePost(`install?${q}`);
+    for (;;) {
+      const state: NativePack | undefined = (await nativePacks())[id];
+      if (state?.installed) break;
+      if (state?.downloading === undefined) {
+        if (signal?.aborted) throw cancelled();
+        throw new ExtrasError(state?.errorCode ?? 'download-failed', state?.error ?? 'Download failed. Try again; it carries on where it stopped.');
+      }
+      onProgress?.(state.downloading);
+      await sleep(250);
+    }
+    onProgress?.(1);
+  } finally {
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
 /** Delete a pack from this device. The runtime goes too when no pack is left. */
 export async function removePack(id: string): Promise<void> {
   findPack(id);
+  if (DESKTOP) {
+    await nativePost(`remove?id=${encodeURIComponent(id)}`);
+    changed();
+    return;
+  }
   const run = running.get(id);
   if (run) {
     run.stop.abort();
@@ -332,10 +386,15 @@ async function mustBeInstalled(id: PackId): Promise<void> {
  * Find the main subject of a photo. The mask has one byte per pixel of `image`: 255 on the
  * subject, 0 off it, in between along a soft edge. Rejects with an `ExtrasError`:
  * `not-installed` when the pack is not downloaded, `no-subject` when nothing stands out.
+ * `pack` picks the model; the fine one runs in the desktop app only.
  */
-export async function selectSubject(image: ImageData, onProgress?: (fraction: number) => void): Promise<{ mask: Uint8Array; w: number; h: number }> {
-  await mustBeInstalled('select-subject');
-  return runSubject(image, onProgress);
+export async function selectSubject(
+  image: ImageData,
+  onProgress?: (fraction: number) => void,
+  pack: Extract<PackId, 'select-subject' | 'subject-fine'> = 'select-subject',
+): Promise<{ mask: Uint8Array; w: number; h: number }> {
+  await mustBeInstalled(pack);
+  return runSubject(image, onProgress, pack);
 }
 
 /**

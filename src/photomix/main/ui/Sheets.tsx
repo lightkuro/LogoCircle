@@ -7,7 +7,8 @@ import { canShare, download, exportSize, renderFile, share, type Format } from '
 import { listLogos, type LogoChoice } from '../state/importers';
 import { drawThumb } from '../state/render';
 import { chooseProjectFile, saveProjectFile } from '../state/extra';
-import { keep, useDoc, useMix } from '../state/store';
+import { DESKTOP } from '../state/desktop';
+import { keep, useDoc, useMix, type Method } from '../state/store';
 import { installed, syncTools } from '../state/tools';
 import { ModeSwitch } from './Editor';
 
@@ -252,52 +253,85 @@ export function MenuSheet() {
         })}
       {row(<Settings />, 'Settings', () => useMix.setState({ sheet: 'settings' }))}
       {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign('/')))}
-      <p className="pmm-menu-foot">Photos stay on this device. Mixes save in this browser as you go.</p>
+      <p className="pmm-menu-foot">Photos stay on this device. Mixes save {DESKTOP ? 'on this computer' : 'in this browser'} as you go.</p>
     </Sheet>
   );
 }
 
 const ExtrasList = lazy(() => import('../extras/ExtrasList'));
 
-type Method = 'built-in' | 'pack';
-
-/** One tool's choice of method. The downloaded way can only be picked once it is installed. */
-function MethodRow({
-  name,
-  label,
-  value,
-  pack,
-  packName,
-  has,
-  tips,
-  onPick,
-}: {
+/** A downloaded way to do a thing: its name, whether it is installed, and a line on what it is good at. */
+interface Way {
   name: string;
-  label: string;
-  value: Method;
-  pack: string;
-  packName: string;
   has: boolean;
-  tips: [string, string];
-  onPick: (v: Method) => void;
-}) {
+  tip: string;
+}
+
+/**
+ * One tool's choice of method. A downloaded way can only be picked once it is installed.
+ * `best` is the desktop app's heavier tool; a browser is not offered it.
+ */
+function MethodRow({ name, label, value, tip, pack, best, onPick }: { name: string; label: string; value: Method; tip: string; pack: Way; best?: Way; onPick: (v: Method) => void }) {
+  const ways: Partial<Record<Method, Way>> = { pack, best };
+  const way = (v: Exclude<Method, 'built-in'>, w: Way) => ({ value: v, label: w.name, tip: w.has ? w.tip : `${w.tip}. Not downloaded yet` });
   return (
-    <div className="pmm-setting">
+    <div className="pmm-setting" data-wide={best ? '' : undefined}>
       <span>{name}</span>
-      <Segmented
+      <Segmented<Method>
         label={label}
-        value={value === 'pack' && has ? 'pack' : 'built-in'}
+        value={ways[value]?.has ? value : 'built-in'}
         onChange={(v) => {
-          if (v === 'pack' && !has) return notify(`Download ${packName} below first.`);
+          const w = ways[v];
+          if (w && !w.has) return notify(`Download ${w.name} below first.`);
           onPick(v);
         }}
+        options={[{ value: 'built-in', label: 'Built-in', tip }, way('pack', pack), ...(best ? [way('best', best)] : [])]}
+      />
+    </div>
+  );
+}
+
+/** Desktop app, Advanced: whether the downloaded tools try the graphics card. The app goes back to the processor by itself if the card fails. */
+function GraphicsRow() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    void import('../extras').then((x) => setOn(x.nativeGpu()));
+  }, []);
+  return (
+    <div className="pmm-setting">
+      <span>Graphics card</span>
+      <Segmented
+        label="Run downloaded tools on the graphics card"
+        value={on ? 'on' : 'off'}
+        onChange={(v) => {
+          setOn(v === 'on');
+          void import('../extras').then((x) => x.setNativeGpu(v === 'on'));
+        }}
         options={[
-          { value: 'built-in', label: 'Built-in', tip: tips[0] },
-          { value: 'pack', label: pack, tip: has ? tips[1] : `${tips[1]}. Not downloaded yet` },
+          { value: 'off', label: 'Off', tip: 'Downloaded tools run on the processor' },
+          { value: 'on', label: 'Try it', tip: 'Often faster. Not tested on every card; turn off if results look wrong' },
         ]}
       />
     </div>
   );
+}
+
+/** Desktop app: one line on the app itself. */
+function AboutDesktop() {
+  const [line, setLine] = useState('');
+  useEffect(() => {
+    void import('../extras')
+      .then((x) => x.nativeInfo())
+      .then(
+        (i) => setLine(`Desktop app ${i.version}. Downloaded tools run on ${i.threads} processor threads; this computer has ${i.memoryGb} GB of memory.`),
+        () => setLine(''),
+      );
+  }, []);
+  return line ? (
+    <p className="pmm-note" data-testid="about-desktop">
+      {line}
+    </p>
+  ) : null;
 }
 
 /**
@@ -311,7 +345,7 @@ export function SettingsSheet() {
   const fill = useMix((s) => s.fillMethod);
   const expand = useMix((s) => s.expandMethod);
   const [stays, setStays] = useState<boolean | null>(null);
-  const [has, setHas] = useState({ 'select-subject': false, 'smart-fill': false });
+  const [has, setHas] = useState({ 'select-subject': false, 'smart-fill': false, 'subject-fine': false });
   useEffect(() => {
     if (!open) return;
     void navigator.storage?.persisted?.().then(setStays, () => setStays(null));
@@ -344,20 +378,17 @@ export function SettingsSheet() {
           name="Auto cut-out"
           label="Auto cut-out method"
           value={auto}
-          pack="Select subject"
-          packName="Select subject"
-          has={has['select-subject']}
-          tips={['Knows people, pets and everyday objects', 'Finds the subject of any photo. Slower']}
+          tip="Knows people, pets and everyday objects"
+          pack={{ name: 'Select subject', has: has['select-subject'], tip: DESKTOP ? 'Finds the subject of any photo' : 'Finds the subject of any photo. Slower' }}
+          best={DESKTOP ? { name: 'Fine cut-out', has: has['subject-fine'], tip: 'Cleanest edges. Slower, and needs about 7 GB of free memory' } : undefined}
           onPick={pick('pcm.auto', 'autoMethod')}
         />
         <MethodRow
           name="Fill"
           label="Fill method"
           value={fill}
-          pack="Smart fill"
-          packName="Smart fill"
-          has={has['smart-fill']}
-          tips={['Copies nearby texture', 'Rebuilds what was behind. Slower']}
+          tip="Copies nearby texture"
+          pack={{ name: 'Smart fill', has: has['smart-fill'], tip: 'Rebuilds what was behind. Slower' }}
           onPick={pick('pcm.fill', 'fillMethod')}
         />
         {adv && (
@@ -365,13 +396,12 @@ export function SettingsSheet() {
             name="Expand"
             label="Expand method"
             value={expand}
-            pack="Smart fill"
-            packName="Smart fill"
-            has={has['smart-fill']}
-            tips={['Copies nearby texture', 'Draws new edges. Best for small amounts']}
+            tip="Copies nearby texture"
+            pack={{ name: 'Smart fill', has: has['smart-fill'], tip: 'Draws new edges. Best for small amounts' }}
             onPick={pick('pcm.expand', 'expandMethod')}
           />
         )}
+        {DESKTOP && adv && <GraphicsRow />}
         {open && (
           <Suspense fallback={<p className="pmm-note">Loading…</p>}>
             <ExtrasList />
@@ -379,16 +409,22 @@ export function SettingsSheet() {
         )}
 
         <span className="label">Keeping your mixes</span>
-        <p className="pmm-note">
-          Mixes are kept in this browser.{' '}
-          {stays === true ? 'This browser has agreed to keep them.' : 'A browser can clear them when it runs low on space, and Safari clears sites not visited for 7 days.'} Save a project file to keep
-          a mix for good.
-        </p>
-        {stays === false && (
+        {DESKTOP ? (
+          <p className="pmm-note">Mixes are kept on this computer, in the app's own storage. Save a project file to keep a copy elsewhere.</p>
+        ) : (
+          <p className="pmm-note">
+            Mixes are kept in this browser.{' '}
+            {stays === true ? 'This browser has agreed to keep them.' : 'A browser can clear them when it runs low on space, and Safari clears sites not visited for 7 days.'} Save a project file to
+            keep a mix for good.
+          </p>
+        )}
+        {!DESKTOP && stays === false && (
           <button type="button" className="btn" onClick={() => void navigator.storage.persist().then(setStays)}>
             Ask this browser to keep them
           </button>
         )}
+
+        {DESKTOP && <AboutDesktop />}
 
         {adv && (
           <>

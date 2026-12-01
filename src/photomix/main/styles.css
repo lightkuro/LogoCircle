@@ -1193,6 +1193,16 @@ button.pmm-home-link {
   font-size: 14px;
   font-weight: 550;
 }
+.pmm-update {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.pmm-update-actions {
+  display: flex;
+  gap: 8px;
+}
 /* Three choices (the desktop app) do not fit beside the name: the name goes above. */
 .pmm-setting[data-wide] {
   flex-direction: column;

@@ -4,7 +4,7 @@
 //
 // Starts the app (Electron, through Playwright) with its own data folder, and checks: the
 // editor loads from the disk with no service worker; Settings lists the tools and what they
-// need; a tool downloads, stops, carries on and rejects a damaged file; each tool runs natively
+// need; Check for updates finds a newer release, refuses a damaged installer and downloads a good one; a tool downloads, stops, carries on and rejects a damaged file; each tool runs natively
 // on a picture; mixes, tools and choices are still there after a restart; Remove deletes the
 // files. On Linux without a display, run it under `xvfb-run -a`.
 //
@@ -70,11 +70,38 @@ async function haveModels() {
 
 /** What the server does differently for a file, by name: `slow` trickles it, `damaged` flips its first byte. */
 const acts = {};
+
+// The server also stands in for GitHub's list of releases. The app must pick 9.0.0: 9.9.9 is a
+// draft, 9.9.8 a pre-release, v9.9.7 a release of something else, and 0.0.1 is older than the app.
+const SUFFIX = process.platform === 'win32' ? '-win-x64.exe' : process.platform === 'darwin' ? (process.arch === 'arm64' ? '-mac-arm64.dmg' : '-mac-x64.dmg') : '-linux-amd64.deb';
+const installer = Buffer.alloc(300_000, 7);
+const installerName = `PhotoCircle-Mix-9.0.0${SUFFIX}`;
+/** `old`: nothing newer than the app is published. `damaged`: the installer does not match its listed hash. */
+let releasesAct = 'old';
+function releases(base) {
+  const one = (tag, extra = {}) => ({
+    tag_name: tag,
+    draft: false,
+    prerelease: false,
+    html_url: `${base}/release/${tag}`,
+    assets: [{ name: installerName, size: installer.length, digest: `sha256:${createHash('sha256').update(installer).digest('hex')}`, browser_download_url: `${base}/installer/${installerName}` }],
+    ...extra,
+  });
+  const old = [one('desktop-v0.0.1'), one('v9.9.7')];
+  return releasesAct === 'old' ? old : [...old, one('desktop-v9.9.9', { draft: true }), one('desktop-v9.9.8', { prerelease: true }), one('desktop-v9.0.0')];
+}
 /** Requests seen, as `name range`. */
 const seen = [];
 
 function startServer() {
   const server = createServer((req, res) => {
+    const base = `http://${req.headers.host}`;
+    if (req.url === '/releases.json') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(releases(base)));
+    if (req.url === `/installer/${installerName}`) {
+      const body = Buffer.from(installer);
+      if (releasesAct === 'damaged') body[0] ^= 0xff;
+      return void res.writeHead(200, { 'content-length': body.length, 'content-type': 'application/octet-stream' }).end(body);
+    }
     const name = decodeURIComponent(req.url.slice(1));
     const file = join(modelDir, name);
     if (name.includes('/') || !existsSync(file)) return void res.writeHead(404).end();
@@ -112,7 +139,7 @@ async function launch(source) {
     executablePath: process.env.DESKTOP_APP || require(join(appDir, 'node_modules', 'electron')),
     // Linux containers and CI have no user namespaces for Chromium's sandbox.
     args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.DESKTOP_APP ? [] : [appDir])],
-    env: { ...process.env, PCM_USER_DATA: userData, PCM_DOWNLOADS: downloads, PCM_MODEL_SOURCE: source, PCM_NO_EXTERNAL: '1' },
+    env: { ...process.env, PCM_USER_DATA: userData, PCM_DOWNLOADS: downloads, PCM_MODEL_SOURCE: source, PCM_UPDATE_SOURCE: `${source}/releases.json`, PCM_NO_EXTERNAL: '1' },
   });
   const page = await app.firstWindow();
   const errors = [];
@@ -301,6 +328,35 @@ async function main() {
     await method(page, 'Auto cut-out method', 'Fine cut-out').click();
     check((await page.evaluate(() => window.__pcm.mix().autoMethod)) === 'built-in', 'a tool that is not downloaded cannot be chosen');
     await snap(page, '02-settings');
+
+    console.log('Updates');
+    const update = page.getByTestId('update');
+    const at = (state) => page.waitForFunction((s) => document.querySelector('[data-testid="update"]')?.dataset.at === s, state, { timeout: 30000 });
+    await update.getByRole('button', { name: 'Check for updates' }).click();
+    await at('none');
+    check((await update.textContent()).includes(`Version ${version} is the newest`), 'Check for updates says so when nothing newer is published');
+    releasesAct = 'damaged';
+    await update.getByRole('button', { name: 'Check for updates' }).click();
+    await at('found');
+    check(
+      (await update.textContent()).includes('Version 9.0.0 is available'),
+      `finds the newest published release, not the draft or the pre-release (“${(await update.locator('.pmm-note').textContent()).trim()}”)`,
+    );
+    await update.getByRole('button', { name: 'Download and install' }).click();
+    await at('failed');
+    check(/damaged/.test(await update.getByRole('alert').textContent()) && !existsSync(join(downloads, installerName)), 'refuses an installer that does not match its listed hash, and keeps nothing');
+    releasesAct = 'new';
+    await update.getByRole('button', { name: 'Check for updates' }).click();
+    await at('found');
+    await update.getByRole('button', { name: 'Download and install' }).click();
+    await at('done');
+    const got = join(downloads, installerName);
+    check(existsSync(got) && readFileSync(got).equals(installer), `downloads the installer for this system into Downloads (${installerName})`);
+    const said = (await update.getByRole('status').textContent()).trim();
+    check(said.length > 20 && (await native(page, 'info')).version === version, `and says what happens next (“${said}”)`);
+    rmSync(got);
+    await update.scrollIntoViewIfNeeded();
+    await snap(page, '02b-update');
     if (quick) {
       check(errors.length === 0, `no errors in the window${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
       return;

@@ -67,6 +67,35 @@ export async function nativePost<T = unknown>(path: string): Promise<T> {
 export const nativeInfo = (): Promise<NativeInfo> => nativeGet<NativeInfo>('info');
 export const nativePacks = (): Promise<Record<string, NativePack>> => nativeGet<Record<string, NativePack>>('packs');
 
+/** What Check for updates found. */
+export interface UpdateCheck {
+  current: string;
+  /** The newest published version, or null when none is published. */
+  latest: string | null;
+  newer: boolean;
+  /** Size of the installer for this system, in bytes (0 when there is none). */
+  bytes: number;
+  /** The release's page on GitHub. */
+  page: string | null;
+  /** False when the newer release has no installer for this system. */
+  installer: boolean;
+}
+
+/** Where the update's download stands. */
+export interface UpdateStatus {
+  downloading?: number;
+  ready?: boolean;
+  name?: string;
+  error?: string;
+}
+
+export const checkUpdate = (): Promise<UpdateCheck> => nativeGet<UpdateCheck>('update');
+export const updateStatus = (): Promise<UpdateStatus> => nativeGet<UpdateStatus>('update/status');
+export const startUpdate = (): Promise<unknown> => nativePost('update/start');
+export const cancelUpdate = (): Promise<unknown> => nativePost('update/cancel');
+/** Start the downloaded installer. `next` says, in words, what happens now. */
+export const applyUpdate = (): Promise<{ next: string; quits: boolean }> => nativePost<{ next: string; quits: boolean }>('update/apply');
+
 /** One input of a model: its name (empty for "the first one"), its shape and its numbers. */
 export interface NativeFeed {
   name: string;

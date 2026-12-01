@@ -25,3 +25,7 @@ The installers are not signed with a paid developer certificate, so each system 
 - **Fine cut-out** is a third way to cut out: cleaner edges on hair, fur and thin parts. It needs about 7 GB of free memory while it runs.
 
 Download the tools under **Menu › Settings › Extra tools**. Photos never leave your computer.
+
+## Updating
+
+**Menu › Settings › Check for updates** finds a newer version, downloads it and starts its installer. Mixes and downloaded tools are kept.

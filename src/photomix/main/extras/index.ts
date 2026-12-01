@@ -23,7 +23,7 @@ import { clearStore, deleteFile, dropLeftovers, hasPart, isWhole, openStore, pee
 import { runFill, runSubject, stopRuntime } from './client';
 
 export { DESKTOP, PACKS, RUNTIME, ExtrasError };
-export { nativeInfo, type NativeInfo } from './desktop';
+export { applyUpdate, cancelUpdate, checkUpdate, nativeInfo, startUpdate, updateStatus, type NativeInfo, type UpdateCheck, type UpdateStatus } from './desktop';
 export type { Pack, PackId, Variant };
 export type { ExtrasErrorCode } from './errors';
 export { backend, lastRun, nativeGpu, releaseExtras, setBackend, setNativeGpu, type Backend } from './client';

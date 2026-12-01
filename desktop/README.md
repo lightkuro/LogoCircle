@@ -52,7 +52,7 @@ The installers are not signed. Windows and macOS warn on the first start; `RELEA
 npm test
 ```
 
-Starts the app and checks downloads (stop, carry on, a damaged file), each tool on a picture, a restart and Remove. On Linux without a display, put `xvfb-run -a` in front. The first run fetches the three models (about 610 MB) into `node_modules/.cache/models`.
+Runs the update rules' unit tests, then starts the app and checks updating (against a stand-in for GitHub), downloads (stop, carry on, a damaged file), each tool on a picture, a restart and Remove. On Linux without a display, put `xvfb-run -a` in front. The first run fetches the three models (about 610 MB) into `node_modules/.cache/models`.
 
 - `DESKTOP_QUICK=1` stops after the checks that need no model.
 - `DESKTOP_APP=<program>` tests a built app instead of the source.
@@ -65,6 +65,7 @@ Starts the app and checks downloads (stop, carry on, a damaged file), each tool 
 | `src/models.js`                          | Downloads a tool's model from its pinned address, carries on a stopped download, and keeps the file only if its size and SHA-256 match      |
 | `src/engine-host.js`                     | Starts the engine when a tool is first used, stops it after 3 idle minutes, and falls back to the processor if the graphics card crashes it |
 | `src/engine.js`                          | A separate process that runs the models with `onnxruntime-node`                                                                             |
+| `src/updates.js`                         | Check for updates: finds the newest published release, downloads and checks its installer, starts it                                        |
 | `scripts/prepare.mjs`                    | Copies `../dist` to `web/` without the browser models and the service worker                                                                |
 | `../src/photomix/main/extras/desktop.ts` | The editor's side of `/_native/`                                                                                                            |
 | `../src/photomix/main/extras/packs.json` | The tools: addresses, sizes, hashes, licences. `desktop` lists what only the app has                                                        |
@@ -74,5 +75,5 @@ The engine is a separate process so that a model running out of memory cannot ta
 ## Limits
 
 - **Graphics card:** off by default. **Settings › Graphics card › Try it** (Advanced mode) uses DirectML on Windows and WebGPU elsewhere, and goes back to the processor if that fails. It has not been tested on real hardware.
-- **Updates:** the app does not update itself. Install a newer release over it; mixes and downloads are kept.
+- **Updates:** only when asked. **Settings › Check for updates** looks at this repository's published releases (drafts and pre-releases do not count), downloads the installer for the system into the Downloads folder, checks it against the size and SHA-256 GitHub lists, and starts it. The installers are not signed, so only Windows can finish by itself (the installer runs and the app closes); on macOS the disk image opens to drag from, on Linux the `.deb` opens in the system's installer, and an AppImage is saved to Downloads to run from then on. Mixes and downloads are kept.
 - **Tested** on Linux only, plus a start-up check on Windows and macOS in the workflow.

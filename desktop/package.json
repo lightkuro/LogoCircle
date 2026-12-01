@@ -12,7 +12,7 @@
   "scripts": {
     "prepare-web": "node scripts/prepare.mjs",
     "start": "node scripts/prepare.mjs && electron .",
-    "test": "node test/desktop.e2e.mjs",
+    "test": "node --test test/updates.test.mjs && node test/desktop.e2e.mjs",
     "dist": "node scripts/prepare.mjs && electron-builder --publish never"
   },
   "dependencies": {

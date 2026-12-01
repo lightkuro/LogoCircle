@@ -58,6 +58,7 @@ jobs:
         shell: bash
         run: |
           npm install --no-save playwright-core@1.63.0
+          node --test test/updates.test.mjs
           ${{ matrix.run }} node test/desktop.e2e.mjs
         env:
           DESKTOP_QUICK: '1'

@@ -6,7 +6,8 @@
 // their model files in a folder (models.js) and runs them with the native ONNX Runtime in a
 // separate process (engine-host.js, engine.js), on every processor core and without a
 // browser's memory limit. Photos never leave the computer; the only thing the app fetches from
-// the internet is a model file, when Download is clicked in Settings.
+// the internet is a model file, when Download is clicked in Settings, and (updates.js) the list
+// of releases and a new installer, when Check for updates is clicked there.
 import { app, BrowserWindow, Menu, net, protocol, session, shell } from 'electron';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -15,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEngine } from './engine-host.js';
 import { createModels, ModelError } from './models.js';
+import { createUpdates } from './updates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -40,6 +42,7 @@ const THREADS = Math.max(1, Math.min(16, logical <= 4 ? logical : Math.ceil(logi
 
 let models;
 let engine;
+let updates;
 let win = null;
 /** What ran the last tool, for Settings and for tests. */
 let lastRun = null;
@@ -108,6 +111,11 @@ async function native(request, url) {
     return json({ version: app.getVersion(), platform: process.platform, threads: THREADS, memoryGb: Math.round(os.totalmem() / 2 ** 30), folder: models.folder, lastRun });
   if (name === 'packs' && !posted) return json(await models.status());
   if (name === 'check' && !posted) return json(await engine.check());
+  if (name === 'update' && !posted) return json(await updates.check());
+  if (name === 'update/status' && !posted) return json(updates.status());
+  if (name === 'update/start' && posted) return (updates.start(), json({}));
+  if (name === 'update/cancel' && posted) return (updates.cancel(), json({}));
+  if (name === 'update/apply' && posted) return json(await updates.apply());
   if (!posted) return json({ code: 'failed', error: 'Not found.' }, 404);
   if (name === 'install') return (models.install(id), json({}));
   if (name === 'cancel') return (models.cancel(id), json({}));
@@ -260,6 +268,17 @@ if (!app.requestSingleInstanceLock()) {
       source: process.env.PCM_MODEL_SOURCE || null,
     });
     engine = createEngine({ entry: path.join(here, 'engine.js') });
+    updates = createUpdates({
+      current: app.getVersion(),
+      folder: process.env.PCM_DOWNLOADS || app.getPath('downloads'),
+      fetch: (url, init) => net.fetch(url, init),
+      open: (file) => shell.openPath(file),
+      reveal: (file) => shell.showItemInFolder(file),
+      quit: () => app.quit(),
+      // Tests read a local list of releases, and start nothing.
+      source: process.env.PCM_UPDATE_SOURCE || null,
+      dry: !!process.env.PCM_NO_EXTERNAL,
+    });
     protocol.handle('app', handle);
     // The editor needs the clipboard (Paste); nothing else is granted.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'clipboard-read' || permission === 'clipboard-sanitized-write'));

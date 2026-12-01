@@ -316,6 +316,115 @@ function GraphicsRow() {
   );
 }
 
+const megabytes = (bytes: number): string => `${Math.round(bytes / 1e6)} MB`;
+
+type UpdateState =
+  | { at: 'idle' | 'checking' }
+  | { at: 'none'; current: string }
+  | { at: 'found'; version: string; bytes: number; page: string | null; installer: boolean }
+  | { at: 'downloading'; version: string; fraction: number }
+  | { at: 'done'; text: string }
+  | { at: 'failed'; text: string };
+
+/**
+ * Desktop app: Check for updates. Nothing is looked up until the button is clicked. A newer
+ * version is downloaded to the Downloads folder, checked, and started the way the system allows
+ * (the app says what happens next); the mix is saved first, since on Windows the app then closes.
+ */
+function UpdateRow() {
+  const [state, setState] = useState<UpdateState>({ at: 'idle' });
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const set = (next: UpdateState): void => {
+    if (alive.current) setState(next);
+  };
+  const fail = (e: unknown): void => set({ at: 'failed', text: e instanceof Error ? e.message : 'That did not work. Try again.' });
+
+  const check = async (): Promise<void> => {
+    set({ at: 'checking' });
+    try {
+      const found = await (await import('../extras')).checkUpdate();
+      set(found.newer && found.latest ? { at: 'found', version: found.latest, bytes: found.bytes, page: found.page, installer: found.installer } : { at: 'none', current: found.current });
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const install = async (version: string): Promise<void> => {
+    set({ at: 'downloading', version, fraction: 0 });
+    try {
+      const x = await import('../extras');
+      await x.startUpdate();
+      for (;;) {
+        const s = await x.updateStatus();
+        if (s.error) return set({ at: 'failed', text: s.error });
+        if (s.ready) break;
+        // Neither downloading nor ready: it was cancelled.
+        if (s.downloading === undefined) return set({ at: 'idle' });
+        set({ at: 'downloading', version, fraction: s.downloading });
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      await saveNow();
+      set({ at: 'done', text: (await x.applyUpdate()).next });
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  return (
+    <div className="pmm-update" data-testid="update" data-at={state.at}>
+      {state.at === 'none' && <p className="pmm-note">Up to date. Version {state.current} is the newest.</p>}
+      {state.at === 'found' && (
+        <p className="pmm-note">
+          Version {state.version} is available{state.installer ? ` (${megabytes(state.bytes)})` : ''}.
+        </p>
+      )}
+      {state.at === 'downloading' && (
+        <p className="pmm-note" role="status">
+          Downloading version {state.version}… {Math.round(state.fraction * 100)}%
+        </p>
+      )}
+      {state.at === 'done' && (
+        <p className="pmm-note" role="status">
+          {state.text}
+        </p>
+      )}
+      {state.at === 'failed' && (
+        <p className="pmm-note" role="alert">
+          {state.text}
+        </p>
+      )}
+      <div className="pmm-update-actions">
+        {state.at === 'found' && state.installer && (
+          <button type="button" className="btn" data-variant="primary" onClick={() => void install(state.version)}>
+            Download and install
+          </button>
+        )}
+        {state.at === 'found' && !state.installer && state.page && (
+          <a className="btn" href={state.page} target="_blank" rel="noreferrer">
+            Open the release page
+          </a>
+        )}
+        {state.at === 'downloading' && (
+          <button type="button" className="btn" onClick={() => void import('../extras').then((x) => x.cancelUpdate())}>
+            Cancel
+          </button>
+        )}
+        {(state.at === 'idle' || state.at === 'checking' || state.at === 'none' || state.at === 'failed') && (
+          <button type="button" className="btn" disabled={state.at === 'checking'} onClick={() => void check()}>
+            {state.at === 'checking' ? 'Checking…' : 'Check for updates'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Desktop app: one line on the app itself. */
 function AboutDesktop() {
   const [line, setLine] = useState('');
@@ -424,7 +533,13 @@ export function SettingsSheet() {
           </button>
         )}
 
-        {DESKTOP && <AboutDesktop />}
+        {DESKTOP && (
+          <>
+            <span className="label">This app</span>
+            <AboutDesktop />
+            <UpdateRow />
+          </>
+        )}
 
         {adv && (
           <>

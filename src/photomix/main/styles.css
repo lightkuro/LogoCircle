@@ -946,6 +946,57 @@ html[data-layout='side'] .pmm-strip {
     background: var(--hover);
   }
 }
+/* A row of settings, each folded behind a button; one at a time takes the whole row. */
+.pmm-fold {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 42px;
+  margin: 0 -6px;
+}
+.pmm-fold-back {
+  flex: none;
+  width: 32px;
+  height: 36px;
+}
+.pmm-fold-body {
+  flex: 1;
+  min-width: 0;
+}
+.pmm-fold-body > .pmm-pager,
+.pmm-fold-body > .pmm-row {
+  margin: 0;
+}
+.pmm-fold-body > .pmm-align {
+  justify-content: flex-start;
+}
+.pmm-folds .pmm-fold-chip {
+  flex: 0 1 auto;
+  min-width: 44px;
+  justify-content: center;
+  overflow: hidden;
+}
+.pmm-fold-chip svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+/* The color a setting has now, on its button. */
+.pmm-dot {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
+}
+.pmm-dot-ring {
+  background: transparent;
+  border: 3px solid currentColor;
+  box-shadow: none;
+}
+.pmm-dot-ring[data-off] {
+  opacity: 0.35;
+}
 /* A shape, shown as the shape. */
 .chip.pmm-shape {
   min-width: 44px;
@@ -981,13 +1032,13 @@ html[data-layout='side'] .pmm-strip {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 44px;
+  width: 40px;
   display: flex;
   align-items: center;
   border: 0;
-  padding: 0 4px;
+  padding: 0 2px;
   color: var(--text);
-  background: linear-gradient(to right, var(--surface-solid) 55%, transparent);
+  background: linear-gradient(to right, var(--surface-solid) 50%, transparent);
   transition: opacity 120ms ease;
 }
 .pmm-page[data-side='back'] {
@@ -998,27 +1049,16 @@ html[data-layout='side'] .pmm-strip {
 .pmm-page[data-side='on'] {
   right: 0;
   justify-content: flex-end;
-  background: linear-gradient(to left, var(--surface-solid) 55%, transparent);
+  background: linear-gradient(to left, var(--surface-solid) 50%, transparent);
   border-radius: 0 12px 12px 0;
 }
+/* The same arrow a paged row has: it is only there on a side that has more, for a finger as for a mouse. */
 .pmm-page svg {
-  width: 20px;
-  height: 20px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--sunken);
-  box-sizing: content-box;
+  width: 18px;
+  height: 18px;
 }
 .pmm-page:active svg {
-  background: var(--pressed);
-}
-/* A finger swipes the row; the arrows would only be in the way. */
-html[data-input='touch'] .pmm-page {
-  pointer-events: none;
-  width: 22px;
-}
-html[data-input='touch'] .pmm-page svg {
-  display: none;
+  opacity: 0.55;
 }
 .pmm-swatches {
   gap: 8px;
@@ -1412,6 +1452,51 @@ html[data-by='keys'] .pmm .rise-down {
 .pmm-swatch-border {
   flex: none;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
+}
+/* Merge asks which layer: the rest of the screen dims, and the layers stand out to be picked. */
+.pmm-merge-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: calc(var(--safe-top) + 78px) calc(var(--safe-right) + 80px) 0 calc(var(--safe-left) + 12px);
+  background: rgb(0 0 0 / 0.45);
+  animation: pmm-fade 160ms ease;
+}
+@keyframes pmm-fade {
+  from {
+    opacity: 0;
+  }
+}
+.pmm-merge-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 6px;
+  white-space: normal;
+}
+.pmm-merge-ask b {
+  font-weight: 650;
+}
+.pmm-merge-ask .chip {
+  height: 30px;
+  background: var(--sunken);
+}
+.pmm-strip[data-merging] {
+  z-index: 15;
+}
+.pmm-layer[data-merge='with'] {
+  box-shadow:
+    0 0 0 2px var(--surface-solid),
+    0 0 0 4px var(--accent);
+}
+.pmm-layer[data-merge='from'] {
+  cursor: default;
+}
+.pmm-layer[data-merge='from'] canvas {
+  opacity: 0.35;
 }
 /* A layer being dragged to a new place in the stack. */
 .pmm-layer[data-drag] {

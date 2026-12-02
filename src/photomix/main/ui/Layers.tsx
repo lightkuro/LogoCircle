@@ -1,10 +1,10 @@
 /** The layers, down the right edge: top of the stack first, with the way to add more. */
 import { useEffect, useRef } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { Ellipsis, EyeOff, Hand, Maximize, Plus } from 'lucide-react';
+import { Ellipsis, EyeOff, Hand, Maximize, Merge, Plus } from 'lucide-react';
 import { IconButton, Tip, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { pixelKey, type Layer } from '../core/model';
-import { reorderLayer, select } from '../state/actions';
+import { mergeWith, reorderLayer, select } from '../state/actions';
 import { drawLayerThumb } from '../state/render';
 import { currentDoc, mix, useDoc, useMix } from '../state/store';
 import { layerItems, openMenu } from './menus';
@@ -17,7 +17,22 @@ const DRAG_SLOP = 6;
 /** A finger has to rest this long first, so that swiping the list still scrolls it. */
 const DRAG_HOLD = 260;
 
-function LayerButton({ layer, active, index, count, onDrag }: { layer: Layer; active: boolean; index: number; count: number; onDrag: (e: React.PointerEvent<HTMLButtonElement>) => void }) {
+function LayerButton({
+  layer,
+  active,
+  index,
+  count,
+  merging,
+  onDrag,
+}: {
+  layer: Layer;
+  active: boolean;
+  index: number;
+  count: number;
+  /** Merge is asking which layer: the one that asked, if any. */
+  merging: string | null;
+  onDrag: (e: React.PointerEvent<HTMLButtonElement>) => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const tick = useMix((s) => s.tick);
   const touch = useIsTouch();
@@ -30,6 +45,29 @@ function LayerButton({ layer, active, index, count, onDrag }: { layer: Layer; ac
     const doc = currentDoc();
     if (doc) openMenu(x, y, layerItems(layer, doc, false), touch, beside);
   };
+  if (merging) {
+    const from = layer.id === merging;
+    return (
+      <Tip label={from ? `${layer.name}: being merged` : `Merge with ${layer.name}`} side="left">
+        <button
+          type="button"
+          className="pmm-layer"
+          data-layer={layer.id}
+          data-merge={from ? 'from' : 'with'}
+          aria-label={from ? `${layer.name}: being merged` : `Merge with ${layer.name}`}
+          disabled={from}
+          onClick={() => mergeWith(layer.id)}
+        >
+          <canvas ref={canvas} width={88} height={88} />
+          {from && (
+            <span className="pmm-layer-badge">
+              <Merge />
+            </span>
+          )}
+        </button>
+      </Tip>
+    );
+  }
   return (
     <Tip label={active ? `${layer.name}: click for more, drag to reorder` : layer.name} side="left">
       <button
@@ -75,7 +113,7 @@ function LayerButton({ layer, active, index, count, onDrag }: { layer: Layer; ac
 function AddButton() {
   return (
     <Popover.Root>
-      <Tip label="Add a photo, text, shape or logo" side="left">
+      <Tip label="Add photo, text, shape or logo" side="left">
         <Popover.Trigger className="ib" aria-label="Add">
           <Plus />
         </Popover.Trigger>
@@ -157,6 +195,7 @@ export function LayerStrip() {
   const fitted = useMix((s) => s.fitted);
   const tool = useMix((s) => s.tool);
   const solo = useMix((s) => s.solo);
+  const merging = useMix((s) => s.merging);
   const phone = useIsPhone();
   const list = useRef<HTMLDivElement>(null);
   if (!doc) return null;
@@ -166,7 +205,7 @@ export function LayerStrip() {
    * rests a moment first, so a swipe still scrolls a long list. The others slide out of the way.
    */
   const startDrag = (id: string, from: number, e: React.PointerEvent<HTMLButtonElement>): void => {
-    if (e.button !== 0 || layers.length < 2) return;
+    if (e.button !== 0 || layers.length < 2 || merging) return;
     const el = e.currentTarget;
     const box = list.current;
     if (!box) return;
@@ -236,13 +275,36 @@ export function LayerStrip() {
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
   };
+  if (merging) {
+    // Merge asks one thing: with which layer? Everything else dims until one is chosen, or it is called off.
+    return (
+      <>
+        <div className="pmm-merge-scrim" onClick={() => mergeWith(null)}>
+          <div className="hint-pill glass pmm-merge-ask" onClick={(e) => e.stopPropagation()}>
+            <b>Merge</b>
+            Pick layer to merge.
+            <button type="button" className="chip" onClick={() => mergeWith(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+        <div className="pmm-strip glass" data-merging role="group" aria-label="Merge with which layer?">
+          <div className="pmm-strip-list" ref={list}>
+            {layers.map((l, i) => (
+              <LayerButton key={l.id} layer={l} active={false} index={i} count={layers.length} merging={merging} onDrag={() => undefined} />
+            ))}
+          </div>
+        </div>
+      </>
+    );
+  }
   return (
     <div className="pmm-strip glass">
       <AddButton />
       {layers.length > 0 && (
         <div className="pmm-strip-list" ref={list}>
           {layers.map((l, i) => (
-            <LayerButton key={l.id} layer={l} active={l.id === sel} index={i} count={layers.length} onDrag={(e) => startDrag(l.id, i, e)} />
+            <LayerButton key={l.id} layer={l} active={l.id === sel} index={i} count={layers.length} merging={null} onDrag={(e) => startDrag(l.id, i, e)} />
           ))}
         </div>
       )}

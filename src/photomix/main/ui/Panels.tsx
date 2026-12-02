@@ -73,7 +73,7 @@ import {
   flipLayer,
   genReport,
   genStart,
-  mergeDown,
+  startMerge,
   pastePhoto,
   prepareAi,
   release,
@@ -148,8 +148,16 @@ interface PagerProps {
  */
 function Pager(props: PagerProps) {
   const rows = useMix((s) => s.rows);
-  return rows === 'slide' ? <SlideRow {...props} /> : <PagedRow {...props} />;
+  const count = Children.count(props.children);
+  // Pages are for a row that is a little too long. One that would need three or more (the fonts,
+  // on a phone) is quicker to slide along than to page through.
+  const [long, setLong] = useState(false);
+  useEffect(() => setLong(false), [count]);
+  return rows === 'slide' || long ? <SlideRow {...props} /> : <PagedRow {...props} onLong={() => setLong(true)} />;
 }
+
+/** The most pages a row is split into; longer than that and it slides instead. */
+const MAX_PAGES = 2;
 
 /** The room an arrow takes at each end of a paged row. */
 const NAV = 30;
@@ -158,7 +166,7 @@ const NAV = 30;
  * Pages: as many same-size buttons as fit, the rest a swipe or an arrow away. Nothing is ever
  * half shown. The page with the choice in use is the one that opens.
  */
-function PagedRow({ className, children, label, group }: PagerProps) {
+function PagedRow({ className, children, label, group, onLong }: PagerProps & { onLong: () => void }) {
   const outer = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLDivElement>(null);
   const items = Children.toArray(children);
@@ -182,6 +190,7 @@ function PagedRow({ className, children, label, group }: PagerProps) {
     let per = Math.max(1, Math.floor(full / widest));
     if (count > per) per = Math.max(1, Math.floor((full - NAV * 2) / widest));
     const pages = Math.max(1, Math.ceil(count / per));
+    if (pages > MAX_PAGES) return onLong();
     setLay((l) => (l.per === per && l.pages === pages ? l : { per, pages }));
   };
   useLayoutEffect(() => {
@@ -355,7 +364,7 @@ function UndoChip() {
 
 function ReviewChip() {
   const review = useMix((s) => s.review);
-  return <Chip icon={<Eye aria-hidden />} label="Review first" short="Review" tip="Check each change before it applies" active={review} onClick={() => set({ review: !review })} />;
+  return <Chip icon={<Eye aria-hidden />} label="Review first" short="Review" tip="Check each change first" active={review} onClick={() => set({ review: !review })} />;
 }
 
 /** Brush size and, where the brush has one, how soft its edge is. Both are for strokes from now on. */
@@ -376,7 +385,7 @@ function BrushRow({ size = true, softness = false, lead }: { size?: boolean; sof
         </Tip>
       )}
       {softness && (
-        <Tip label="How soft the edge of the next strokes is" side="top">
+        <Tip label="Edge softness, next strokes" side="top">
           <label className="pmm-slider">
             <span className="pmm-row-label">Feather</span>
             <Slider label="Softness" value={soft} min={0} max={100} hideValue={phone && size} format={(v) => `${v}%`} onChange={(v) => set({ soft: v })} />
@@ -400,7 +409,7 @@ function CutWords() {
   return (
     <Row>
       <GenWords value={words} onChange={setWords} onEnter={go} label="What to cut out" placeholder='Name what to keep: "the dog". Empty keeps the main subject' />
-      <Chip icon={<Sparkles aria-hidden />} label={words.trim() ? 'Cut out by words' : 'Remove background'} tip="A model finds it. Needs Qwen-Image 2.1" disabled={busy} onClick={go} />
+      <Chip icon={<Sparkles aria-hidden />} label={words.trim() ? 'Cut out by words' : 'Remove background'} tip="Model finds it. Needs Qwen-Image 2.1" disabled={busy} onClick={go} />
     </Row>
   );
 }
@@ -471,12 +480,12 @@ function CutPanel({ layer }: { layer: Layer }) {
           <>
             <UndoChip />
             {adv && <Chip icon={<FlipHorizontal2 aria-hidden />} label="Invert" short="" tip="Swap kept and removed" onClick={() => stageApi.invertCut()} />}
-            {adv && <Chip icon={<Magnet aria-hidden />} label="Snap" short="" tip="Snap the edge to edges in the photo" disabled={!layer.mask} onClick={() => stageApi.snapEdges()} />}
+            {adv && <Chip icon={<Magnet aria-hidden />} label="Snap" short="" tip="Snap edge to photo edges" disabled={!layer.mask} onClick={() => stageApi.snapEdges()} />}
             <Chip
               icon={<RotateCcw aria-hidden />}
               label="Reset"
               short={adv ? '' : undefined}
-              tip="Show the whole photo again"
+              tip="Show whole photo again"
               disabled={!layer.mask}
               onClick={() => editLayer({ mask: null, feather: 0 })}
             />
@@ -567,7 +576,7 @@ function PaintRow({ layer }: { layer: Layer }) {
             ]}
           />
         ) : (
-          layer.fxMask && <Chip icon={<RotateCcw aria-hidden />} label="Everywhere" tip="Apply to the whole layer" onClick={() => editLayer({ fxMask: null })} />
+          layer.fxMask && <Chip icon={<RotateCcw aria-hidden />} label="Everywhere" tip="Apply to whole layer" onClick={() => editLayer({ fxMask: null })} />
         )}
       </div>
       {on && <BrushRow softness />}
@@ -708,7 +717,7 @@ function AdjustPanel({ layer, page }: { layer: Layer; page: 'adjust' | 'looks' }
       <div className="pmm-chips">
         <UndoChip />
         {page === 'adjust' && <Chip icon={<WandSparkles aria-hidden />} label="Auto fix" short="Auto" tip="Balance light and color" onClick={auto} />}
-        {page === 'adjust' && under && <Chip icon={<Palette aria-hidden />} label="Match colors" short="Match" tip="Match the layers underneath" onClick={() => matchColors(layer.id)} />}
+        {page === 'adjust' && under && <Chip icon={<Palette aria-hidden />} label="Match colors" short="Match" tip="Match layers underneath" onClick={() => matchColors(layer.id)} />}
         <Chip
           icon={<RotateCcw aria-hidden />}
           label="Reset"
@@ -775,7 +784,7 @@ function FillPanel() {
               if (m === 'smart') prepareAi();
             }}
             options={[
-              { value: 'brush', label: 'Brush', icon: <Brush aria-hidden />, tip: 'Brush: paint over what to remove' },
+              { value: 'brush', label: 'Brush', icon: <Brush aria-hidden />, tip: 'Brush: paint what to remove' },
               {
                 value: 'smart',
                 label: 'Smart',
@@ -791,7 +800,7 @@ function FillPanel() {
         {pending ? (
           <>
             <Chip icon={<Check aria-hidden />} label="Fill" tip="Fill (Enter)" primary onClick={() => stageApi.applyPending()} />
-            <Chip icon={<RotateCcw aria-hidden />} label="Reset" short="" tip="Clear the marks (Esc)" onClick={() => stageApi.discardPending()} />
+            <Chip icon={<RotateCcw aria-hidden />} label="Reset" short="" tip="Clear marks (Esc)" onClick={() => stageApi.discardPending()} />
             <Segmented
               label="Brush marks or unmarks"
               value={op}
@@ -806,7 +815,7 @@ function FillPanel() {
           <UndoChip />
         )}
         {adv && !gen.on && <ReviewChip />}
-        {gen.offered && <Chip icon={<Sparkles aria-hidden />} label="Generative" tip="A model fills the marks, with what you ask for. Mark, then press Fill" active={gen.on} onClick={gen.toggle} />}
+        {gen.offered && <Chip icon={<Sparkles aria-hidden />} label="Generative" tip="Model fills marks with what you ask for. Mark, then press Fill" active={gen.on} onClick={gen.toggle} />}
         <span className="pmm-spacer" />
         <Done />
       </div>
@@ -823,7 +832,7 @@ function ShapeChips({ original }: { original: number }) {
   const aspect = useMix((s) => s.cropAspect);
   const shapes: { name: string; value: number | null; tip: string }[] = [
     { name: 'Free', value: null, tip: 'Any shape' },
-    { name: 'Original', value: original, tip: 'The shape it started with' },
+    { name: 'Original', value: original, tip: 'Starting shape' },
     { name: 'Square', value: 1, tip: '1:1' },
     { name: '4:3', value: 4 / 3, tip: 'Classic photo, wide' },
     { name: '3:4', value: 3 / 4, tip: 'Classic photo, tall' },
@@ -857,7 +866,7 @@ function CropPanel({ layer }: { layer: Layer }) {
       <ShapeChips original={turned ? layer.h / layer.w : layer.w / layer.h} />
       <div className="pmm-chips">
         <UndoChip />
-        <Chip icon={<RotateCcw aria-hidden />} label="Reset" short="" tip="The whole layer again" disabled={!box} onClick={() => set({ layerCrop: null, cropAspect: null })} />
+        <Chip icon={<RotateCcw aria-hidden />} label="Reset" short="" tip="Whole layer again" disabled={!box} onClick={() => set({ layerCrop: null, cropAspect: null })} />
         <span className="bar-hint" style={{ fontVariantNumeric: 'tabular-nums' }}>
           {w} × {h}
         </span>
@@ -919,8 +928,8 @@ function CanvasPanel() {
       {adv && layer?.kind === 'photo' && (
         <Row label="Expand">
           <Slider label="Expand by" value={grow} min={5} max={50} step={5} format={(v) => `${v}%`} onChange={setGrow} />
-          <Chip icon={<Maximize aria-hidden />} label="Expand" tip="Make the photo bigger and fill the new edges" onClick={() => void expandPicture(grow / 100, layer.id)} />
-          {gen.offered && <Chip icon={<Sparkles aria-hidden />} label="Generative" tip="A model draws the new edges" active={gen.on} onClick={gen.toggle} />}
+          <Chip icon={<Maximize aria-hidden />} label="Expand" tip="Make photo bigger, fill new edges" onClick={() => void expandPicture(grow / 100, layer.id)} />
+          {gen.offered && <Chip icon={<Sparkles aria-hidden />} label="Generative" tip="Model draws new edges" active={gen.on} onClick={gen.toggle} />}
         </Row>
       )}
       {adv && layer?.kind === 'photo' && gen.on && <GenFillRow expand />}
@@ -933,7 +942,7 @@ function CanvasPanel() {
           icon={<RotateCcw aria-hidden />}
           label="Reset"
           short=""
-          tip="Show the whole picture again"
+          tip="Show whole picture again"
           disabled={!doc.crop && !doc.angle}
           onClick={() => {
             set({ cropAspect: null });
@@ -965,6 +974,57 @@ function Swatches({ value, onPick, label }: { value: string; onPick: (color: str
     </Pager>
   );
 }
+
+interface FoldItem {
+  id: string;
+  /** What the button says, and what a screen reader calls it. */
+  label: string;
+  icon?: ReactNode;
+  /** Shown on the button in place of the label (a font's name in that font, say). */
+  face?: ReactNode;
+  tip?: string;
+  body: ReactNode;
+}
+
+/**
+ * A row of buttons, each standing for one setting. Press one and its controls take the whole
+ * row; the arrow goes back to the buttons. A panel with four settings stays one row tall.
+ */
+function Folds({ items, lead }: { items: FoldItem[]; lead?: ReactNode }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const it = items.find((i) => i.id === open);
+  if (it) {
+    return (
+      <div className="pmm-fold" data-fold={it.id}>
+        <Tip label="Back" side="top">
+          <button type="button" className="ib pmm-fold-back" aria-label="Back" onClick={() => setOpen(null)}>
+            <ChevronLeft aria-hidden />
+          </button>
+        </Tip>
+        <div className="pmm-fold-body">{it.body}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="pmm-chips pmm-folds">
+      {lead}
+      {items.map((i) => (
+        <Tip key={i.id} label={i.tip ?? i.label} side="top">
+          <button type="button" className="chip pmm-fold-chip" aria-label={i.label} aria-haspopup="true" onClick={() => setOpen(i.id)}>
+            {i.icon}
+            {i.face ?? i.label}
+          </button>
+        </Tip>
+      ))}
+    </div>
+  );
+}
+
+const ALIGNS = [
+  ['left', 'Left', AlignLeft],
+  ['center', 'Middle', AlignCenter],
+  ['right', 'Right', AlignRight],
+] as const;
 
 const isDark = (hex: string): boolean => {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
@@ -1030,6 +1090,8 @@ function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
       alive = false;
     };
   }, []);
+  const font = fonts.find((f) => f.id === text.font);
+  const Lined = (ALIGNS.find(([a]) => a === text.align) ?? ALIGNS[1])[2];
   return (
     <div className="pmm-panel glass rise">
       <Row>
@@ -1047,48 +1109,72 @@ function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
           onBlur={releaseText}
           onKeyDown={(e) => e.stopPropagation()}
         />
-        <div className="pmm-align" role="radiogroup" aria-label="Line up">
-          {(
-            [
-              ['left', 'Left', <AlignLeft key="l" />],
-              ['center', 'Middle', <AlignCenter key="c" />],
-              ['right', 'Right', <AlignRight key="r" />],
-            ] as const
-          ).map(([align, name, icon]) => (
-            <Tip key={align} label={name} side="top">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={text.align === align}
-                aria-label={name}
-                className="ib"
-                data-active={text.align === align || undefined}
-                onClick={() => void editText(layer.id, { align })}
-              >
-                {icon}
-              </button>
-            </Tip>
-          ))}
-        </div>
       </Row>
-      <Pager className="pmm-chips" group label="Font">
-        {fonts.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            role="radio"
-            aria-checked={text.font === f.id}
-            className="chip pmm-font"
-            data-active={text.font === f.id}
-            style={{ fontFamily: `"${f.family}", system-ui` }}
-            onClick={() => void editText(layer.id, { font: f.id })}
-          >
-            {f.name}
-          </button>
-        ))}
-      </Pager>
-      <Swatches label="Text color" value={text.color} onPick={(color) => void editText(layer.id, { color })} />
-      <BorderRow layer={layer} border={text.border} fill={text.color} onChange={(border, live) => void editText(layer.id, { border }, live)} onCommit={releaseText} />
+      <Folds
+        key={layer.id}
+        items={[
+          {
+            id: 'font',
+            label: 'Font',
+            face: <span style={font ? { fontFamily: `"${font.family}", system-ui` } : undefined}>{font?.name ?? 'Font'}</span>,
+            body: (
+              <Pager className="pmm-chips" group label="Font">
+                {fonts.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={text.font === f.id}
+                    className="chip pmm-font"
+                    data-active={text.font === f.id}
+                    style={{ fontFamily: `"${f.family}", system-ui` }}
+                    onClick={() => void editText(layer.id, { font: f.id })}
+                  >
+                    {f.name}
+                  </button>
+                ))}
+              </Pager>
+            ),
+          },
+          {
+            id: 'color',
+            label: 'Color',
+            icon: <span className="pmm-dot" style={{ background: text.color }} aria-hidden />,
+            body: <Swatches label="Text color" value={text.color} onPick={(color) => void editText(layer.id, { color })} />,
+          },
+          {
+            id: 'border',
+            label: 'Border',
+            icon: <span className="pmm-dot pmm-dot-ring" data-off={!text.border || undefined} style={{ borderColor: text.border?.color ?? 'currentColor' }} aria-hidden />,
+            body: <BorderRow layer={layer} border={text.border} fill={text.color} onChange={(border, live) => void editText(layer.id, { border }, live)} onCommit={releaseText} />,
+          },
+          {
+            id: 'align',
+            label: 'Line up',
+            icon: <Lined aria-hidden />,
+            face: '',
+            body: (
+              <div className="pmm-align" role="radiogroup" aria-label="Line up">
+                {ALIGNS.map(([align, name, Icon]) => (
+                  <Tip key={align} label={name} side="top">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={text.align === align}
+                      aria-label={name}
+                      className="ib"
+                      data-active={text.align === align || undefined}
+                      onClick={() => void editText(layer.id, { align })}
+                    >
+                      <Icon />
+                    </button>
+                  </Tip>
+                ))}
+              </div>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -1097,25 +1183,48 @@ function ShapePanel({ layer }: { layer: Layer }) {
   const shape = layer.shape!;
   return (
     <div className="pmm-panel glass rise">
-      <Pager className="pmm-chips" group label="Shape">
-        {SHAPES.map((t) => (
-          <Tip key={t} label={SHAPE_NAMES[t]} side="top">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={shape.type === t}
-              aria-label={SHAPE_NAMES[t]}
-              className="chip pmm-shape"
-              data-active={shape.type === t}
-              onClick={() => editShape(layer.id, { type: t })}
-            >
-              <ShapeIcon type={t} />
-            </button>
-          </Tip>
-        ))}
-      </Pager>
-      <Swatches label="Shape color" value={shape.color} onPick={(color) => editShape(layer.id, { color })} />
-      <BorderRow layer={layer} border={shape.border} fill={shape.color} onChange={(border, live) => editShape(layer.id, { border }, live)} />
+      <Folds
+        key={layer.id}
+        items={[
+          {
+            id: 'shape',
+            label: 'Shape',
+            icon: <ShapeIcon type={shape.type} />,
+            face: SHAPE_NAMES[shape.type],
+            body: (
+              <Pager className="pmm-chips" group label="Shape">
+                {SHAPES.map((t) => (
+                  <Tip key={t} label={SHAPE_NAMES[t]} side="top">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={shape.type === t}
+                      aria-label={SHAPE_NAMES[t]}
+                      className="chip pmm-shape"
+                      data-active={shape.type === t}
+                      onClick={() => editShape(layer.id, { type: t })}
+                    >
+                      <ShapeIcon type={t} />
+                    </button>
+                  </Tip>
+                ))}
+              </Pager>
+            ),
+          },
+          {
+            id: 'color',
+            label: 'Color',
+            icon: <span className="pmm-dot" style={{ background: shape.color }} aria-hidden />,
+            body: <Swatches label="Shape color" value={shape.color} onPick={(color) => editShape(layer.id, { color })} />,
+          },
+          {
+            id: 'border',
+            label: 'Border',
+            icon: <span className="pmm-dot pmm-dot-ring" data-off={!shape.border || undefined} style={{ borderColor: shape.border?.color ?? 'currentColor' }} aria-hidden />,
+            body: <BorderRow layer={layer} border={shape.border} fill={shape.color} onChange={(border, live) => editShape(layer.id, { border }, live)} />,
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -1152,6 +1261,7 @@ function DockGroup({
   entries,
   align,
   onMain,
+  caret,
 }: {
   label: string;
   tip: string;
@@ -1162,6 +1272,8 @@ function DockGroup({
   entries: Entry[];
   align?: 'start' | 'end';
   onMain?: () => boolean;
+  /** A small arrow over the button: for one whose press does something else, so its list is not a guess. Add and More are plainly lists. */
+  caret?: boolean;
 }) {
   const touch = useIsTouch();
   const [open, setOpen] = useState(false);
@@ -1258,9 +1370,11 @@ function DockGroup({
           setOpen(touch ? !open : true);
         }}
       >
-        <svg className="tool-caret" data-open={open || undefined} viewBox="0 0 11 5" aria-hidden>
-          <path d="M2.25 3.75 5.5 1.25l3.25 2.5" />
-        </svg>
+        {caret && (
+          <svg className="tool-caret" data-open={open || undefined} viewBox="0 0 11 5" aria-hidden>
+            <path d="M2.25 3.75 5.5 1.25l3.25 2.5" />
+          </svg>
+        )}
         {icon}
         <span>{label}</span>
       </button>
@@ -1316,21 +1430,21 @@ function DockTool({ label, tip, keys, icon, active, disabled, onClick }: { label
 }
 
 export const MOVE_MODES: { id: MoveMode; label: string; icon: ReactNode; keys: string; tip: string }[] = [
-  { id: 'move', label: 'Move', icon: <Move />, keys: 'V', tip: 'Move, resize and turn the picked layer' },
+  { id: 'move', label: 'Move', icon: <Move />, keys: 'V', tip: 'Move, resize, turn picked layer' },
   { id: 'pan', label: 'Pan', icon: <Hand />, keys: 'H', tip: 'Drag to look around' },
-  { id: 'pick', label: 'Select', icon: <MousePointerClick />, keys: 'S', tip: 'Click to pick a layer; nothing moves' },
+  { id: 'pick', label: 'Select', icon: <MousePointerClick />, keys: 'S', tip: 'Click to pick layer; nothing moves' },
 ];
 
 const TOOLS: { id: Tool; label: string; tip: string; icon: ReactNode; keys: string }[] = [
-  { id: 'fill', label: 'Fill', tip: 'Brush over a thing to remove it', icon: <Eraser />, keys: 'F' },
-  { id: 'cut', label: 'Cut', tip: 'Cut out: keep part of a layer', icon: <Scissors />, keys: 'C' },
+  { id: 'fill', label: 'Fill', tip: 'Brush to remove', icon: <Eraser />, keys: 'F' },
+  { id: 'cut', label: 'Cut', tip: 'Cut out: keep part of layer', icon: <Scissors />, keys: 'C' },
   { id: 'adjust', label: 'Adjust', tip: 'Light, color and looks', icon: <SlidersHorizontal />, keys: 'A' },
-  { id: 'combine', label: 'Blend', tip: 'Mix a layer with those under it', icon: <Blend />, keys: 'B' },
-  { id: 'crop', label: 'Crop', tip: 'Trim the picked layer', icon: <Crop />, keys: 'R' },
+  { id: 'combine', label: 'Blend', tip: 'Mix layer with those under it', icon: <Blend />, keys: 'B' },
+  { id: 'crop', label: 'Crop', tip: 'Trim picked layer', icon: <Crop />, keys: 'R' },
 ];
 export const TOOL_KEYS: Record<string, Tool> = { ...Object.fromEntries(TOOLS.map((t) => [t.keys.toLowerCase(), t.id])), l: 'looks' };
 /** The extra tool of the desktop app while generative tools are on (Settings › Generative). */
-const GEN_TOOL: (typeof TOOLS)[number] = { id: 'gen', label: 'Generate', tip: 'Make a picture, or change a layer, with words', icon: <Sparkles />, keys: '' };
+const GEN_TOOL: (typeof TOOLS)[number] = { id: 'gen', label: 'Generate', tip: 'Make picture or change layer with words', icon: <Sparkles />, keys: '' };
 
 /** Pick how dragging on the picture behaves, and go back to it from any tool. */
 export function setMoveMode(mode: MoveMode): void {
@@ -1379,7 +1493,7 @@ export function Bottom() {
         { id: 'dup', label: 'Duplicate', icon: <Copy />, keys: 'Ctrl D', run: () => copyLayer() },
         { id: 'up', label: 'Move up', icon: <ArrowUp />, disabled: at === doc.layers.length - 1, run: () => reorderLayer(1) },
         { id: 'down', label: 'Move down', icon: <ArrowDown />, disabled: at <= 0, run: () => reorderLayer(-1) },
-        { id: 'merge', label: 'Merge down', icon: <Merge />, disabled: at <= 0, run: () => void mergeDown() },
+        { id: 'merge', label: 'Merge with…', icon: <Merge />, disabled: doc.layers.length < 2, run: () => startMerge() },
         { id: 'fitl', label: 'Fit to picture', icon: <Expand />, run: () => fitLayer() },
         { id: 'del', label: 'Delete', icon: <Trash2 />, keys: 'Del', danger: true, run: () => deleteLayer() },
       ],
@@ -1442,6 +1556,7 @@ export function Bottom() {
               keys={shown.keys}
               icon={shown.icon}
               active={moving}
+              caret
               align="start"
               // From another tool, the button goes back to moving. Already there, it flips between
               // looking around (Pan) and the way of moving used last; the list is a hover or a hold away.
@@ -1453,7 +1568,7 @@ export function Bottom() {
               entries={modes.map((m) => ({ id: m.id, label: m.label, icon: m.icon, keys: m.keys, active: moving && moveMode === m.id, run: () => setMoveMode(m.id) }))}
             />
           )}
-          <DockGroup label="Add" tip="Add a photo, text, shape or logo" icon={<Plus />} entries={addEntries()} />
+          <DockGroup label="Add" tip="Add photo, text, shape or logo" icon={<Plus />} entries={addEntries()} />
           {(gen ? [...TOOLS, GEN_TOOL] : TOOLS).map((t) => (
             <DockTool
               key={t.id}

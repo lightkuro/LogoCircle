@@ -63,6 +63,8 @@ export interface MixState {
   cropAspect: number | null;
   /** On a phone the bar of tools gives its place to the tool in hand, unless this is on. Kept on this device. */
   dockAlways: boolean;
+  /** Merge: this layer is waiting for the one it is to be merged with to be chosen. */
+  merging: string | null;
   /** In a tool: only the picked layer shows, on the checkerboard, without the layers around it. */
   solo: boolean;
   /** In a tool: one finger moves the view instead of working (the Pan button, on a phone). */
@@ -149,6 +151,7 @@ export const useMix = create<MixState>(() => ({
   adjustKey: 'exposure',
   cropAspect: null,
   layerCrop: null,
+  merging: null,
   solo: false,
   toolPan: false,
   view: { x: 0, y: 0, k: 1 },

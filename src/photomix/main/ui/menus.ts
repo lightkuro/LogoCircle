@@ -55,7 +55,7 @@ import {
   editLayer,
   fitLayer,
   flipLayer,
-  mergeDown,
+  startMerge,
   pastePhoto,
   redo,
   reorderLayer,
@@ -138,7 +138,7 @@ export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[]
         { label: 'To the bottom', icon: ArrowDownToLine, disabled: bottom, onSelect: () => reorderLayer(-doc.layers.length, layer.id) },
       ],
     },
-    { label: 'Merge down', icon: Merge, disabled: bottom, onSelect: () => void mergeDown(layer.id) },
+    { label: 'Merge with…', icon: Merge, disabled: doc.layers.length < 2, onSelect: () => startMerge(layer.id) },
     ...(layer.mask ? [{ label: 'Remove cut-out', icon: RotateCcw, onSelect: () => editLayer({ mask: null, feather: 0 }, { id: layer.id }) }] : []),
     { label: layer.hidden ? 'Show' : 'Hide', icon: layer.hidden ? Eye : EyeOff, onSelect: () => editLayer({ hidden: !layer.hidden }, { id: layer.id }) },
     { label: 'Delete', icon: Trash2, keys: 'Del', danger: true, divide: true, onSelect: () => deleteLayer(layer.id) },
@@ -149,7 +149,8 @@ function history(): MenuItem[] {
   const hist = mix().hist;
   return [
     { label: 'Undo', icon: Undo2, keys: 'Ctrl Z', disabled: !mix().pending && !(hist && canUndo(hist)), onSelect: undoStep },
-    { label: 'Redo', icon: Redo2, keys: 'Ctrl ⇧ Z', disabled: !(hist && canRedo(hist)), onSelect: redo },
+    // Redo is only offered when there is something to redo.
+    ...(hist && canRedo(hist) ? [{ label: 'Redo', icon: Redo2, keys: 'Ctrl ⇧ Z', onSelect: redo }] : []),
   ];
 }
 

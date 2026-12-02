@@ -282,6 +282,14 @@ async function drag(page, points, steps = 6) {
 
 const chip = (page, name) => page.locator('.pmm-panel').getByRole('button', { name, exact: true });
 
+/** Text and shapes keep each setting behind a button: open one (going back from another first). */
+async function fold(page, name) {
+  const press = (loc) => (page.__tag === 'phone' ? loc.tap() : loc.click());
+  if (await page.locator('.pmm-fold-back').count()) await press(page.locator('.pmm-fold-back'));
+  await press(page.locator('.pmm-folds').getByRole('button', { name, exact: true }));
+  await settle(page, 250);
+}
+
 /** Open the More list in the dock (a hover with a mouse, a tap with a finger). */
 async function more(page) {
   const button = page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'More', exact: true });
@@ -489,7 +497,7 @@ async function desktop(browser) {
   await menu.waitFor();
   const items = await menu.locator('.menu-item').allTextContents();
   check(
-    ['Edit', 'Duplicate', 'Flip and turn', 'Order', 'Merge down', 'Delete'].every((w) => items.some((t) => t.startsWith(w))) && items.length <= 8,
+    ['Edit', 'Duplicate', 'Flip and turn', 'Order', 'Merge with…', 'Delete'].every((w) => items.some((t) => t.startsWith(w))) && items.length <= 8,
     `right-click on a layer is a short list with the rest folded away: ${items.join(', ')}`,
   );
   await menu.getByText('Order').hover();
@@ -500,7 +508,11 @@ async function desktop(browser) {
   await snap(page, 'desktop-05-right-click');
   await menu.getByText('Duplicate').click();
   check((await state(page)).doc.layers.length === 3, 'Duplicate from the right-click menu');
+  await page.evaluate(() => window.__pcm.set({ notice: null }));
+  const redoButton = page.locator('.pmm-top').getByRole('button', { name: 'Redo' });
+  const noRedo = (await state(page)).redo === 0 && (await redoButton.count()) === 0;
   await page.keyboard.press('Control+z');
+  check(noRedo && (await redoButton.count()) === 1, 'the Redo arrow is only there when there is something to redo');
   // Right-click on empty canvas.
   const stage = await page.locator('.pmm-stage').boundingBox();
   await page.mouse.click(stage.x + 30, stage.y + stage.height / 2, { button: 'right' });
@@ -729,16 +741,17 @@ async function desktop(browser) {
   await page.evaluate((id) => window.__pcm.select(id), flowerId);
 
   // --- Adjust holds Looks; long rows come a set at a time --------------------------------------------
-  /** Turn a paged row forward to its end, and say whether its last choice is then in reach. */
+  /** Turn a long row forward to its end (pages or a sliding row), and say whether its last choice is then in reach. */
   const pageToEnd = async (row) => {
-    const next = page.locator(row).locator('xpath=..').locator('.pmm-nav[aria-label="More"]');
+    const next = page.locator(row).locator('xpath=..').locator('.pmm-nav[aria-label="More"], .pmm-page[data-side="on"]');
     for (let i = 0; i < 12 && (await next.count()) && (await next.isEnabled()); i++) {
       await next.click();
       await page.waitForTimeout(500);
     }
     return page.evaluate((row) => {
       const el = document.querySelector(row);
-      const last = [...(el?.querySelectorAll('.pmm-cell:not([data-filler])') ?? [])].at(-1)?.getBoundingClientRect();
+      const all = el?.matches('.pmm-pages') ? [...el.querySelectorAll('.pmm-cell:not([data-filler])')] : [...(el?.children ?? [])];
+      const last = all.at(-1)?.getBoundingClientRect();
       const box = el?.getBoundingClientRect();
       return !!last && !!box && last.right <= box.right + 1 && last.left >= box.left - 1;
     }, row);
@@ -769,20 +782,23 @@ async function desktop(browser) {
   await page.getByRole('radio', { name: 'Looks' }).click();
   await settle(page);
   const looks = await page.locator('.pmm-look').count();
-  const lookRow = await evenRow('.pmm-looks');
-  check(
-    looks === 15 && (await page.locator('.pmm-looks').locator('xpath=..').locator('.pmm-nav').count()) === 2 && lookRow.same && lookRow.cut === 0,
-    `${looks} looks, a page at a time on same-size buttons, none half shown, with arrows for more`,
-  );
+  // A row pages while two pages hold it, and slides when it would take more: either way there is an arrow for the rest.
+  const lookPages = await page.locator('.pmm-looks.pmm-pages .pmm-cell[data-snap]').count();
+  const lookArrow = await page.locator('.pmm-looks').locator('xpath=..').locator('.pmm-nav[aria-label="More"], .pmm-page[data-side="on"]').count();
+  check(looks === 15 && lookPages <= 2 && lookArrow === 1, `${looks} looks, ${lookPages ? `on ${lookPages} pages` : 'on a row that slides'}, with an arrow for more`);
   await snap(page, 'desktop-16-looks');
-  check(await pageToEnd('.pmm-looks'), 'the arrow pages through to the last look');
+  check(await pageToEnd('.pmm-looks'), 'the arrow goes through to the last look');
   await page.locator('.pmm-look', { hasText: 'Teal & orange' }).click();
   check((await state(page)).doc.layers[1].look?.id === 'teal', 'a look from the last page applies');
   await page.keyboard.press('Control+z');
   await tool(page, 'Blend');
   await snap(page, 'desktop-17-blend');
   const blendRow = await evenRow('.pmm-panel .pmm-chips.pmm-pages');
-  check(blendRow.same && blendRow.cut === 0 && (await pageToEnd('.pmm-panel .pmm-chips.pmm-pages')), 'blend modes are same-size buttons, and every one can be reached');
+  const blendPages = await page.locator('.pmm-panel .pmm-chips.pmm-pages .pmm-cell[data-snap]').count();
+  check(
+    blendRow.same && blendRow.cut === 0 && blendPages === 2 && (await pageToEnd('.pmm-panel .pmm-chips.pmm-pages')),
+    `blend modes are same-size buttons on ${blendPages} pages, none half shown, and every one can be reached`,
+  );
   await chip(page, 'Done').click();
 
   // --- Canvas size: straighten, and a size that is typed -----------------------------------------------
@@ -791,7 +807,7 @@ async function desktop(browser) {
   check(top.join(',') === 'Layer,Flip and turn,View,Canvas size,Save picture,Project file,My mixes,Settings', `More is a short list: ${top.join(', ')}`);
   await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Layer', exact: true }).click();
   const inner = await page.getByRole('menu', { name: 'More' }).locator('.menu-item.menu-inner').allTextContents();
-  check(inner.map((t) => t.replace(/(Ctrl D|Del)$/, '')).join(',') === 'Duplicate,Move up,Move down,Merge down,Fit to picture,Delete', `Layer folds out to ${inner.join(', ')}`);
+  check(inner.map((t) => t.replace(/(Ctrl D|Del)$/, '')).join(',') === 'Duplicate,Move up,Move down,Merge with…,Fit to picture,Delete', `Layer folds out to ${inner.join(', ')}`);
   await snap(page, 'desktop-18a-more');
   await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Canvas size', exact: true }).click();
   await settle(page, 400);
@@ -819,7 +835,7 @@ async function desktop(browser) {
   // --- Crop is for the picked layer --------------------------------------------------------------------
   await page.evaluate((id) => window.__pcm.select(id), flowerId);
   await tool(page, 'Crop');
-  check((await named()) === 'Crop' && (await line()) === 'CropDrag the corners.', `Crop says only “${await line()}”`);
+  check((await named()) === 'Crop' && (await line()) === 'CropDrag corners.', `Crop says only “${await line()}”`);
   const whole = await layerOf(page, 1);
   const corner0 = await layerSpot(page, flowerId, 0, 0);
   const from = await layerPoint(page, flowerId, 1, 1);
@@ -859,11 +875,11 @@ async function desktop(browser) {
   await page.keyboard.press('Control+z');
   check((await state(page)).doc.layers[1].id === flowerId, 'Undo puts the order back');
   await page.evaluate((id) => window.__pcm.select(id), flowerId);
-  await fromMore(page, 'Merge down', 'Layer');
+  await fromMore(page, 'Merge with…', 'Layer');
   await page.waitForFunction(() => window.__pcm.doc().layers.length === 1 && !window.__pcm.mix().busy, null, { timeout: 60000 });
   const merged = await layerOf(page, 0);
   const midColour = await photoColour(page, merged.src, 0.5, 0.5);
-  check(merged.kind === 'photo' && !merged.mask && merged.w >= s.doc.w - 2, `Merge down makes one layer of the two (${merged.w} × ${merged.h}, middle ${midColour})`);
+  check(merged.kind === 'photo' && !merged.mask && merged.w >= s.doc.w - 2, `Merge, with two layers, makes them one without asking (${merged.w} × ${merged.h}, middle ${midColour})`);
   await page.keyboard.press('Control+z');
   await page.waitForFunction(() => window.__pcm.doc().layers.length === 2);
   check((await state(page)).doc.layers[1].id === flowerId, 'Undo brings both layers back');
@@ -876,8 +892,16 @@ async function desktop(browser) {
   check(words.kind === 'text' && words.text.content === 'Your text', 'Add, Text puts words on the picture');
   await page.getByRole('textbox', { name: 'Words' }).fill('Beach day');
   await page.waitForFunction(() => window.__pcm.doc().layers[2].text.content === 'Beach day');
+  // Font, color, border and lining up each sit behind a button, and take the row when pressed.
+  const folded = await page.locator('.pmm-folds .chip').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  check(folded.join(',') === 'Font,Color,Border,Line up', `the text panel is the words and ${folded.length} buttons: ${folded.join(', ')}`);
+  await fold(page, 'Font');
   await page.getByRole('radio', { name: 'Anton' }).click();
   await page.waitForFunction(() => window.__pcm.doc().layers[2].text.font === 'anton');
+  await fold(page, 'Line up');
+  await page.getByRole('radio', { name: 'Left', exact: true }).click();
+  await page.waitForFunction(() => window.__pcm.doc().layers[2].text.align === 'left');
+  await fold(page, 'Color');
   await page.locator('.pmm-swatch').nth(3).click();
   await page.waitForFunction(() => window.__pcm.doc().layers[2].text.color !== '#ffffff');
   const redrawn = (await state(page)).doc.layers[2];
@@ -887,6 +911,7 @@ async function desktop(browser) {
   await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add', exact: true }).hover();
   await page.getByRole('menuitem', { name: 'Shape', exact: true }).click();
   await page.waitForFunction(() => window.__pcm.doc().layers.length === 4);
+  await fold(page, 'Shape');
   await page.getByRole('radio', { name: 'Star' }).click();
   check((await state(page)).doc.layers[3].shape?.type === 'star', 'Add, Shape puts a shape on the picture, and its kind can change');
   const kinds = page.getByRole('radiogroup', { name: 'Shape', exact: true }).getByRole('radio');
@@ -894,6 +919,7 @@ async function desktop(browser) {
   check(kindNames.length === 8 && kindNames.every((k) => /^\w+::1$/.test(k)), `the shapes are shown as shapes, each still named (${kindNames.join(' ')})`);
   // A border: how thick in the picture's pixels, and its color.
   const plainStar = await layerOf(page, 3);
+  await fold(page, 'Border');
   await nudge(page, 'Border thickness', 'ArrowRight', 8);
   let star = await layerOf(page, 3);
   check(
@@ -909,6 +935,7 @@ async function desktop(browser) {
   await snap(page, 'desktop-21-shape');
   await page.evaluate((id) => window.__pcm.select(id), words.id);
   await settle(page);
+  await fold(page, 'Border');
   for (let i = 0; i < 4; i++) {
     await nudge(page, 'Border thickness', 'ArrowRight', 1);
     await page.waitForFunction((n) => Math.round((window.__pcm.doc().layers[2].text.border?.width ?? 0) * window.__pcm.doc().layers[2].scale) === n, i + 1);
@@ -918,6 +945,29 @@ async function desktop(browser) {
   const lettered = await layerOf(page, 2);
   check(lettered.text.border && Math.round(lettered.text.border.width * lettered.scale) === 4, 'text takes a border too, and keeps it when the panel is left');
   await page.evaluate((id) => window.__pcm.select(id), star.id);
+
+  // Merge with more than two layers: the screen dims and asks which one.
+  await fromMore(page, 'Merge with…', 'Layer');
+  const asking = page.getByRole('group', { name: 'Merge with which layer?' });
+  await asking.waitFor();
+  const offered = await asking.getByRole('button').evaluateAll((els) => els.map((el) => `${el.getAttribute('aria-label')}${el.disabled ? ' (off)' : ''}`));
+  check(
+    (await page.locator('.pmm-merge-scrim').isVisible()) &&
+      offered.length === 4 &&
+      offered.filter((o) => o.startsWith('Merge with ')).length === 3 &&
+      offered.filter((o) => o.endsWith('(off)')).length === 1,
+    `Merge dims the screen and offers the other layers: ${offered.join(' | ')}`,
+  );
+  await snap(page, 'desktop-21b-merge-pick');
+  await page.keyboard.press('Escape');
+  check((await page.locator('.pmm-merge-scrim').count()) === 0 && (await state(page)).doc.layers.length === 4, 'Escape calls the merge off');
+  await fromMore(page, 'Merge with…', 'Layer');
+  await asking.getByRole('button', { name: 'Merge with Beach day' }).click();
+  await page.waitForFunction(() => window.__pcm.doc().layers.length === 3 && !window.__pcm.mix().busy, null, { timeout: 60000 });
+  s = await state(page);
+  check(s.doc.layers[2].kind === 'photo' && s.doc.layers[2].id === star.id && s.sel === star.id, 'picking one merges the two into a single layer, where the upper one was');
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => window.__pcm.doc().layers.length === 4);
 
   // No limit on layers: only a word of warning.
   for (let i = 0; i < 6; i++) await page.keyboard.press('Control+d');
@@ -1017,8 +1067,11 @@ async function sideways(browser) {
   for (const name of ['Adjust', 'Cut', 'Fill', 'Blend', 'Crop']) {
     await tool(page, name);
     await settle(page, 500);
-    // Choices on a row's later pages are a swipe away by design: the row's arrows stand for them here.
-    const controls = await allReachable(page, '.pmm-panel .chip:not(.pmm-pages .chip), .pmm-panel .seg button, .pmm-panel .pmm-iconseg-b, .pmm-panel .pmm-nav');
+    // Choices further along a row are a swipe away by design: the row's arrows stand for them here.
+    const controls = await allReachable(
+      page,
+      '.pmm-panel .chip:not(.pmm-pages .chip):not(.pmm-paged .chip), .pmm-panel .seg button, .pmm-panel .pmm-iconseg-b, .pmm-panel .pmm-nav, .pmm-panel .pmm-page',
+    );
     const share = await pictureShare();
     const s = await state(page);
     const panel = await page.locator('.pmm-panel').boundingBox();
@@ -1174,8 +1227,26 @@ async function phone(browser) {
   await page.getByRole('menuitem', { name: 'Text', exact: true }).tap();
   await page.waitForFunction(() => window.__pcm.doc().layers.length === 2);
   await settle(page, 500);
-  const words = await allReachable(page, '.pmm-panel .pmm-words, .pmm-panel .pmm-align button');
-  check(words.count === 4 && words.bad.length === 0, 'the words box and its buttons fit');
+  const words = await allReachable(page, '.pmm-panel .pmm-words, .pmm-panel .pmm-folds .chip');
+  const textTall = await page.evaluate(() => document.querySelector('.pmm-panel').getBoundingClientRect().height / innerHeight);
+  check(words.count === 5 && words.bad.length === 0 && textTall < 0.18, `the words box and its four buttons fit, in ${Math.round(textTall * 100)}% of the screen's height`);
+  await fold(page, 'Font');
+  const arrows = () => page.locator('.pmm-fold .pmm-page').evaluateAll((els) => els.filter((el) => el.querySelector('svg')?.getBoundingClientRect().width > 0).map((el) => el.dataset.side));
+  const atStart = await arrows();
+  check(
+    (await page.locator('.pmm-fold .pmm-chips.pmm-paged').count()) === 1 && (await page.locator('.pmm-fold .pmm-font').count()) > 8 && atStart.join() === 'on',
+    `the fonts are too many for two pages, so that row slides, with an arrow on the side that has more (${atStart.join()})`,
+  );
+  await page.locator('.pmm-fold .pmm-page[data-side="on"]').tap();
+  await settle(page, 600);
+  const further = await arrows();
+  check(further.includes('back') && further.includes('on'), `part way along, there is an arrow at each end (${further.join()})`);
+  await fold(page, 'Line up');
+  const lined = page.getByRole('radiogroup', { name: 'Line up' }).getByRole('radio');
+  await lined.nth(2).tap();
+  await page.waitForFunction(() => window.__pcm.doc().layers[1].text.align === 'right');
+  check((await lined.count()) === 3, 'one button opens the three ways to line the words up');
+  await page.locator('.pmm-fold-back').tap();
   await snap(page, 'phone-08b-text');
 
   // The menu (with the mode switch), My mixes, and back.

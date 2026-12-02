@@ -501,8 +501,8 @@ export function SettingsSheet() {
             useMix.setState({ rows: v });
           }}
           options={[
-            { value: 'pages', label: 'Pages', tip: 'A set at a time, on same-size buttons' },
-            { value: 'slide', label: 'Slide', tip: 'One long row to drag along' },
+            { value: 'pages', label: 'Pages', tip: 'Set at a time, same-size buttons' },
+            { value: 'slide', label: 'Slide', tip: 'One long row to drag' },
           ]}
         />
 
@@ -517,8 +517,8 @@ export function SettingsSheet() {
                 useMix.setState({ dockAlways: v === 'always' });
               }}
               options={[
-                { value: 'room', label: 'Makes room', tip: 'A tool takes its place until Done' },
-                { value: 'always', label: 'Always there', tip: 'It stays under the tool in hand' },
+                { value: 'room', label: 'Makes room', tip: 'Tool takes its place until Done' },
+                { value: 'always', label: 'Always there', tip: 'Stays under tool in hand' },
               ]}
             />
           </>

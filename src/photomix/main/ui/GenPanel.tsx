@@ -23,8 +23,8 @@ export function GenQuality() {
         useMix.setState({ genQuality: v });
       }}
       options={[
-        { value: 'quick', label: 'Quick', tip: 'The model chosen for quick work in Settings' },
-        { value: 'best', label: 'High quality', tip: 'The model chosen for the best result in Settings. Slower' },
+        { value: 'quick', label: 'Quick', tip: 'Model chosen for quick work in Settings' },
+        { value: 'best', label: 'High quality', tip: 'Model chosen for best result in Settings. Slower' },
       ]}
     />
   );
@@ -78,7 +78,7 @@ export function GenPanel({ layer }: { layer: Layer | null }) {
           value={editing ? 'edit' : 'new'}
           onChange={(v) => setMode(v)}
           options={[
-            { value: 'new', label: 'New picture', tip: 'Adds it as a layer' },
+            { value: 'new', label: 'New picture', tip: 'Adds as layer' },
             { value: 'edit', label: 'Change layer', tip: canEdit ? 'Redraws the picked photo as you describe' : 'Pick a photo layer first' },
           ]}
         />

@@ -4,7 +4,7 @@ import { ImagePlus, LayoutGrid, Redo2, Share, Undo2 } from 'lucide-react';
 import { LogoMark } from '@/ui/icons';
 import { IconButton, Segmented, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { canRedo, canUndo } from '../core/history';
-import { choosePhotos, copyLayer, deleteLayer, editLayer, redo, renameOpen, select, setTool, showLibrary } from '../state/actions';
+import { choosePhotos, copyLayer, deleteLayer, editLayer, mergeWith, redo, renameOpen, select, setTool, showLibrary } from '../state/actions';
 import { keep, mix, selectedLayer, useDoc, useMix, type MixState } from '../state/store';
 import { LayerStrip } from './Layers';
 import { undoStep } from './menus';
@@ -37,9 +37,9 @@ function hintFor(s: MixState, touch: boolean): string | null {
       return named(name, 'Brush to remove.');
     }
     case 'crop':
-      return named('Crop', 'Drag the corners.');
+      return named('Crop', 'Drag corners.');
     case 'canvas':
-      return named('Canvas size', 'Drag the corners.');
+      return named('Canvas size', 'Drag corners.');
     case 'looks':
     case 'adjust':
       return s.paintFx ? (s.fxOp === 'add' ? 'Brush to add.' : 'Brush to take off.') : null;
@@ -48,7 +48,7 @@ function hintFor(s: MixState, touch: boolean): string | null {
       return null;
     default:
       if (s.moveMode === 'pan') return named('Pan');
-      if (s.moveMode === 'pick') return named('Select', `${tap} a layer.`);
+      if (s.moveMode === 'pick') return named('Select', `${tap} layer.`);
       return named('Move');
   }
 }
@@ -109,9 +109,12 @@ function TopBar() {
         <IconButton label="Undo" keys={`${mod}Z`} disabled={!undoable} onClick={undoStep}>
           <Undo2 />
         </IconButton>
-        <IconButton label="Redo" keys={`${mod}⇧Z`} disabled={!redoable} onClick={redo}>
-          <Redo2 />
-        </IconButton>
+        {/* Only there when there is something to redo. */}
+        {redoable && (
+          <IconButton label="Redo" keys={`${mod}⇧Z`} onClick={redo}>
+            <Redo2 />
+          </IconButton>
+        )}
         <span className="sep" />
         <IconButton label="Save picture" disabled={empty} onClick={() => useMix.setState({ sheet: 'export' })}>
           <Share />
@@ -130,6 +133,8 @@ function useKeys(): void {
       if (s.screen !== 'editor' || s.sheet) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
+      // Choosing what to merge with: nothing else happens until that is settled or called off.
+      if (s.merging) return void (key === 'escape' && mergeWith(null));
       const done = (): void => e.preventDefault();
       if (mod && key === 'z') return (done(), e.shiftKey ? redo() : undoStep());
       if (mod && key === 'y') return (done(), redo());

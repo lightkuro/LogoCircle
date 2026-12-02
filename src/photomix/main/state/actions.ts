@@ -197,14 +197,36 @@ export function reorderLayer(by: number, id = mix().sel): void {
 const MERGE_SIDE = 4096;
 
 /**
- * Merge a layer with the one under it: the two become one picture, as they look now. What each
- * was made of (words, a cut-out, adjustments) is baked in; Undo brings both back.
+ * Merge: ask which layer the picked one should be merged with. The screen dims and the layers
+ * wait to be chosen (`mergeWith`). With only two layers there is nothing to choose.
  */
-export async function mergeDown(id = mix().sel): Promise<void> {
+export function startMerge(id = mix().sel): void {
   const doc = currentDoc();
-  const at = doc && id ? doc.layers.findIndex((l) => l.id === id) : -1;
-  if (!doc || at < 1) return;
-  const pair = [doc.layers[at - 1], doc.layers[at]].map((l) => ({ ...l, hidden: false }));
+  if (!doc || !id || doc.layers.length < 2 || !getLayer(doc, id)) return;
+  if (mix().tool) setTool(null);
+  if (doc.layers.length === 2) return void mergeLayers(doc.layers[0].id, doc.layers[1].id);
+  set({ sel: id, merging: id });
+}
+
+/** The layer chosen to merge with, or null to call it off. */
+export function mergeWith(other: string | null): void {
+  const from = mix().merging;
+  set({ merging: null });
+  if (from && other && other !== from) void mergeLayers(from, other);
+}
+
+/**
+ * Make two layers one picture, as they look now. What each was made of (words, a cut-out,
+ * adjustments) is baked in, and the new layer sits where the upper of the two was. Undo
+ * brings both back.
+ */
+export async function mergeLayers(a: string, b: string): Promise<void> {
+  const doc = currentDoc();
+  if (!doc) return;
+  const [low, high] = [doc.layers.findIndex((l) => l.id === a), doc.layers.findIndex((l) => l.id === b)].sort((x, y) => x - y);
+  if (low < 0 || low === high) return;
+  const ids = [doc.layers[low].id, doc.layers[high].id];
+  const pair = [doc.layers[low], doc.layers[high]].map((l) => ({ ...l, hidden: false }));
   const pts = pair.flatMap(layerCorners);
   const x0 = Math.floor(Math.min(...pts.map((p) => p.x)));
   const y0 = Math.floor(Math.min(...pts.map((p) => p.y)));
@@ -222,8 +244,8 @@ export async function mergeDown(id = mix().sel): Promise<void> {
       bitmap.close();
       const now = currentDoc();
       // Something changed while it was being made: leave things as they are.
-      if (!now || now.layers[at]?.id !== id || now.layers[at - 1]?.id !== pair[0].id) return;
-      const base = now.layers[at - 1];
+      if (!now || now.layers[low]?.id !== ids[0] || now.layers[high]?.id !== ids[1]) return;
+      const base = now.layers[high];
       const merged: Layer = {
         id: base.id,
         name: base.name,
@@ -246,7 +268,7 @@ export async function mergeDown(id = mix().sel): Promise<void> {
         adjust: { ...NO_ADJUST },
         look: null,
       };
-      commit({ ...now, layers: now.layers.flatMap((l, i) => (i === at ? [] : i === at - 1 ? [merged] : [l])), updatedAt: Date.now() });
+      commit({ ...now, layers: now.layers.flatMap((l, i) => (i === low ? [] : i === high ? [merged] : [l])), updatedAt: Date.now() });
       set({ sel: merged.id });
     } catch {
       notify('Those two could not be merged.');

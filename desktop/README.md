@@ -17,6 +17,26 @@ It is the website's own build inside [Electron](https://www.electronjs.org/). No
 
 Times were measured on 4 processor threads without a graphics card. The lower figure is the model alone, the higher one inside the running app.
 
+## Generative tools
+
+Off until turned on in **Settings › Generative**. A model is a set of pinned files (`generative.json`) fetched from Hugging Face; a job is one run of [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)'s `sd-cli` (MIT), which the installer workflow builds for each system (Vulkan on Windows and Linux, Metal on Apple silicon) and ships beside the app in `runner/`.
+
+|                                            | FLUX.2 klein 4B | Qwen-Image 2.1 Turbo  | Qwen-Image 2.1               | MOSS-Image |
+| ------------------------------------------ | --------------- | --------------------- | ---------------------------- | ---------- |
+| Default download                           | 4.9 GB          | 10.3 GB               | 10.3 GB (3.9 GB after Turbo) | 10.0 GB    |
+| Steps                                      | 4               | 8                     | 20                           | 50         |
+| New picture, change by words, fill, expand | yes             | yes                   | yes                          | yes        |
+| Cut out by words                           | no              | yes                   | yes                          | no         |
+| Licence                                    | Apache-2.0      | Qwen Research License | Qwen Research License        | Apache-2.0 |
+
+- **Quick and High quality:** two slots, each a model of your choice. They start as FLUX.2 klein and Qwen-Image 2.1 Turbo.
+- **Research licence:** the Qwen models may be used for research and evaluation only. The app says so and asks for a tick before downloading.
+- **Memory:** by default one part of a model is on the graphics card at a time and the rest waits in system memory (`--offload-to-cpu --auto-fit on`), which is what lets a 6 GB card run them. Advanced can turn that off.
+- **How a fill works:** the area is marked in red on a piece of the photo, the model is asked to change it, and only the marked pixels are taken from its answer. Cutting out by words asks Qwen-Image for a see-through background and uses only that transparency.
+- **To try your own build of the runner:** start the app with `PCM_SD_BIN=<path to sd-cli>`.
+
+`npm test` covers all of this with small stand-in files and a stand-in runner (`test/fake-runner.mjs`). Real models are run by the **Generative smoke** workflow, by hand, on GitHub's machines, which have no graphics card: it checks that the commands are right, not how fast they are.
+
 ## Run it from the source
 
 Node 22 or later.
@@ -66,6 +86,9 @@ Runs the update rules' unit tests, then starts the app and checks updating (agai
 | `src/engine-host.js`                     | Starts the engine when a tool is first used, stops it after 3 idle minutes, and falls back to the processor if the graphics card crashes it |
 | `src/engine.js`                          | A separate process that runs the models with `onnxruntime-node`                                                                             |
 | `src/updates.js`                         | Check for updates: finds the newest published release, downloads and checks its installer, starts it                                        |
+| `src/generative.js`                      | Generative models on the disk (shared files, install, remove) and running a job with the runner                                             |
+| `src/gen-command.js`                     | Turns a job, a model and the settings into the runner's command line                                                                        |
+| `generative.json`                        | The generative models: files with addresses, sizes and hashes, and how each is run                                                          |
 | `scripts/prepare.mjs`                    | Copies `../dist` to `web/` without the browser models and the service worker                                                                |
 | `../src/photomix/main/extras/desktop.ts` | The editor's side of `/_native/`                                                                                                            |
 | `../src/photomix/main/extras/packs.json` | The tools: addresses, sizes, hashes, licences. `desktop` lists what only the app has                                                        |

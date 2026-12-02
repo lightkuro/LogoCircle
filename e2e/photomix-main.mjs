@@ -724,6 +724,13 @@ async function desktop(browser) {
   await page.getByText('Settings', { exact: true }).click();
   await page.getByRole('radiogroup', { name: 'Fill method' }).waitFor();
   check(await page.getByRole('link', { name: 'version A' }).isVisible(), 'Settings lets you pick methods, and (in Advanced) links to versions A and B');
+  const app = page.getByTestId('desktop-link');
+  check(
+    (await app.getAttribute('href')) === 'https://github.com/lightkuro/LogoCircle/releases' &&
+      (await page.getByTestId('generative').count()) === 0 &&
+      (await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Generate' }).count()) === 0,
+    'Settings links to the desktop app, and a browser is offered no generative tools',
+  );
   await snap(page, 'desktop-22-settings');
   await page.getByRole('link', { name: 'version A' }).click();
   await page.waitForFunction(() => document.documentElement.dataset.pmVersion === 'a');

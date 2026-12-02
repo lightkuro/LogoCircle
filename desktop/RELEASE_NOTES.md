@@ -26,6 +26,21 @@ The installers are not signed with a paid developer certificate, so each system 
 
 Download the tools under **Menu › Settings › Extra tools**. Photos never leave your computer.
 
+## Generative tools
+
+Turn them on under **Menu › Settings › Generative**, then download a model (5 to 10 GB). They add **Generate** to the tools (a new picture from words, or a layer changed by words), a **Generative** switch to Fill and Expand, and cutting out by words to Cut out.
+
+| Model                | Good for                                                          | Licence                                             |
+| -------------------- | ----------------------------------------------------------------- | --------------------------------------------------- |
+| FLUX.2 klein 4B      | Quick work: 4 steps                                               | Apache-2.0                                          |
+| Qwen-Image 2.1 Turbo | The best results, in 8 steps; the only one that cuts out by words | Qwen Research License: research and evaluation only |
+| Qwen-Image 2.1       | The same model at full length                                     | Qwen Research License                               |
+| MOSS-Image           | Pictures and edits; made for 50 steps, so the slowest             | Apache-2.0                                          |
+
+By default a model is run so that it fits a graphics card with 6 GB. **Advanced** has the rest: no offloading, larger precisions, steps and guidance per model.
+
+Not in the Intel Mac build. On Linux they need a recent system (Ubuntu 24.04 or newer).
+
 ## Updating
 
 **Menu › Settings › Check for updates** finds a newer version, downloads it and starts its installer. Mixes and downloaded tools are kept.

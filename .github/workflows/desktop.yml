@@ -103,7 +103,8 @@ jobs:
         shell: bash
         run: |
           ls -la desktop/runner
-          test "$(find desktop/runner -type f \( -name sd-cli -o -name sd-cli.exe \) -size +1000k | wc -l)" = 1
+          # (Compared as numbers: macOS pads the count with spaces.)
+          [ "$(find desktop/runner -type f \( -name sd-cli -o -name sd-cli.exe \) -size +1000k | wc -l)" -eq 1 ]
       # (A machine without graphics drivers may lack the Vulkan loader the runner needs, so this one may fail.)
       - name: Does the runner start?
         continue-on-error: true

@@ -5,7 +5,7 @@ import type { AdjustKey, Doc, Layer } from '../core/model';
 import type { ProjectMeta } from './storage';
 
 /** No tool (null) is Move. Looks sits inside Adjust, as its second page. */
-export type Tool = 'cut' | 'combine' | 'looks' | 'adjust' | 'fill' | 'crop';
+export type Tool = 'cut' | 'combine' | 'looks' | 'adjust' | 'fill' | 'crop' | 'gen';
 
 /** What a drag on the picture does while no other tool is in hand. */
 export type MoveMode = 'move' | 'pan' | 'pick';
@@ -65,7 +65,19 @@ export interface MixState {
   autoMethod: Method;
   fillMethod: Method;
   expandMethod: Method;
-  busy: { text: string; progress?: number } | null;
+  /** `stop`, when there is one, ends the work early (a button beside the message). */
+  busy: { text: string; progress?: number; stop?: () => void } | null;
+  /**
+   * Generative tools (desktop app only; see Settings › Generative). `gen` turns them on. `genQuality`
+   * picks which of the two chosen models a job uses: `genQuick` or `genBest` (model ids). `genFill`
+   * makes Fill and Expand use the model too, with `genPrompt` saying what goes there (empty: just remove).
+   */
+  gen: boolean;
+  genQuality: 'quick' | 'best';
+  genQuick: string;
+  genBest: string;
+  genFill: boolean;
+  genPrompt: string;
   notice: Notice | null;
   ai: 'idle' | 'loading' | 'ready' | 'failed';
   /** Goes up whenever a picture finishes loading or rendering, so views redraw. */
@@ -87,7 +99,7 @@ function read(key: string): string | null {
 }
 
 /** Remember a choice for next time. */
-export function keep(key: 'pcm.mode' | 'pcm.auto' | 'pcm.fill' | 'pcm.expand', value: string): void {
+export function keep(key: 'pcm.mode' | 'pcm.auto' | 'pcm.fill' | 'pcm.expand' | 'pcm.gen' | 'pcm.gen.quality' | 'pcm.gen.quick' | 'pcm.gen.best', value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -122,6 +134,12 @@ export const useMix = create<MixState>(() => ({
   fitted: true,
   sheet: null,
   busy: null,
+  gen: read('pcm.gen') === 'on',
+  genQuality: read('pcm.gen.quality') === 'best' ? 'best' : 'quick',
+  genQuick: read('pcm.gen.quick') || 'flux',
+  genBest: read('pcm.gen.best') || 'qwen-turbo',
+  genFill: false,
+  genPrompt: '',
   notice: null,
   ai: 'idle',
   tick: 0,

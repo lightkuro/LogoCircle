@@ -24,7 +24,7 @@ import {
 } from '../core/model';
 import { warmUp } from '../ai/client';
 import { forget, warmPixels } from '../pixels/client';
-import { clearAssets, ensureAsset, onAssetReady, persistAssets, squeeze } from './assets';
+import { assetInfo, clearAssets, createAsset, ensureAsset, getCanvas, onAssetReady, persistAssets, squeeze } from './assets';
 import { clipboardImage, comfortableLayers, importLogo, importPhoto, pickPhotos } from './importers';
 import { redrawShape, redrawText, shapeSource, textSource } from './drawn';
 import { drawThumb } from './render';
@@ -277,6 +277,60 @@ export async function addPhotos(files: Blob[]): Promise<void> {
     }
     if (failed) notify(failed === files.length ? 'That file is not a photo this browser can open.' : 'Some files could not be opened.');
     place(sources);
+  });
+}
+
+// --- Generative (desktop app) ----------------------------------------------------------------------
+
+/** Stops the model that is running. */
+const stopGen = (): void => void import('../extras/gen').then((g) => g.genStop()).catch(() => undefined);
+
+/**
+ * What to show while a model works: `what` with a bar once it is stepping, and a Stop button
+ * throughout. Returns the function that hears the model's progress.
+ */
+export function genReport(what: string): (p: { stage?: string; fraction?: number }) => void {
+  return (p) => {
+    if (!mix().busy) return;
+    const text = p.stage === 'loading' ? 'Loading the model…' : p.stage === 'finishing' ? 'Finishing…' : what;
+    set({ busy: { text, progress: p.stage === 'steps' ? p.fraction : undefined, stop: stopGen } });
+  };
+}
+
+/** Run a generative job with the busy line and a Stop button; a failure is said in its own words. */
+async function withGen(work: (g: typeof import('../extras/gen')) => Promise<void>): Promise<void> {
+  if (mix().busy) return;
+  set({ busy: { text: 'Starting…', stop: stopGen } });
+  try {
+    await work(await import('../extras/gen'));
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'cancelled')
+      notify(err instanceof Error && (err as { code?: string }).code ? err.message : 'That did not work. The log in Settings › Generative › Advanced says why.');
+  } finally {
+    set({ busy: null });
+  }
+}
+
+/** Make a picture from words and add it as a layer. `shape` is width over height. */
+export function genNewPicture(words: string, shape: number): Promise<void> {
+  return withGen(async (g) => {
+    const blob = await g.generatePicture(words, shape, genReport('Making the picture…'));
+    const name = words.trim().split(/\s+/).slice(0, 4).join(' ').slice(0, 40) || 'Generated';
+    set({ busy: null });
+    await addPhotos([new File([blob], `${name}.png`, { type: 'image/png' })]);
+  });
+}
+
+/** Redraw a photo layer as the words ask. One undo step. */
+export function genEditLayer(id: string, words: string): Promise<void> {
+  return withGen(async (g) => {
+    const layer = currentDoc()?.layers.find((l) => l.id === id);
+    const src = layer && getCanvas(layer.src);
+    if (!layer || !src || layer.kind !== 'photo') return notify('Pick a photo layer first.');
+    const next = await g.editPicture(src, words, genReport('Changing the layer…'));
+    const dst = uid('i');
+    createAsset('image', next, assetInfo(layer.src)?.opaque ?? false, dst);
+    editLayer({ src: dst }, { id });
   });
 }
 

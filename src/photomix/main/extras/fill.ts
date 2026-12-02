@@ -463,15 +463,15 @@ export function matchColour(photo: Float32Array[], filled: Float32Array[], job: 
 }
 
 /**
- * Put the model's answer (red, green, blue planes at 512 × 512, each 0 to 255) into the photo.
+ * Put the model's answer (red, green, blue planes, each 0 to 255; 512 × 512 unless `aw` × `ah` says otherwise) into the photo.
  * Only pixels on or just around the marks change; where the photo was see-through and is
  * filled, it becomes solid. A piece larger than 512 pixels gets its fine detail back from the
  * kept pixels around it (see `borrowDetail`).
  */
-export function pasteFill(rgba: Uint8ClampedArray, w: number, job: FillJob, answer: Float32Array): void {
+export function pasteFill(rgba: Uint8ClampedArray, w: number, job: FillJob, answer: Float32Array, aw = FILL_SIZE, ah = FILL_SIZE): void {
   const { x: cx, y: cy, w: cw, h: ch } = job.crop;
-  const n = FILL_SIZE * FILL_SIZE;
-  const planes = [0, 1, 2].map((c) => resizePlane(answer.subarray(c * n, (c + 1) * n), FILL_SIZE, FILL_SIZE, cw, ch));
+  const n = aw * ah;
+  const planes = [0, 1, 2].map((c) => resizePlane(answer.subarray(c * n, (c + 1) * n), aw, ah, cw, ch));
   const photo = [0, 1, 2].map((c) => channelOf(rgba, w, cx, cy, cw, ch, c));
   matchColour(photo, planes, job);
   const detail = borrowDetail(photo, planes, job);

@@ -87,6 +87,8 @@ export const stageApi: {
   discardPending: () => void;
   /** Auto: find the subject of the selected layer with no pointing. */
   autoCut: () => void;
+  /** Cut out with whatever `find` returns for the photo (a mask), the way Auto does. */
+  cutWith: (find: (image: ImageData) => Promise<{ mask: Uint8Array; w: number; h: number }>) => void;
   /** Pull the cut-out's edge onto the nearest edge in the photo. */
   snapEdges: () => void;
 } = {
@@ -97,6 +99,7 @@ export const stageApi: {
   applyPending: () => undefined,
   discardPending: () => undefined,
   autoCut: () => undefined,
+  cutWith: () => undefined,
   snapEdges: () => undefined,
 };
 
@@ -502,6 +505,13 @@ export function Stage() {
     dropFound();
     void smartCut(l, 'auto', false, s.cutOp === 'remove');
   };
+  stageApi.cutWith = (find) => {
+    const s = mix();
+    const l = selectedLayer(s);
+    if (!l || s.busy || s.tool !== 'cut' || !ensureSession()) return;
+    dropFound();
+    void smartCut(l, 'auto', false, s.cutOp === 'remove', find);
+  };
   stageApi.snapEdges = () => {
     const s = mix();
     const l = selectedLayer(s);
@@ -795,10 +805,12 @@ export function Stage() {
    * Find the thing that was pointed at, brushed over or circled. It is then added to (or taken
    * from) the cut-out, or with Review first, shown and left waiting for Apply.
    */
-  const smartCut = async (l: Layer, drawn: Pt[] | 'auto', lasso: boolean, erase: boolean): Promise<void> => {
+  const smartCut = async (l: Layer, drawn: Pt[] | 'auto', lasso: boolean, erase: boolean, finder: typeof autoProvider.find = null): Promise<void> => {
     const src = getCanvas(l.src);
     if (!src) return;
     const auto = drawn === 'auto';
+    // Auto asks whichever tool is chosen in Settings; a caller can bring its own instead (cutting out by words).
+    const find = auto ? (finder ?? autoProvider.find) : null;
     const waiting = mix().ai !== 'ready';
     useMix.setState({ busy: { text: auto ? 'Finding the subject…' : waiting ? 'Getting Smart cut-out ready…' : 'Finding the edges…' } });
     try {
@@ -819,7 +831,7 @@ export function Stage() {
       };
       let result: { mask: Uint8Array; w: number; h: number };
       try {
-        result = auto && autoProvider.find ? await autoProvider.find(image()) : await cutOut(l.src, image, auto ? 'auto' : picked);
+        result = find ? await find(image()) : await cutOut(l.src, image, auto ? 'auto' : picked);
       } catch (err) {
         if (auto && err instanceof Error && (/no-subject/.test(err.message) || (err as { code?: string }).code === 'no-subject')) {
           notify('No clear subject found. Click it with Smart brush instead.');
@@ -832,7 +844,7 @@ export function Stage() {
         }
         throw err;
       }
-      if (!(auto && autoProvider.find)) useMix.setState({ ai: 'ready' });
+      if (!find) useMix.setState({ ai: 'ready' });
       const now = selectedLayer();
       const sess = rt.session;
       const s = mix();
@@ -971,7 +983,8 @@ export function Stage() {
       else {
         strokeEnd(sess);
         // Review first: the marks wait, and more can be added, until Fill is pressed.
-        if (s.review) useMix.setState({ pending: 'fill' });
+        // A generative fill takes a while and may want words first: its marks always wait for the button.
+        if (s.review || (s.gen && s.genFill)) useMix.setState({ pending: 'fill' });
         else void runFill(l, sess);
       }
       requestDraw();

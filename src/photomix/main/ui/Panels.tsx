@@ -36,6 +36,7 @@ import {
   Shapes,
   Share,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   Type,
@@ -59,6 +60,7 @@ import {
   editText,
   fitLayer,
   flipLayer,
+  genReport,
   pastePhoto,
   prepareAi,
   release,
@@ -72,6 +74,9 @@ import { SHAPE_NAMES, SWATCHES, fontChoices, type FontChoice } from '../state/dr
 import { chooseProjectFile, expandPicture, matchColors, saveProjectFile } from '../state/extra';
 import { getCanvas, getProxy, makeCanvas } from '../state/assets';
 import { mix, useDoc, useMix, useSelected, type CutMode, type MoveMode, type Tool } from '../state/store';
+import { DESKTOP } from '../state/desktop';
+import { syncTools } from '../state/tools';
+import { GenPanel, GenQuality, GenWords } from './GenPanel';
 import { undoStep } from './menus';
 import { stageApi } from './Stage';
 
@@ -222,6 +227,22 @@ function BrushRow({ size = true, softness = false, lead }: { size?: boolean; sof
 
 // --- Cut out ---------------------------------------------------------------------------------
 
+/** Desktop app, generative tools on: cut out by naming the thing. With no words it keeps the main subject (removes the background). */
+function CutWords() {
+  const [words, setWords] = useState('');
+  const busy = useMix((s) => !!s.busy);
+  const go = (): void => {
+    if (busy) return;
+    stageApi.cutWith(async (image) => (await import('../extras/gen')).cutoutByWords(image, words, genReport('Cutting out…')));
+  };
+  return (
+    <Row>
+      <GenWords value={words} onChange={setWords} onEnter={go} label="What to cut out" placeholder='Name what to keep: "the dog". Empty keeps the main subject' />
+      <Chip icon={<Sparkles aria-hidden />} label={words.trim() ? 'Cut out by words' : 'Remove background'} tip="A model finds it. Needs Qwen-Image 2.1" disabled={busy} onClick={go} />
+    </Row>
+  );
+}
+
 function CutPanel({ layer }: { layer: Layer }) {
   const mode = useMix((s) => s.cutMode);
   const op = useMix((s) => s.cutOp);
@@ -229,6 +250,7 @@ function CutPanel({ layer }: { layer: Layer }) {
   const ai = useMix((s) => s.ai);
   const adv = useMix((s) => s.advanced);
   const pending = useMix((s) => s.pending === 'cut');
+  const gen = useMix((s) => s.gen) && DESKTOP;
   const phone = useIsPhone();
   const smartTip = ai === 'failed' ? 'Could not start on this device' : undefined;
   return (
@@ -284,6 +306,7 @@ function CutPanel({ layer }: { layer: Layer }) {
           />
         }
       />
+      {gen && <CutWords />}
       <div className="pmm-chips">
         {pending ? (
           <>
@@ -549,13 +572,45 @@ function AdjustPanel({ layer, page }: { layer: Layer; page: 'adjust' | 'looks' }
 
 // --- Fill ---------------------------------------------------------------------------------------------
 
+/** Desktop app, generative tools on: is the model doing the filling, and with what words? */
+function useGenFill(): { offered: boolean; on: boolean; toggle: () => void } {
+  const offered = useMix((s) => s.gen) && DESKTOP;
+  const on = useMix((s) => s.genFill) && offered;
+  return {
+    offered,
+    on,
+    toggle: () => {
+      set({ genFill: !mix().genFill });
+      void syncTools();
+    },
+  };
+}
+
+/** The words for a generative fill or expand, and which model does it. */
+function GenFillRow({ expand = false }: { expand?: boolean }) {
+  const words = useMix((s) => s.genPrompt);
+  return (
+    <Row>
+      <GenWords
+        value={words}
+        onChange={(v) => set({ genPrompt: v })}
+        label={expand ? 'What the new edges show' : 'What goes there'}
+        placeholder={expand ? 'What should the new edges show? Leave empty to carry the scene on' : 'What goes there? Leave empty to just remove'}
+      />
+      <GenQuality />
+    </Row>
+  );
+}
+
 function FillPanel() {
   const pending = useMix((s) => s.pending === 'fill');
   const op = useMix((s) => s.fillOp);
   const adv = useMix((s) => s.advanced);
+  const gen = useGenFill();
   return (
     <div className="pmm-panel glass rise">
       <BrushRow />
+      {gen.on && <GenFillRow />}
       <div className="pmm-chips">
         {pending ? (
           <>
@@ -574,7 +629,8 @@ function FillPanel() {
         ) : (
           <UndoChip />
         )}
-        {adv && <ReviewChip />}
+        {adv && !gen.on && <ReviewChip />}
+        {gen.offered && <Chip icon={<Sparkles aria-hidden />} label="Generative" tip="A model fills the marks, with what you ask for. Mark, then press Fill" active={gen.on} onClick={gen.toggle} />}
         <span className="pmm-spacer" />
         <Done />
       </div>
@@ -590,6 +646,7 @@ function CropPanel() {
   const adv = useMix((s) => s.advanced);
   const layer = useSelected();
   const [grow, setGrow] = useState(15);
+  const gen = useGenFill();
   if (!doc) return null;
   const shapes: { name: string; value: number | null; tip: string }[] = [
     { name: 'Free', value: null, tip: 'Any shape' },
@@ -619,8 +676,10 @@ function CropPanel() {
         <Row label="Expand">
           <Slider label="Expand by" value={grow} min={5} max={50} step={5} format={(v) => `${v}%`} onChange={setGrow} />
           <Chip icon={<Maximize aria-hidden />} label="Expand" tip="Make the photo bigger and fill the new edges" onClick={() => void expandPicture(grow / 100, layer.id)} />
+          {gen.offered && <Chip icon={<Sparkles aria-hidden />} label="Generative" tip="A model draws the new edges" active={gen.on} onClick={gen.toggle} />}
         </Row>
       )}
+      {adv && layer?.kind === 'photo' && gen.on && <GenFillRow expand />}
       <Row label="Straighten">
         <Slider label="Straighten" value={Math.round((doc.angle ?? 0) * 10) / 10} min={-45} max={45} step={0.5} format={(v) => `${v}°`} onChange={(v) => straightenTo(v, true)} onCommit={release} />
       </Row>
@@ -921,6 +980,8 @@ const TOOLS: { id: Tool; label: string; tip: string; icon: ReactNode; keys: stri
   { id: 'crop', label: 'Crop', tip: 'Trim, straighten or expand the picture', icon: <Crop />, keys: 'R' },
 ];
 export const TOOL_KEYS: Record<string, Tool> = { ...Object.fromEntries(TOOLS.map((t) => [t.keys.toLowerCase(), t.id])), l: 'looks' };
+/** The extra tool of the desktop app while generative tools are on (Settings › Generative). */
+const GEN_TOOL: (typeof TOOLS)[number] = { id: 'gen', label: 'Generate', tip: 'Make a picture, or change a layer, with words', icon: <Sparkles />, keys: '' };
 
 /** Pick how dragging on the picture behaves, and go back to it from any tool. */
 export function setMoveMode(mode: MoveMode): void {
@@ -935,6 +996,7 @@ export function addEntries(): Entry[] {
     { id: 'text', label: 'Text', icon: <Type />, run: () => void addText() },
     { id: 'shape', label: 'Shape', icon: <Square />, run: () => addShape() },
     { id: 'logo', label: 'Logo', icon: <Shapes />, run: () => set({ sheet: 'logos' }) },
+    ...(DESKTOP && mix().gen && mix().screen === 'editor' ? [{ id: 'generate', label: 'Generate a picture', icon: <Sparkles />, run: () => setTool('gen') }] : []),
     { id: 'paste', label: 'Paste a photo', icon: <ClipboardPaste />, keys: 'Ctrl V', divide: true, run: () => void pastePhoto() },
   ];
 }
@@ -943,6 +1005,7 @@ export function Bottom() {
   const tool = useMix((s) => s.tool);
   const moveMode = useMix((s) => s.moveMode);
   const adv = useMix((s) => s.advanced);
+  const gen = useMix((s) => s.gen) && DESKTOP;
   const layer = useSelected();
   const doc = useDoc();
   if (!doc) return <div className="chrome-bottom pmm-bottom" />;
@@ -978,6 +1041,7 @@ export function Bottom() {
       {layer && tool === 'combine' && <BlendPanel layer={layer} />}
       {layer && (tool === 'looks' || tool === 'adjust') && <AdjustPanel layer={layer} page={tool} />}
       {layer && tool === 'fill' && <FillPanel />}
+      {gen && tool === 'gen' && <GenPanel layer={layer ?? null} />}
       <div className="pmm-dock glass" role="toolbar" aria-label="Tools">
         <DockGroup
           label={shown.label}
@@ -995,7 +1059,7 @@ export function Bottom() {
           entries={modes.map((m) => ({ id: m.id, label: m.label, icon: m.icon, keys: m.keys, active: moving && moveMode === m.id, run: () => setMoveMode(m.id) }))}
         />
         <DockGroup label="Add" tip="Add a photo, text, shape or logo" icon={<Plus />} entries={addEntries()} />
-        {TOOLS.map((t) => (
+        {(gen ? [...TOOLS, GEN_TOOL] : TOOLS).map((t) => (
           <DockTool
             key={t.id}
             label={t.label}
@@ -1003,7 +1067,7 @@ export function Bottom() {
             keys={t.keys}
             icon={t.icon}
             active={tool === t.id || (t.id === 'adjust' && tool === 'looks')}
-            disabled={t.id === 'crop' ? empty : !layer}
+            disabled={t.id === 'gen' ? false : t.id === 'crop' ? empty : !layer}
             onClick={() => setTool(t.id === 'adjust' && tool === 'looks' ? 'looks' : t.id)}
           />
         ))}

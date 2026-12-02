@@ -48,6 +48,62 @@ jobs:
         env:
           # The models for browsers are not part of the app.
           EXTRAS_FETCH: '0'
+      # The generative runner (stable-diffusion.cpp), built here for this system's graphics cards
+      # and shipped beside the app. If it does not build, the installers are still made; the app
+      # then says that it came without it.
+      - name: Which runner
+        id: runner
+        shell: bash
+        run: |
+          repo=$(node -p "require('./desktop/generative.json').runner.repo")
+          commit=$(node -p "require('./desktop/generative.json').runner.commit")
+          [ -n "$commit" ] || commit=$(git ls-remote "$repo" HEAD | cut -f1)
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Runner: $repo at $commit"
+      - uses: actions/cache@v4
+        id: runner-cache
+        with:
+          path: desktop/runner
+          key: sdcpp-app-${{ matrix.os }}-${{ steps.runner.outputs.commit }}-v1
+      - name: Vulkan for the runner (Linux)
+        if: steps.runner-cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        continue-on-error: true
+        run: sudo apt-get update && sudo apt-get install -y libvulkan-dev glslc spirv-headers
+      - name: Vulkan for the runner (Windows)
+        if: steps.runner-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        continue-on-error: true
+        uses: humbletim/install-vulkan-sdk@v1.2
+        with:
+          version: latest
+          cache: true
+      - name: Build the runner
+        if: steps.runner-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          git clone --recursive "${{ steps.runner.outputs.repo }}" sdcpp
+          git -C sdcpp checkout "${{ steps.runner.outputs.commit }}"
+          git -C sdcpp submodule update --init --recursive
+          case "${{ runner.os }}" in
+            Linux) flags="-DSD_VULKAN=ON -DGGML_OPENMP=OFF -DCMAKE_EXE_LINKER_FLAGS=-static-libgcc\ -static-libstdc++" ;;
+            Windows) flags="-DSD_VULKAN=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" ;;
+            macOS) flags="-DSD_METAL=ON" ;;
+          esac
+          eval cmake -S sdcpp -B sdcpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF $flags
+          cmake --build sdcpp/build --config Release -j 4
+          mkdir -p desktop/runner
+          found=$(find sdcpp/build/bin -type f \( -name sd-cli -o -name sd-cli.exe \) | head -1)
+          cp "$found" desktop/runner/
+          cp sdcpp/LICENSE desktop/runner/LICENSE.stable-diffusion.cpp.txt
+          echo "${{ steps.runner.outputs.commit }}" > desktop/runner/commit.txt
+          ls -la desktop/runner
+      - name: Does the runner start?
+        continue-on-error: true
+        shell: bash
+        run: |
+          ls -la desktop/runner || true
+          desktop/runner/sd-cli -h | head -5
       - name: Build the app
         working-directory: desktop
         run: |
@@ -58,7 +114,7 @@ jobs:
         shell: bash
         run: |
           npm install --no-save playwright-core@1.63.0
-          node --test test/updates.test.mjs
+          node --test test/updates.test.mjs test/generative.test.mjs
           ${{ matrix.run }} node test/desktop.e2e.mjs
         env:
           DESKTOP_QUICK: '1'

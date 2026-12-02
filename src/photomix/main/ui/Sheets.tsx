@@ -259,6 +259,10 @@ export function MenuSheet() {
 }
 
 const ExtrasList = lazy(() => import('../extras/ExtrasList'));
+const GenSettings = lazy(() => import('../extras/GenSettings'));
+
+/** Where the desktop app's installers are. */
+const DESKTOP_DOWNLOADS = 'https://github.com/lightkuro/LogoCircle/releases';
 
 /** A downloaded way to do a thing: its name, whether it is installed, and a line on what it is good at. */
 interface Way {
@@ -514,7 +518,21 @@ export function SettingsSheet() {
         {open && (
           <Suspense fallback={<p className="pmm-note">Loading…</p>}>
             <ExtrasList />
+            {DESKTOP && <GenSettings />}
           </Suspense>
+        )}
+        {!DESKTOP && (
+          <>
+            <span className="label">Desktop app</span>
+            <p className="pmm-note">
+              PhotoCircle Mix for Windows, macOS and Linux. The tools above run several times faster there, and it adds a finer cut-out and generative tools (make, change, fill and cut out by words)
+              for computers with a graphics card.
+            </p>
+            <a className="btn" href={DESKTOP_DOWNLOADS} target="_blank" rel="noreferrer" data-testid="desktop-link">
+              <Download aria-hidden />
+              Get the desktop app
+            </a>
+          </>
         )}
 
         <span className="label">Keeping your mixes</span>

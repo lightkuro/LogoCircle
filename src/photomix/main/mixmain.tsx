@@ -78,6 +78,11 @@ function Messages({ hint }: { hint?: string | null }) {
               <i style={{ transform: `scaleX(${Math.max(0.03, Math.min(1, busy.progress))})` }} />
             </span>
           )}
+          {busy.stop && (
+            <button type="button" className="pmm-msg-action" onClick={busy.stop}>
+              Stop
+            </button>
+          )}
         </div>
       ) : notice ? (
         <div className="hint-pill glass rise-down" data-strong key={notice.id} onClick={notice.action ? undefined : dismissNotice}>

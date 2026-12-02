@@ -6,7 +6,7 @@
 // parts the app does not use: the downloadable tools' files (the app fetches models from their
 // pinned source and has its own runtime) and the service worker (the app is always offline-ready).
 // Also copies the pins of the downloadable tools to ./packs.json for the app's own use.
-import { cpSync, existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +36,8 @@ for (const name of readdirSync(web)) {
 }
 
 cpSync(join(here, '..', 'src', 'photomix', 'main', 'extras', 'packs.json'), join(here, 'packs.json'));
+// The generative runner is built separately (see .github/workflows/desktop.yml); the folder must exist either way.
+mkdirSync(join(here, 'runner'), { recursive: true });
 
 let bytes = 0;
 const walk = (dir) => {

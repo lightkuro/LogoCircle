@@ -4,7 +4,9 @@
 //
 // Starts the app (Electron, through Playwright) with its own data folder, and checks: the
 // editor loads from the disk with no service worker; Settings lists the tools and what they
-// need; Check for updates finds a newer release, refuses a damaged installer and downloads a good one; a tool downloads, stops, carries on and rejects a damaged file; each tool runs natively
+// need; Check for updates finds a newer release, refuses a damaged installer and downloads a good one;
+// the generative tools install and remove models (small stand-in files) and make, change, fill and
+// cut out through a stand-in runner (test/fake-runner.mjs); a tool downloads, stops, carries on and rejects a damaged file; each tool runs natively
 // on a picture; mixes, tools and choices are still there after a restart; Remove deletes the
 // files. On Linux without a display, run it under `xvfb-run -a`.
 //
@@ -103,6 +105,7 @@ function startServer() {
       return void res.writeHead(200, { 'content-length': body.length, 'content-type': 'application/octet-stream' }).end(body);
     }
     const name = decodeURIComponent(req.url.slice(1));
+    if (fakeFiles[name]) return void res.writeHead(200, { 'content-length': fakeFiles[name].length, 'content-type': 'application/octet-stream' }).end(fakeFiles[name]);
     const file = join(modelDir, name);
     if (name.includes('/') || !existsSync(file)) return void res.writeHead(404).end();
     const size = statSync(file).size;
@@ -127,11 +130,35 @@ function startServer() {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
+// --- Generative: stand-in model files and a stand-in runner -----------------------------------------
+
+// The real list, with every file swapped for a few kilobytes of its own, so installs, shared
+// files and removal behave as they do with the real 5 to 10 GB.
+const genDoc = JSON.parse(readFileSync(join(appDir, 'generative.json'), 'utf8'));
+const fakeFiles = {};
+for (const [id, file] of Object.entries(genDoc.files)) {
+  const bytes = Buffer.alloc(40_000 + Object.keys(fakeFiles).length * 1000, id);
+  fakeFiles[file.name] = bytes;
+  genDoc.files[id] = { ...file, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+}
+
 // --- The app -------------------------------------------------------------------------------------
 
 const userData = mkdtempSync(join(tmpdir(), 'pcm-desktop-test-'));
 const downloads = join(userData, 'saved');
 mkdirSync(downloads);
+const genDocFile = join(userData, 'generative-test.json');
+writeFileSync(genDocFile, JSON.stringify(genDoc));
+const runnerLog = join(userData, 'runner-args.jsonl');
+/** The arguments of every run of the stand-in runner so far. */
+const runs = () =>
+  existsSync(runnerLog)
+    ? readFileSync(runnerLog, 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l))
+    : [];
+const argAfter = (args, flag) => args[args.indexOf(flag) + 1];
 
 async function launch(source) {
   const app = await _electron.launch({
@@ -139,7 +166,17 @@ async function launch(source) {
     executablePath: process.env.DESKTOP_APP || require(join(appDir, 'node_modules', 'electron')),
     // Linux containers and CI have no user namespaces for Chromium's sandbox.
     args: [...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.DESKTOP_APP ? [] : [appDir])],
-    env: { ...process.env, PCM_USER_DATA: userData, PCM_DOWNLOADS: downloads, PCM_MODEL_SOURCE: source, PCM_UPDATE_SOURCE: `${source}/releases.json`, PCM_NO_EXTERNAL: '1' },
+    env: {
+      ...process.env,
+      PCM_USER_DATA: userData,
+      PCM_DOWNLOADS: downloads,
+      PCM_MODEL_SOURCE: source,
+      PCM_UPDATE_SOURCE: `${source}/releases.json`,
+      PCM_NO_EXTERNAL: '1',
+      PCM_GENERATIVE_DOC: genDocFile,
+      PCM_SD_BIN: join(here, 'fake-runner.mjs'),
+      FAKE_RUNNER_LOG: runnerLog,
+    },
   });
   const page = await app.firstWindow();
   const errors = [];
@@ -272,6 +309,165 @@ async function autoCut(page) {
   return { ...m, ms };
 }
 
+/** The generative tools, from Settings to each feature. Starts and ends in the editor with no sheet open. */
+async function generative(page) {
+  console.log('Generative');
+  const genFolder = join(userData, 'models', 'generative');
+  const onDisk = (id) => existsSync(join(genFolder, genDoc.files[id].name));
+  const gen = page.getByTestId('generative');
+  const genRow = (id) => page.getByTestId(`gen-${id}`);
+  const dock = page.getByRole('toolbar', { name: 'Tools' });
+  await openSettings(page);
+  await gen.waitFor();
+  check((await dock.getByRole('button', { name: 'Generate' }).count()) === 0 && (await gen.locator('.pcx-rows').count()) === 0, 'is off until it is turned on');
+  await gen.getByRole('radiogroup', { name: 'Generative tools' }).getByRole('radio', { name: 'On' }).click();
+  await genRow('moss').waitFor();
+  const listed = await gen.locator('.pcx-name').allTextContents();
+  check(
+    listed.length === 4 && /Research only/.test(listed[0]) && /Research only/.test(listed[1]) && !/Research only/.test(listed[2]),
+    `lists four models and marks the two under a research licence (${listed.map((n) => n.replace('Research only', '').trim()).join(', ')})`,
+  );
+  check(
+    (await gen.getByLabel('Model for quick work').inputValue()) === 'flux' && (await gen.getByLabel('Model for high quality').inputValue()) === 'qwen-turbo',
+    'starts with FLUX.2 klein for quick work and Qwen-Image 2.1 Turbo for high quality',
+  );
+
+  await page.getByRole('button', { name: 'Download FLUX.2 klein 4B' }).click();
+  await page.getByRole('button', { name: 'Remove FLUX.2 klein 4B' }).waitFor({ timeout: 60000 });
+  check(['flux-q4', 'flux-te-q4', 'flux2-vae'].every(onDisk), 'a model downloads all its parts');
+
+  await page.getByRole('button', { name: 'Download Qwen-Image 2.1 Turbo' }).click();
+  const warn = genRow('qwen-turbo').getByRole('group');
+  await warn.waitFor();
+  check(
+    /research or evaluation only/.test(await warn.textContent()) && (await warn.getByRole('button', { name: 'Download' }).isDisabled()) && !onDisk('qwen-turbo-q4'),
+    'a research-licence model warns first and downloads nothing until the box is ticked',
+  );
+  await warn.getByRole('checkbox').check();
+  await warn.getByRole('button', { name: 'Download' }).click();
+  await page.getByRole('button', { name: 'Remove Qwen-Image 2.1 Turbo' }).waitFor({ timeout: 60000 });
+  check(['qwen-turbo-q4', 'qwen-te-q4', 'qwen-vision', 'qwen-vae'].every(onDisk), 'then downloads');
+
+  // The full-length Qwen shares all but one file with Turbo.
+  const shared = (await genRow('qwen').textContent()).includes('is here already');
+  await page.getByRole('button', { name: 'Download Qwen-Image 2.1', exact: true }).click();
+  await genRow('qwen').getByRole('checkbox').check();
+  await genRow('qwen').getByRole('group').getByRole('button', { name: 'Download' }).click();
+  await page.getByRole('button', { name: 'Remove Qwen-Image 2.1', exact: true }).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Remove Qwen-Image 2.1', exact: true }).click();
+  await page.getByRole('button', { name: 'Download Qwen-Image 2.1', exact: true }).waitFor();
+  check(shared && !onDisk('qwen-q4') && ['qwen-te-q4', 'qwen-vision', 'qwen-vae', 'qwen-turbo-q4'].every(onDisk), 'removing a model keeps the files another installed model uses');
+
+  const advanced = page.getByTestId('gen-advanced');
+  await advanced.locator('summary').click();
+  await advanced.getByRole('radiogroup', { name: 'Model precision' }).getByRole('radio', { name: '8-bit' }).click();
+  await page.getByRole('button', { name: 'Download FLUX.2 klein 4B' }).waitFor();
+  check(true, 'another precision is another download');
+  await advanced.getByRole('radiogroup', { name: 'Model precision' }).getByRole('radio', { name: '4-bit' }).click();
+  await page.getByRole('button', { name: 'Remove FLUX.2 klein 4B' }).waitFor();
+  await advanced.getByRole('radiogroup', { name: 'How models use memory' }).getByRole('radio', { name: 'All on the card' }).click();
+  await advanced.getByLabel('Processor threads').fill('3');
+  await advanced.getByLabel('Processor threads').blur();
+  await page.waitForFunction(async () => (await (await fetch('/_native/gen')).json()).settings.threads === 3);
+  check(
+    (await advanced.getByLabel('Qwen-Image 2.1 Turbo: steps').isDisabled()) && !(await advanced.getByLabel('FLUX.2 klein 4B: guidance').isDisabled()),
+    'Advanced has each installed model’s steps and guidance (fixed where the model fixes them)',
+  );
+  await snap(page, '08-generative-settings');
+  await page.keyboard.press('Escape');
+  await settle(page);
+
+  // Make a picture.
+  const layers = async () => (await doc(page)).layers;
+  const before = (await layers()).length;
+  await dock.getByRole('button', { name: 'Generate' }).click();
+  const panel = page.getByTestId('gen-panel');
+  await panel.getByLabel('What to make').fill('a blue square');
+  await panel.getByRole('button', { name: 'Generate' }).click();
+  await page.waitForFunction((n) => window.__pcm.doc().layers.length === n + 1 && !window.__pcm.mix().busy, before, { timeout: 60000 });
+  let run = runs().at(-1);
+  const made = (await layers()).at(-1);
+  const blue = await photoColour(page, made.src, 0.5, 0.5);
+  check(blue[2] > 180 && blue[0] < 90, `Generate adds the picture the model made as a layer (${blue})`);
+  check(
+    /flux-2-klein-4b-Q4_0\.gguf$/.test(argAfter(run, '--diffusion-model')) &&
+      argAfter(run, '--auto-fit') === 'off' &&
+      !run.includes('--offload-to-cpu') &&
+      argAfter(run, '-t') === '3' &&
+      argAfter(run, '--steps') === '4',
+    'with the quick model, run the way Advanced says',
+  );
+
+  // Change that layer by words, with the high-quality model.
+  await panel.getByRole('radio', { name: 'Change layer' }).click();
+  await panel.getByRole('radio', { name: 'High quality' }).click();
+  await panel.getByLabel('What to make').fill('turn it around');
+  await panel.getByRole('button', { name: 'Generate' }).click();
+  await page.waitForFunction((src) => window.__pcm.doc().layers.at(-1).src !== src && !window.__pcm.mix().busy, made.src, { timeout: 60000 });
+  run = runs().at(-1);
+  const turned = await photoColour(page, (await layers()).at(-1).src, 0.5, 0.5);
+  check(turned[0] > 180 && turned[2] < 90, `Change layer redraws it from the model’s answer (${turned})`);
+  check(
+    /qwen-image-2\.1-turbo-Q4_K_M\.gguf$/.test(argAfter(run, '--diffusion-model')) && run.includes('--llm_vision') && run.includes('-r') && argAfter(run, '--steps') === '8',
+    'with the high-quality model, which is shown the picture',
+  );
+
+  // A failure is said plainly and nothing changes.
+  const kept = (await layers()).at(-1).src;
+  await panel.getByLabel('What to make').fill('FAIL please');
+  await panel.getByRole('button', { name: 'Generate' }).click();
+  await page.waitForFunction(() => /Not enough memory/.test(document.querySelector('.pmm-msg')?.textContent ?? ''), null, { timeout: 30000 });
+  check((await layers()).at(-1).src === kept && !(await page.evaluate(() => window.__pcm.mix().busy)), 'when the model runs out of memory the app says so and changes nothing');
+
+  // Stop ends a job early.
+  await panel.getByLabel('What to make').fill('SLOW picture');
+  await panel.getByRole('button', { name: 'Generate' }).click();
+  await page.locator('.pmm-msg').getByRole('button', { name: 'Stop' }).click({ timeout: 30000 });
+  await page.waitForFunction(() => !window.__pcm.mix().busy, null, { timeout: 30000 });
+  check((await layers()).at(-1).src === kept && (await native(page, 'gen/progress')).running === false, 'Stop ends it');
+  await panel.getByRole('button', { name: 'Done' }).click();
+
+  // Fill with words: only the marked part changes.
+  const id = (await layers()).at(-1).id;
+  await page.evaluate((id) => window.__pcm.select(id), id);
+  await tool(page, 'Fill');
+  await chip(page, 'Generative').click();
+  await page.locator('.pmm-panel').getByLabel('What goes there').fill('a green ball');
+  await page.evaluate(() => window.__pcm.set({ brush: 30 }));
+  const a = await layerPoint(page, id, 0.45, 0.5);
+  const b = await layerPoint(page, id, 0.55, 0.5);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+  await chip(page, 'Fill').waitFor();
+  check((await layers()).at(-1).src === kept, 'with Generative on, the marks wait for the Fill button');
+  await chip(page, 'Fill').click();
+  await page.waitForFunction((src) => window.__pcm.doc().layers.at(-1).src !== src && !window.__pcm.mix().busy, kept, { timeout: 60000 });
+  run = runs().at(-1);
+  const filled = (await layers()).at(-1).src;
+  const [inside, outside] = [await photoColour(page, filled, 0.5, 0.5), await photoColour(page, filled, 0.15, 0.2)];
+  check(inside[1] > 150 && inside[0] < 90 && outside.every((v, i) => Math.abs(v - turned[i]) <= 3), `Fill takes the marked part from the model and leaves the rest (inside ${inside}, outside ${outside})`);
+  check(/Inside the red marked area, put: a green ball/.test(argAfter(run, '-p')), 'and passes the words on');
+  await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).click();
+
+  // Cut out by words: the model's transparency becomes the mask.
+  await tool(page, 'Cut out');
+  await page.locator('.pmm-panel').getByLabel('What to cut out').fill('the ball');
+  await chip(page, 'Cut out by words').click();
+  await page.waitForFunction(() => !!window.__pcm.doc().layers.at(-1).mask && !window.__pcm.mix().busy, null, { timeout: 60000 });
+  run = runs().at(-1);
+  const cut = await maskInfo(page, (await layers()).at(-1).mask, [
+    [0.5, 0.5],
+    [0.05, 0.05],
+  ]);
+  check(cut.at[0] > 200 && cut.at[1] < 40 && cut.share > 0.15 && cut.share < 0.45, `Cut out by words keeps what the model kept (${(cut.share * 100).toFixed(0)}% of the layer)`);
+  check(/Extract the ball from the photograph/.test(argAfter(run, '-p')) && /RGBA image with transparency/.test(argAfter(run, '-p')), 'asking the model in the words its makers give');
+  await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).click();
+  await settle(page);
+  await snap(page, '09-generative-done');
+}
+
 async function main() {
   if (!quick) await haveModels();
   const server = await startServer();
@@ -320,7 +516,7 @@ async function main() {
     check((await row(page, 'smart-fill').textContent()).includes('208 MB'), 'Smart fill is the full-precision file here (208 MB)');
     check((await row(page, 'subject-fine').textContent()).includes('7 GB'), 'Fine cut-out says how much memory it needs');
     check(
-      (await page.locator('.pcx-list').textContent()).includes('on this computer') && !(await page.locator('.pcx-list').textContent()).includes('runtime'),
+      (await page.getByRole('region', { name: 'Extra tools' }).textContent()).includes('on this computer') && !(await page.getByRole('region', { name: 'Extra tools' }).textContent()).includes('runtime'),
       'says downloads are kept on this computer, with no runtime to fetch',
     );
     check((await page.getByRole('radiogroup', { name: 'Auto cut-out method' }).getByRole('radio').count()) === 3, 'Auto cut-out has three ways');
@@ -358,6 +554,9 @@ async function main() {
     await update.scrollIntoViewIfNeeded();
     await snap(page, '02b-update');
     if (quick) {
+      await page.keyboard.press('Escape');
+      await settle(page);
+      await generative(page);
       check(errors.length === 0, `no errors in the window${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
       return;
     }
@@ -475,6 +674,8 @@ async function main() {
       bad.status === 500 && bad.data.code === 'failed' && (await native(page, 'info')).version === version,
       `a wrong request is refused and the app carries on (“${String(bad.data.error).slice(0, 60)}…”)`,
     );
+
+    await generative(page);
 
     console.log('Saving and restarting');
     await page.getByRole('button', { name: 'Save picture' }).click();

@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEngine } from './engine-host.js';
+import { createGenerative } from './generative.js';
 import { createModels, ModelError } from './models.js';
 import { createUpdates } from './updates.js';
 
@@ -43,6 +44,7 @@ const THREADS = Math.max(1, Math.min(16, logical <= 4 ? logical : Math.ceil(logi
 let models;
 let engine;
 let updates;
+let generative;
 let win = null;
 /** What ran the last tool, for Settings and for tests. */
 let lastRun = null;
@@ -103,10 +105,51 @@ function readFeeds(body) {
   });
 }
 
+/** A generative job from a request body: a JSON header (its length first, four bytes), then each picture's PNG bytes. */
+function readJob(body) {
+  const headBytes = new DataView(body).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(body, 4, headBytes)));
+  let at = 4 + headBytes;
+  const refs = (head.refs ?? []).map((length) => {
+    const n = Number(length);
+    if (!Number.isInteger(n) || n <= 0 || at + n > body.byteLength) throw new ModelError('failed', 'The request does not add up.');
+    const bytes = Buffer.from(body, at, n);
+    at += n;
+    return bytes;
+  });
+  const kind = head.kind === 'edit' ? 'edit' : 'generate';
+  return { request: { kind, prompt: String(head.prompt ?? ''), width: Number(head.width) || 1024, height: Number(head.height) || 1024, seed: Number.isInteger(head.seed) ? head.seed : -1 }, refs };
+}
+
+/** The generative tools: `gen` and everything under `gen/`. */
+async function gen(request, name, id) {
+  const posted = request.method === 'POST';
+  if (name === 'gen' && !posted) return json(await generative.status());
+  if (name === 'gen/progress' && !posted) return json(generative.progress());
+  if (!posted) return json({ code: 'failed', error: 'Not found.' }, 404);
+  if (name === 'gen/settings') return (await generative.setSettings(await request.json()), json(await generative.status()));
+  if (name === 'gen/install') return (generative.install(id), json({}));
+  if (name === 'gen/cancel') return (generative.cancel(id), json({}));
+  if (name === 'gen/remove') return (await generative.remove(id), json({}));
+  if (name === 'gen/tidy') return (await generative.tidy(), json({}));
+  if (name === 'gen/stop') return (generative.stop(), json({}));
+  if (name === 'gen/log') {
+    if (!process.env.PCM_NO_EXTERNAL) void shell.openPath(generative.logFile);
+    return json({ file: generative.logFile });
+  }
+  if (name === 'gen/run') {
+    const { request: job, refs } = readJob(await request.arrayBuffer());
+    const out = await generative.run(id, job, refs);
+    return new Response(out.png, { headers: { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-gen-info': JSON.stringify({ seconds: out.seconds }) } });
+  }
+  return json({ code: 'failed', error: 'Not found.' }, 404);
+}
+
 async function native(request, url) {
   const name = url.pathname.slice('/_native/'.length);
   const id = url.searchParams.get('id') ?? '';
   const posted = request.method === 'POST';
+  if (name === 'gen' || name.startsWith('gen/')) return gen(request, name, id);
   if (name === 'info' && !posted)
     return json({ version: app.getVersion(), platform: process.platform, threads: THREADS, memoryGb: Math.round(os.totalmem() / 2 ** 30), folder: models.folder, lastRun });
   if (name === 'packs' && !posted) return json(await models.status());
@@ -268,6 +311,19 @@ if (!app.requestSingleInstanceLock()) {
       source: process.env.PCM_MODEL_SOURCE || null,
     });
     engine = createEngine({ entry: path.join(here, 'engine.js') });
+    const exe = process.platform === 'win32' ? 'sd-cli.exe' : 'sd-cli';
+    generative = createGenerative({
+      // (Tests bring a list of small stand-in files.)
+      doc: JSON.parse(readFileSync(process.env.PCM_GENERATIVE_DOC || path.join(root, 'generative.json'), 'utf8')),
+      folder: path.join(process.env.PCM_MODELS_DIR || path.join(app.getPath('userData'), 'models'), 'generative'),
+      stateFile: path.join(app.getPath('userData'), 'generative.json'),
+      // The runner ships beside the app; tests and people trying their own build can point elsewhere.
+      // (The build makes it for Apple silicon only, so an Intel Mac counts as having none.)
+      runner: process.env.PCM_SD_BIN || path.join(app.isPackaged ? process.resourcesPath : root, process.platform === 'darwin' && process.arch !== 'arm64' ? 'no-runner' : 'runner', exe),
+      work: path.join(app.getPath('userData'), 'generative-work'),
+      fetch: (url, init) => net.fetch(url, init),
+      source: process.env.PCM_MODEL_SOURCE || null,
+    });
     updates = createUpdates({
       current: app.getVersion(),
       folder: process.env.PCM_DOWNLOADS || app.getPath('downloads'),
@@ -296,7 +352,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
-  app.on('before-quit', () => void engine?.stop());
+  app.on('before-quit', () => {
+    void engine?.stop();
+    generative?.stop();
+  });
 }
 
 // A packaged app without its site cannot do anything useful: say so rather than show a blank window.

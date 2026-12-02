@@ -2,6 +2,8 @@
  * Which way each tool works. The built-in ways are always there; a downloaded tool takes over
  * once it is installed and chosen in Settings. Nothing of the downloads is loaded unless one is chosen.
  */
+import { genReport } from './actions';
+import { DESKTOP } from './desktop';
 import { fillProvider } from './extra';
 import { mix, useMix, type Method } from './store';
 import { autoProvider } from '../ui/Stage';
@@ -22,10 +24,16 @@ const showProgress =
 /** Point Auto cut-out, Fill and Expand at the built-in or the downloaded tool, as chosen and as installed. */
 export async function syncTools(): Promise<void> {
   const s = mix();
+  // Generative fill (desktop app, turned on in the Fill or Crop panel) takes over from the other ways while it is on.
+  const generative = DESKTOP && s.gen && s.genFill;
+  const byWords = (expand: boolean) => async (image: ImageData, hole: Uint8Array) => {
+    const gen = await import('../extras/gen');
+    return gen.fillByWords(image, hole, mix().genPrompt, genReport(expand ? 'Expanding…' : 'Filling…'), expand);
+  };
   if (s.autoMethod === 'built-in' && s.fillMethod === 'built-in' && s.expandMethod === 'built-in') {
     autoProvider.find = null;
-    fillProvider.fill = null;
-    fillProvider.expand = null;
+    fillProvider.fill = generative ? byWords(false) : null;
+    fillProvider.expand = generative ? byWords(true) : null;
     return;
   }
   try {
@@ -40,12 +48,12 @@ export async function syncTools(): Promise<void> {
     const filler = (method: Method, text: string) =>
       method !== 'built-in' && status['smart-fill']?.installed ? (image: ImageData, hole: Uint8Array) => extras.smartFill(image, hole, showProgress(text)) : null;
     autoProvider.find = subject && status[subject]?.installed ? (image) => extras.selectSubject(image, showProgress('Finding the subject…'), subject) : null;
-    fillProvider.fill = filler(now.fillMethod, 'Filling…');
-    fillProvider.expand = filler(now.expandMethod, 'Expanding…');
+    fillProvider.fill = generative ? byWords(false) : filler(now.fillMethod, 'Filling…');
+    fillProvider.expand = generative ? byWords(true) : filler(now.expandMethod, 'Expanding…');
   } catch {
     autoProvider.find = null;
-    fillProvider.fill = null;
-    fillProvider.expand = null;
+    fillProvider.fill = generative ? byWords(false) : null;
+    fillProvider.expand = generative ? byWords(true) : null;
   }
 }
 

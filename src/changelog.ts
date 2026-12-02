@@ -11,6 +11,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.25',
+    date: '2 Dec 2026',
+    changes: [
+      'PhotoCircle Mix has a desktop app for Windows, macOS and Linux. Settings has the link',
+      'In the app the downloaded tools run several times faster, and there is a finer cut-out',
+      'The app can also make, change, fill and cut out by words, with models you choose to download',
+      'The privacy and terms page covers optional downloads and pictures made by a model',
+    ],
+  },
+  {
     version: '1.24',
     date: '30 Nov 2026',
     changes: [
@@ -65,10 +75,7 @@ export const CHANGELOG: Release[] = [
   {
     version: '1.19',
     date: '28 Nov 2026',
-    changes: [
-      'See what will move: hovering something shows the outlines a drag would move',
-      'A selected colored piece shows the outlines it moves with, and its box goes around all of them',
-    ],
+    changes: ['See what will move: hovering something shows the outlines a drag would move', 'A selected colored piece shows the outlines it moves with, and its box goes around all of them'],
   },
   {
     version: '1.18',

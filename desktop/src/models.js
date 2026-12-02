@@ -38,6 +38,53 @@ function sha256(file) {
 /** Give up on a download that sends nothing for this long. */
 const STALL_MS = 45_000;
 
+/**
+ * Download one pinned file to `to`, by way of `to + '.part'`: carries on a part-finished download
+ * by byte range, and keeps the file only if its size and SHA-256 match the pin. Does nothing when
+ * the file is already there. `onBytes(have)` hears how much of it is on the disk so far.
+ */
+export async function fetchPinned({ file, to, url, fetch, signal, onBytes }) {
+  if ((await size(to)) === file.bytes) return;
+  await mkdir(path.dirname(to), { recursive: true });
+  const part = `${to}.part`;
+  let have = Math.max(0, await size(part));
+  if (have > file.bytes) have = 0;
+  if (have < file.bytes) {
+    let res = await fetch(url, { signal, redirect: 'follow', headers: have ? { Range: `bytes=${have}-` } : {} });
+    if (have && res.status !== 206) {
+      // The source would not carry on from the middle: start over.
+      have = 0;
+      if (res.status !== 200) res = await fetch(url, { signal, redirect: 'follow' });
+    }
+    if (!res.ok || !res.body) throw new ModelError('download-failed', `Download failed (${new URL(url).host} answered ${res.status}). Try again; it carries on where it stopped.`);
+    onBytes(have);
+    const out = createWriteStream(part, { flags: have ? 'a' : 'w' });
+    const reader = res.body.getReader();
+    let stall;
+    try {
+      for (;;) {
+        const waiting = new Promise((_, reject) => (stall = setTimeout(() => reject(new ModelError('download-failed', 'The download stalled. Try again; it carries on where it stopped.')), STALL_MS)));
+        const { done, value } = await Promise.race([reader.read(), waiting]);
+        clearTimeout(stall);
+        if (done) break;
+        have += value.byteLength;
+        if (have > file.bytes) throw new ModelError('checksum', `${file.name}: larger than expected.`);
+        if (!out.write(value)) await new Promise((r) => out.once('drain', r));
+        onBytes(have);
+      }
+    } finally {
+      clearTimeout(stall);
+      void reader.cancel().catch(() => undefined);
+      await new Promise((resolve) => out.end(resolve));
+    }
+  }
+  if ((await size(part)) !== file.bytes || (await sha256(part)) !== file.sha256) {
+    await rm(part, { force: true });
+    throw new ModelError('checksum', `${file.name}: download damaged (it does not match its pinned SHA-256). Try again.`);
+  }
+  await rename(part, to);
+}
+
 export function createModels({ folder, packs, fetch, source }) {
   /** Downloads that are running, by pack id. */
   const running = new Map();
@@ -52,50 +99,7 @@ export function createModels({ folder, packs, fetch, source }) {
   const place = (pack, file) => path.join(folder, pack.id, file.name);
   const urlOf = (file) => (source ? `${source.replace(/\/$/, '')}/${file.name}` : file.url);
 
-  async function fetchFile(pack, file, signal, onBytes) {
-    const to = place(pack, file);
-    if ((await size(to)) === file.bytes) return;
-    await mkdir(path.dirname(to), { recursive: true });
-    const part = `${to}.part`;
-    let have = Math.max(0, await size(part));
-    if (have > file.bytes) have = 0;
-    if (have < file.bytes) {
-      let res = await fetch(urlOf(file), { signal, redirect: 'follow', headers: have ? { Range: `bytes=${have}-` } : {} });
-      if (have && res.status !== 206) {
-        // The source would not carry on from the middle: start over.
-        have = 0;
-        if (res.status !== 200) res = await fetch(urlOf(file), { signal, redirect: 'follow' });
-      }
-      if (!res.ok || !res.body) throw new ModelError('download-failed', `Download failed (${new URL(urlOf(file)).host} answered ${res.status}). Try again; it carries on where it stopped.`);
-      onBytes(have);
-      const out = createWriteStream(part, { flags: have ? 'a' : 'w' });
-      const reader = res.body.getReader();
-      let stall;
-      try {
-        for (;;) {
-          const waiting = new Promise(
-            (_, reject) => (stall = setTimeout(() => reject(new ModelError('download-failed', 'The download stalled. Try again; it carries on where it stopped.')), STALL_MS)),
-          );
-          const { done, value } = await Promise.race([reader.read(), waiting]);
-          clearTimeout(stall);
-          if (done) break;
-          have += value.byteLength;
-          if (have > file.bytes) throw new ModelError('checksum', `${file.name}: larger than expected.`);
-          if (!out.write(value)) await new Promise((r) => out.once('drain', r));
-          onBytes(have);
-        }
-      } finally {
-        clearTimeout(stall);
-        void reader.cancel().catch(() => undefined);
-        await new Promise((resolve) => out.end(resolve));
-      }
-    }
-    if ((await size(part)) !== file.bytes || (await sha256(part)) !== file.sha256) {
-      await rm(part, { force: true });
-      throw new ModelError('checksum', `${file.name}: download damaged (it does not match its pinned SHA-256). Try again.`);
-    }
-    await rename(part, to);
-  }
+  const fetchFile = (pack, file, signal, onBytes) => fetchPinned({ file, to: place(pack, file), url: urlOf(file), fetch, signal, onBytes });
 
   async function download(pack, run) {
     const total = pack.files.reduce((n, f) => n + f.bytes, 0);

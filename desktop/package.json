@@ -1,7 +1,7 @@
 {
   "name": "photocircle-mix",
   "productName": "PhotoCircle Mix",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "PhotoCircle Mix as a desktop app: the same editor, with downloadable tools that run natively.",
   "private": true,
   "license": "GPL-3.0-or-later",
@@ -12,7 +12,7 @@
   "scripts": {
     "prepare-web": "node scripts/prepare.mjs",
     "start": "node scripts/prepare.mjs && electron .",
-    "test": "node --test test/updates.test.mjs && node test/desktop.e2e.mjs",
+    "test": "node --test test/updates.test.mjs test/generative.test.mjs && node test/desktop.e2e.mjs",
     "dist": "node scripts/prepare.mjs && electron-builder --publish never"
   },
   "dependencies": {

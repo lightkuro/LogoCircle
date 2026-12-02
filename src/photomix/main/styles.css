@@ -1237,3 +1237,9 @@ html[data-by='keys'] .pmm .rise,
 html[data-by='keys'] .pmm .rise-down {
   animation: none;
 }
+
+/* --- Generative (desktop app) ----------------------------------------------------------------------------- */
+.pmm-gen-words {
+  flex: 1;
+  min-width: 200px;
+}

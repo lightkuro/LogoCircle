@@ -11,7 +11,13 @@ files:
   - src/**
   - web/**
   - packs.json
+  - generative.json
   - package.json
+# The generative runner, when the build made one (see .github/workflows/desktop.yml).
+extraResources:
+  - from: runner
+    to: runner
+    filter: ["**/*"]
 # Nothing is published from here, and the app does not update itself.
 publish: null
 # The native runtime is used as shipped (it is built against N-API, not against one Node version).

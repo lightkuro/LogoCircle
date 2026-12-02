@@ -1,0 +1,279 @@
+{
+  "about": "The generative models the desktop app can download, and how each is run. Files are pinned by exact address (a commit hash is in it), size and SHA-256. Models that share a file (a text encoder, a decoder) download it once.",
+  "runner": {
+    "repo": "https://github.com/leejet/stable-diffusion.cpp",
+    "commit": "",
+    "licence": "MIT"
+  },
+  "files": {
+    "qwen-turbo-q4": {
+      "name": "qwen-image-2.1-turbo-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-Q4_K_M.gguf",
+      "bytes": 4199565120,
+      "sha256": "8940e8b522af886e0c0f5afddf720e82dd223cb9a43580b5f61c4d740452ac20"
+    },
+    "qwen-turbo-q8": {
+      "name": "qwen-image-2.1-turbo-Q8_0.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-Q8_0.gguf",
+      "bytes": 7640860480,
+      "sha256": "399d2ddc3636f36456e2f5bfa57187da4e38721bc046430317f42a9eab5b1712"
+    },
+    "qwen-turbo-full": {
+      "name": "qwen-image-2.1-turbo-F16.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-F16.gguf",
+      "bytes": 14230275904,
+      "sha256": "4f2241cb2cccb6ce874ebcdd99138a10f96da9c40e4ff1ea0560111511e3e80f"
+    },
+    "qwen-q4": {
+      "name": "qwen-image-2.1-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/2c31ccd392b367a6637841a143813320a02dff55/qwen-image-2.1-Q4_K_M.gguf",
+      "bytes": 4199565024,
+      "sha256": "631d532e7ca71e8d90a87c71d3699761a812039d22e3370e87498d87754660fe"
+    },
+    "qwen-q8": {
+      "name": "qwen-image-2.1-Q8_0.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/2c31ccd392b367a6637841a143813320a02dff55/qwen-image-2.1-Q8_0.gguf",
+      "bytes": 7640860384,
+      "sha256": "c0ed4b2ffd56cbe9c3df1e4a4098045256484ebe94ba5a7e4338d35ec046baa5"
+    },
+    "qwen-full": {
+      "name": "qwen-image-2.1-F16.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/2c31ccd392b367a6637841a143813320a02dff55/qwen-image-2.1-F16.gguf",
+      "bytes": 14230275808,
+      "sha256": "8aa239e5ddb28d4641942231396d7171da41ad305ea401dd92a7d6410bde798d"
+    },
+    "qwen-te-q4": {
+      "name": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/f982a07559d4a2f6c8744d840bf6fccab30eea96/Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+      "bytes": 5027784800,
+      "sha256": "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2"
+    },
+    "qwen-te-q8": {
+      "name": "Qwen3VL-8B-Instruct-Q8_0.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/f982a07559d4a2f6c8744d840bf6fccab30eea96/Qwen3VL-8B-Instruct-Q8_0.gguf",
+      "bytes": 8709519456,
+      "sha256": "0d264b3941185d00a74f75c4245521dae088ff1efc90ab8d1754e83f5844adb0"
+    },
+    "qwen-vision": {
+      "name": "mmproj-Qwen3VL-8B-Instruct-F16.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/f982a07559d4a2f6c8744d840bf6fccab30eea96/mmproj-Qwen3VL-8B-Instruct-F16.gguf",
+      "bytes": 1159029824,
+      "sha256": "ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38"
+    },
+    "qwen-vae": {
+      "name": "qwen_image_2.1_vae_bf16.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/aacf31a6d48e707f352ecba714cee0680da3479b/vae/qwen_image_2.1_vae_bf16.safetensors",
+      "bytes": 675509688,
+      "sha256": "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9"
+    },
+    "moss-q4": {
+      "name": "MOSS-Image-SFT-Q4_K.gguf",
+      "url": "https://huggingface.co/leejet/MOSS-Image-SFT-GGUF/resolve/2df0cb525ccf55467c6f8a9ee52fa8310db23b34/MOSS-Image-SFT-Q4_K.gguf",
+      "bytes": 3327400800,
+      "sha256": "902dbb0364d8b313cd91792b3cfe7c87b987386f0c5414986f3f1027b82b2225"
+    },
+    "moss-q8": {
+      "name": "MOSS-Image-SFT-Q8_0.gguf",
+      "url": "https://huggingface.co/leejet/MOSS-Image-SFT-GGUF/resolve/2df0cb525ccf55467c6f8a9ee52fa8310db23b34/MOSS-Image-SFT-Q8_0.gguf",
+      "bytes": 5705571168,
+      "sha256": "740040af6492ae5f951d5b7a8cb56927c1a02e64696f4bd4bd124bb798ce5635"
+    },
+    "moss-full": {
+      "name": "MOSS-Image-SFT-BF16.gguf",
+      "url": "https://huggingface.co/unsloth/MOSS-Image-SFT-GGUF/resolve/40d3b35cea314e6069cd09bd5ac9a4005760b3b1/MOSS-Image-SFT-BF16.gguf",
+      "bytes": 10165416000,
+      "sha256": "3cf74542dcce0d22c6db2fc560bef21699bc2a9d0e19cea41f13592fd4ee7712"
+    },
+    "moss-te-q4": {
+      "name": "Qwen3.5-9B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
+      "bytes": 5680522464,
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+    },
+    "moss-te-q8": {
+      "name": "Qwen3.5-9B-Q8_0.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q8_0.gguf",
+      "bytes": 9527502048,
+      "sha256": "809626574d0cb43d4becfa56169980da2bb448f2299270f7be443cb89d0a6ae4"
+    },
+    "moss-vision": {
+      "name": "Qwen3.5-9B-mmproj-BF16.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-BF16.gguf",
+      "bytes": 921705024,
+      "sha256": "853698ce7aa6c7ba732478bad280240969ddf7b0fcbf93900046f63903a83383"
+    },
+    "moss-tokenizer": {
+      "name": "tokenizer_qwen3.5.json",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base/resolve/85975793d8b3d432f1b6e27f352abaa4c2a4c0d3/tokenizer/tokenizer.json",
+      "bytes": 19989325,
+      "sha256": "06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523"
+    },
+    "moss-edit": {
+      "name": "armV5-moss-edit-lora.safetensors",
+      "url": "https://huggingface.co/akhaliq/MOSS-Image-Edit-HQ/resolve/ee1493ba577437e70b88bc4499b85cc7aa4594ca/armV5-moss-edit-lora.safetensors",
+      "bytes": 495529280,
+      "sha256": "5f17fd0a8e7ef3080601e5cd161b70288a635659a5f9afb6b27aaf3d1b895273"
+    },
+    "flux-q4": {
+      "name": "flux-2-klein-4b-Q4_0.gguf",
+      "url": "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf",
+      "bytes": 2460378560,
+      "sha256": "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4"
+    },
+    "flux-q8": {
+      "name": "flux-2-klein-4b-Q8_0.gguf",
+      "url": "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q8_0.gguf",
+      "bytes": 4300629440,
+      "sha256": "0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28"
+    },
+    "flux-full": {
+      "name": "flux-2-klein-4b.safetensors",
+      "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/resolve/e7b7dc27f91deacad38e78976d1f2b499d76a294/flux-2-klein-4b.safetensors",
+      "bytes": 7751105712,
+      "sha256": "ec3d4e733a771f61c052fb4856c48b336c55eaf2c65487c2a1faeb9bbda7a343"
+    },
+    "flux-te-q4": {
+      "name": "Qwen3-4B-Q4_K_M.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf",
+      "bytes": 2497281312,
+      "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"
+    },
+    "flux-te-q8": {
+      "name": "Qwen3-4B-Q8_0.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q8_0.gguf",
+      "bytes": 4280405792,
+      "sha256": "eed555233267a33c7e8ee31682762cc7751b3f6d224039086e0e846f05fffa5d"
+    },
+    "flux2-vae": {
+      "name": "flux2-vae.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/2929efe3cdd506c0a430bcfca70a9a8d805cc095/vae/flux2-vae.safetensors",
+      "bytes": 336211292,
+      "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+    }
+  },
+  "models": [
+    {
+      "id": "qwen-turbo",
+      "name": "Qwen-Image 2.1 Turbo",
+      "by": "Alibaba (Tongyi Lab)",
+      "gives": "Best results, in 8 steps. Makes pictures, edits by text, fills, and cuts out by text.",
+      "licence": "Qwen Research License",
+      "licenceUrl": "https://huggingface.co/Qwen/Qwen-Image-2.1/blob/main/LICENSE",
+      "restricted": true,
+      "can": ["generate", "edit", "fill", "cutout"],
+      "parts": {
+        "diffusion": {
+          "q4": "qwen-turbo-q4",
+          "q8": "qwen-turbo-q8",
+          "full": "qwen-turbo-full"
+        },
+        "llm": {
+          "q4": "qwen-te-q4",
+          "q8": "qwen-te-q8"
+        },
+        "llm_vision": "qwen-vision",
+        "vae": "qwen-vae"
+      },
+      "run": {
+        "steps": 8,
+        "fixedSteps": true,
+        "cfg": 1,
+        "sampler": "euler",
+        "align": 32,
+        "args": ["--sigmas", "qwen-image-2.1-turbo"]
+      }
+    },
+    {
+      "id": "qwen",
+      "name": "Qwen-Image 2.1",
+      "by": "Alibaba (Tongyi Lab)",
+      "gives": "The full-length version of the same model: slower, a little finer.",
+      "licence": "Qwen Research License",
+      "licenceUrl": "https://huggingface.co/Qwen/Qwen-Image-2.1/blob/main/LICENSE",
+      "restricted": true,
+      "can": ["generate", "edit", "fill", "cutout"],
+      "parts": {
+        "diffusion": {
+          "q4": "qwen-q4",
+          "q8": "qwen-q8",
+          "full": "qwen-full"
+        },
+        "llm": {
+          "q4": "qwen-te-q4",
+          "q8": "qwen-te-q8"
+        },
+        "llm_vision": "qwen-vision",
+        "vae": "qwen-vae"
+      },
+      "run": {
+        "steps": 20,
+        "cfg": 6,
+        "sampler": "euler",
+        "align": 32,
+        "args": []
+      }
+    },
+    {
+      "id": "flux",
+      "name": "FLUX.2 klein 4B",
+      "by": "Black Forest Labs",
+      "gives": "The fastest: 4 steps. Makes pictures, edits by text and fills.",
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/blob/main/LICENSE.md",
+      "restricted": false,
+      "can": ["generate", "edit", "fill"],
+      "parts": {
+        "diffusion": {
+          "q4": "flux-q4",
+          "q8": "flux-q8",
+          "full": "flux-full"
+        },
+        "llm": {
+          "q4": "flux-te-q4",
+          "q8": "flux-te-q8"
+        },
+        "vae": "flux2-vae"
+      },
+      "run": {
+        "steps": 4,
+        "fixedSteps": true,
+        "cfg": 1,
+        "sampler": "euler",
+        "align": 16,
+        "args": []
+      }
+    },
+    {
+      "id": "moss",
+      "name": "MOSS-Image",
+      "by": "OpenMOSS",
+      "gives": "Makes pictures and edits by text. Made for 50 steps, so it is the slowest here.",
+      "licence": "Apache-2.0",
+      "licenceUrl": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/blob/main/LICENSE",
+      "restricted": false,
+      "can": ["generate", "edit", "fill"],
+      "parts": {
+        "diffusion": {
+          "q4": "moss-q4",
+          "q8": "moss-q8",
+          "full": "moss-full"
+        },
+        "llm": {
+          "q4": "moss-te-q4",
+          "q8": "moss-te-q8"
+        },
+        "llm_vision": "moss-vision",
+        "tokenizer": "moss-tokenizer",
+        "vae": "flux2-vae",
+        "editLora": "moss-edit"
+      },
+      "run": {
+        "steps": 50,
+        "cfg": 3,
+        "sampler": "",
+        "align": 16,
+        "args": []
+      }
+    }
+  ]
+}

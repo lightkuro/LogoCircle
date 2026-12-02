@@ -1,0 +1,100 @@
+# A test bench, started by hand: builds the generative runner (stable-diffusion.cpp) for the
+# processor, downloads one model, and runs real jobs through the desktop app's own command
+# builder (desktop/scripts/gen-smoke.mjs). The pictures and logs are uploaded to look at.
+# There is no graphics card here, so this checks that the commands are right, not how fast they are.
+name: Generative smoke
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to run
+        type: choice
+        options: [flux, qwen-turbo, qwen, moss]
+        default: flux
+      jobs:
+        description: 'Jobs as JSON (empty: the built-in set)'
+        default: ''
+      settings:
+        description: 'Settings as JSON, e.g. {"memory":"cpu"}'
+        default: ''
+      commit:
+        description: 'Runner commit (empty: the one in generative.json, else its newest)'
+        default: ''
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Make room for the models
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+      - name: Which runner
+        id: runner
+        run: |
+          repo=$(node -p "require('./desktop/generative.json').runner.repo")
+          commit="${{ inputs.commit }}"
+          [ -n "$commit" ] || commit=$(node -p "require('./desktop/generative.json').runner.commit")
+          [ -n "$commit" ] || commit=$(git ls-remote "$repo" HEAD | cut -f1)
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Runner: $repo at $commit"
+      - uses: actions/cache@v4
+        id: built
+        with:
+          path: runner
+          key: sdcpp-cpu-${{ runner.os }}-${{ steps.runner.outputs.commit }}
+      - name: Build the runner
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          git clone --recursive "${{ steps.runner.outputs.repo }}" sdcpp
+          git -C sdcpp checkout "${{ steps.runner.outputs.commit }}"
+          git -C sdcpp submodule update --init --recursive
+          cmake -S sdcpp -B sdcpp/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build sdcpp/build --config Release -j 4
+          mkdir -p runner
+          cp sdcpp/build/bin/sd-cli runner/
+          ls -la sdcpp/build/bin
+      - name: What the runner accepts
+        run: |
+          mkdir -p out
+          echo "${{ steps.runner.outputs.commit }}" > out/runner-commit.txt
+          ./runner/sd-cli -h > out/help.txt 2>&1 || true
+          wc -l out/help.txt
+      - name: Test pictures
+        run: |
+          pip install --quiet pillow
+          curl -sSL -A "photocircle-mix-smoke/1.0 (test script)" -o woman.jpg "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3c/Woman_with_hat_in_red_dress%2C_North_Beach_SF.jpg/1280px-Woman_with_hat_in_red_dress%2C_North_Beach_SF.jpg" || curl -sSL -A "photocircle-mix-smoke/1.0 (test script)" -o woman.jpg "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3c/Woman_with_hat_in_red_dress%2C_North_Beach_SF.jpg/1280px-Woman_with_hat_in_red_dress%2C_North_Beach_SF.jpg"
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          im = Image.open('woman.jpg').convert('RGB').resize((640, 482)).crop((0, 0, 640, 480))
+          im.save('out/photo.png')
+          box = (352, 232, 408, 308)  # the traffic cone
+          marked = im.convert('RGBA')
+          over = Image.new('RGBA', im.size, (0, 0, 0, 0))
+          d = ImageDraw.Draw(over)
+          d.rectangle(box, fill=(255, 0, 0, 110), outline=(255, 0, 0, 255), width=3)
+          Image.alpha_composite(marked, over).convert('RGB').save('out/marked.png')
+          blank = im.copy()
+          ImageDraw.Draw(blank).rectangle(box, fill=(128, 128, 128))
+          blank.save('out/blank.png')
+          PY
+      - name: Run the jobs
+        run: |
+          node desktop/scripts/gen-smoke.mjs --runner "$PWD/runner/sd-cli" --models "$PWD/models" --out "$PWD/out" --model "${{ inputs.model }}" \
+            --photo "$PWD/out/photo.png" --marked "$PWD/out/marked.png" --blank "$PWD/out/blank.png" \
+            ${JOBS:+--jobs "$JOBS"} ${SETTINGS:+--settings "$SETTINGS"}
+        env:
+          JOBS: ${{ inputs.jobs }}
+          SETTINGS: ${{ inputs.settings }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generative-smoke-${{ inputs.model }}
+          path: out

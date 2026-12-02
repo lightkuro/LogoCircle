@@ -186,3 +186,12 @@
 .pcx-list > .pmm-setting {
   margin: 6px 0;
 }
+/* Nothing in here may be wider than the sheet. */
+.pcx-list,
+.pcx-advanced {
+  width: 100%;
+  min-width: 0;
+}
+.pcx-list .pmm-setting > span:first-child {
+  min-width: 0;
+}

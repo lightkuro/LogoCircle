@@ -365,7 +365,7 @@ async function generative(page) {
   check(true, 'another precision is another download');
   await advanced.getByRole('radiogroup', { name: 'Model precision' }).getByRole('radio', { name: '4-bit' }).click();
   await page.getByRole('button', { name: 'Remove FLUX.2 klein 4B' }).waitFor();
-  await advanced.getByRole('radiogroup', { name: 'How models use memory' }).getByRole('radio', { name: 'All on the card' }).click();
+  await advanced.getByLabel('How models use memory').selectOption('card');
   await advanced.getByLabel('Processor threads').fill('3');
   await advanced.getByLabel('Processor threads').blur();
   await page.waitForFunction(async () => (await (await fetch('/_native/gen')).json()).settings.threads === 3);
@@ -447,7 +447,10 @@ async function generative(page) {
   run = runs().at(-1);
   const filled = (await layers()).at(-1).src;
   const [inside, outside] = [await photoColour(page, filled, 0.5, 0.5), await photoColour(page, filled, 0.15, 0.2)];
-  check(inside[1] > 150 && inside[0] < 90 && outside.every((v, i) => Math.abs(v - turned[i]) <= 3), `Fill takes the marked part from the model and leaves the rest (inside ${inside}, outside ${outside})`);
+  check(
+    inside[1] > 150 && inside[0] < 90 && outside.every((v, i) => Math.abs(v - turned[i]) <= 3),
+    `Fill takes the marked part from the model and leaves the rest (inside ${inside}, outside ${outside})`,
+  );
   check(/Inside the red marked area, put: a green ball/.test(argAfter(run, '-p')), 'and passes the words on');
   await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).click();
 
@@ -516,7 +519,8 @@ async function main() {
     check((await row(page, 'smart-fill').textContent()).includes('208 MB'), 'Smart fill is the full-precision file here (208 MB)');
     check((await row(page, 'subject-fine').textContent()).includes('7 GB'), 'Fine cut-out says how much memory it needs');
     check(
-      (await page.getByRole('region', { name: 'Extra tools' }).textContent()).includes('on this computer') && !(await page.getByRole('region', { name: 'Extra tools' }).textContent()).includes('runtime'),
+      (await page.getByRole('region', { name: 'Extra tools' }).textContent()).includes('on this computer') &&
+        !(await page.getByRole('region', { name: 'Extra tools' }).textContent()).includes('runtime'),
       'says downloads are kept on this computer, with no runtime to fetch',
     );
     check((await page.getByRole('radiogroup', { name: 'Auto cut-out method' }).getByRole('radio').count()) === 3, 'Auto cut-out has three ways');

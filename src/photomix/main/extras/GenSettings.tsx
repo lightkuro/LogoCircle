@@ -152,6 +152,14 @@ function NumberBox({ label, value, min, max, step = 1, disabled, onSave }: { lab
   );
 }
 
+/** What each way of using memory means, said under the choice. */
+const MEMORY_NOTES: Record<Settings['memory'], string> = {
+  fit: 'One part on the graphics card at a time; whatever does not fit waits in system memory. Works on 6 GB cards.',
+  card: 'No offloading: every part stays on the graphics card. Fastest, but all of it must fit there at once.',
+  'encoder-cpu': 'The text encoder runs on the processor; the rest runs on the graphics card.',
+  cpu: 'No graphics card at all. Very slow.',
+};
+
 function Advanced({ status, change, refresh }: { status: GenStatus; change: (c: Partial<Settings>) => void; refresh: () => void }) {
   const s = status.settings;
   const installed = status.models.filter((m) => m.installed);
@@ -161,22 +169,18 @@ function Advanced({ status, change, refresh }: { status: GenStatus; change: (c: 
   return (
     <details className="pcx-advanced" data-testid="gen-advanced">
       <summary>Advanced</summary>
-      <div className="pmm-setting" data-wide="">
-        <span>Memory</span>
-        <Segmented<Settings['memory']>
-          label="How models use memory"
-          value={s.memory}
-          onChange={(memory) => change({ memory })}
-          options={[
-            { value: 'fit', label: 'Fit in memory', tip: 'One part on the graphics card at a time; the rest waits in system memory. Works on 6 GB cards' },
-            { value: 'card', label: 'All on the card', tip: 'No offloading: fastest, but every part must fit on the graphics card at once' },
-            { value: 'encoder-cpu', label: 'Encoder on processor', tip: 'The text encoder runs on the processor, the rest on the card' },
-            { value: 'cpu', label: 'Processor only', tip: 'No graphics card. Very slow' },
-          ]}
-        />
-      </div>
       <div className="pmm-setting">
-        <span>Graphics memory to use (GB, 0 = all that is free)</span>
+        <span>Memory</span>
+        <select className="pcx-input" data-long="" aria-label="How models use memory" value={s.memory} onChange={(e) => change({ memory: e.target.value as Settings['memory'] })}>
+          <option value="fit">Fit in memory</option>
+          <option value="card">All on the card</option>
+          <option value="encoder-cpu">Encoder on processor</option>
+          <option value="cpu">Processor only</option>
+        </select>
+      </div>
+      <p className="pcx-note">{MEMORY_NOTES[s.memory]}</p>
+      <div className="pmm-setting">
+        <span>Graphics memory to use, GB (0: all that is free)</span>
         <NumberBox label="Graphics memory to use, in gigabytes" value={s.maxVram} min={0} max={256} step={0.5} onSave={(maxVram) => change({ maxVram })} />
       </div>
       <div className="pmm-setting">
@@ -219,7 +223,7 @@ function Advanced({ status, change, refresh }: { status: GenStatus; change: (c: 
         />
       </div>
       <div className="pmm-setting">
-        <span>Processor threads (0 = automatic)</span>
+        <span>Processor threads (0: automatic)</span>
         <NumberBox label="Processor threads" value={s.threads} min={0} max={256} onSave={(threads) => change({ threads })} />
       </div>
       {installed.map((m) => (

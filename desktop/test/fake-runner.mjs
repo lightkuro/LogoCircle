@@ -97,11 +97,14 @@ if (/FAIL/.test(words)) {
   console.error('[ERROR] ggml_extend.hpp - failed to allocate buffer: out of memory');
   process.exit(1);
 }
+// As the real runner does: a bar of the same length before sampling (reading the picture in tiles), then the sampling itself.
+if (refs.length) for (let i = 1; i <= steps; i++) process.stdout.write(`\r  |${'='.repeat(i)}| ${i}/${steps} - 0.01s/it`);
+console.log('\n[I] sampling started: method=euler, steps=' + steps);
 for (let i = 1; i <= steps; i++) {
   await sleep(/SLOW/.test(words) ? 1000 : Math.min(60, 500 / steps));
   process.stdout.write(`\r  |${'='.repeat(i)}${' '.repeat(steps - i)}| ${i}/${steps} - 0.10s/it`);
 }
-console.log('\n[INFO ] decoding');
+console.log('\n[I] sampling completed, taking 0.5s');
 
 const out = Buffer.alloc(W * H * 4);
 const from = refs.length ? decode(refs[0]) : null;

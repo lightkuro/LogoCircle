@@ -434,6 +434,17 @@ async function generative(page) {
   await chip(page, 'Generative').click();
   await page.locator('.pmm-panel').getByLabel('What goes there').fill('a green ball');
   await page.evaluate(() => window.__pcm.set({ brush: 30 }));
+  // The panel grew a row, so the picture re-fits: wait until it has stopped moving before working out where to click.
+  await page.waitForFunction(
+    () => {
+      const v = JSON.stringify(window.__pcm.mix().view);
+      const same = window.__steady?.v === v;
+      if (!same) window.__steady = { v, at: performance.now() };
+      return same && performance.now() - window.__steady.at > 600;
+    },
+    null,
+    { polling: 100, timeout: 15000 },
+  );
   const a = await layerPoint(page, id, 0.45, 0.5);
   const b = await layerPoint(page, id, 0.55, 0.5);
   await page.mouse.move(a.x, a.y);

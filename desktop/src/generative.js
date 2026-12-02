@@ -248,12 +248,27 @@ export function createGenerative({ doc, folder, stateFile, runner, work, fetch, 
         });
         current.child = child;
         let log = `${runner} ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}\n\n`;
+        // The runner says when sampling starts and ends. Reading a picture in and writing one out
+        // in tiles print the same kind of bar, so bars only count between those two lines (or, if a
+        // future runner words them differently and neither is ever seen, any bar counts).
+        let phase = 'unknown';
         const take = (chunk) => {
           const text = String(chunk);
           if (log.length < 2_000_000) log += text;
           for (const line of text.split(/[\r\n]+/)) {
+            if (/sampling started/.test(line)) {
+              phase = 'sampling';
+              current.stage = 'steps';
+              current.fraction = 0;
+            } else if (/sampling completed/.test(line)) {
+              phase = 'done';
+              current.stage = 'finishing';
+              current.fraction = 1;
+            }
+            if (phase === 'done') continue;
             const p = progressOf(line, steps);
-            if (p === null) continue;
+            // Before the runner has said that sampling started, a bar may belong to something else: never go back on it.
+            if (p === null || (phase === 'unknown' && p < current.fraction)) continue;
             current.stage = p >= 1 ? 'finishing' : 'steps';
             current.fraction = p;
           }

@@ -4,7 +4,7 @@
 //
 //   no picture given         → a flat blue picture of the size asked for
 //   "…RGBA image…" (cut out) → the picture given, see-through outside a circle in the middle
-//   "…red marked area…" or "…flat grey areas…" (fill, expand) → flat green
+//   "…red marked area…" or "…flat grey areas…" (fill, expand) → the picture given, green where it was marked
 //   any other edit           → the picture given, with its colours inverted
 //   words with FAIL          → fails, saying it ran out of memory
 //   words with SLOW          → takes a second per step (to test Stop)
@@ -114,8 +114,12 @@ for (let y = 0; y < H; y++) {
       if (/RGBA image with transparency/.test(words)) {
         const inside = ((x - W / 2) / (W * 0.3)) ** 2 + ((y - H / 2) / (H * 0.3)) ** 2 <= 1;
         px = [from.px[s], from.px[s + 1], from.px[s + 2], inside ? 255 : 0];
-      } else if (/red marked area|flat grey areas/.test(words)) px = [0, 200, 0, 255];
-      else px = [255 - from.px[s], 255 - from.px[s + 1], 255 - from.px[s + 2], 255];
+      } else if (/red marked area|flat grey areas/.test(words)) {
+        // As a real model does: the marked part is made anew (green here), the rest comes back as it was.
+        const [r, g, b] = [from.px[s], from.px[s + 1], from.px[s + 2]];
+        const marked = /red marked area/.test(words) ? r > 200 && g < 110 && b < 110 : Math.abs(r - 128) < 3 && Math.abs(g - 128) < 3 && Math.abs(b - 128) < 3;
+        px = marked ? [0, 200, 0, 255] : [r, g, b, 255];
+      } else px = [255 - from.px[s], 255 - from.px[s + 1], 255 - from.px[s + 2], 255];
     }
     out.set(px, o);
   }

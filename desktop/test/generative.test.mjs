@@ -46,7 +46,7 @@ test('the default download of each model is what the app says it is', () => {
 
 test('by default a job is run to fit a small graphics card', () => {
   const args = buildArgs(model('qwen-turbo'), gen, {}, pathOf);
-  assert.ok(args.includes('--offload-to-cpu'));
+  assert.ok(args.includes('--offload-to-cpu') && args.includes('--vae-tiling'));
   assert.equal(after(args, '--auto-fit'), 'on');
   assert.ok(!args.includes('--max-vram'));
   assert.equal(after(args, '--diffusion-model'), '/m/qwen-image-2.1-turbo-Q4_K_M.gguf');
@@ -121,4 +121,8 @@ test('progress is read from the step counter, not from other numbers', () => {
   assert.equal(progressOf('loading tensors 120/1933', 8), null);
   assert.equal(progressOf('[INFO ] flux compute buffer size: 650.00 MB', 8), null);
   assert.equal(progressOf('saved to /tmp/2026/12/01/out.png', 8), null);
+  // Lines from a real run of FLUX.2 klein (4 steps).
+  assert.equal(progressOf('  |============>                                     | 1/4 - 137.59s/it - ETA 06:52', 4), 0.25);
+  assert.equal(progressOf('[V] conditioning cache stored (1/4) --- conditioning_cache.h:131', 4), null);
+  assert.equal(progressOf('  |##################################################| 140/140 - 946.43MB/s', 4), null);
 });

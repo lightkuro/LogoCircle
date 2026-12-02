@@ -76,7 +76,8 @@ const memoryArgs = (s) => {
   if (s.memory === 'card') return ['--auto-fit', 'off'];
   if (s.memory === 'encoder-cpu') return ['--backend', 'te=cpu', '--auto-fit', 'on', ...cap];
   if (s.memory === 'cpu') return ['--backend', 'cpu'];
-  return ['--offload-to-cpu', '--auto-fit', 'on', ...cap];
+  // Decoding the finished picture in tiles keeps that last step small too (it needs gigabytes otherwise).
+  return ['--offload-to-cpu', '--auto-fit', 'on', '--vae-tiling', ...cap];
 };
 
 /**
@@ -116,9 +117,9 @@ export function buildArgs(model, job, settings, pathOf) {
   return args;
 }
 
-/** Progress from a line of the runner's output: sampling prints `step/steps`. Null for any other line. */
+/** Progress from a line of the runner's output: sampling prints a bar ending `| step/steps - …`. Null for any other line. */
 export function progressOf(line, steps) {
-  const m = /(?:^|[^\d/])(\d+)\/(\d+)(?:[^\d/]|$)/.exec(line);
+  const m = /\|\s*(\d+)\/(\d+)\s+-/.exec(line);
   if (!m) return null;
   const [at, of] = [Number(m[1]), Number(m[2])];
   if (of !== steps || at > of) return null;

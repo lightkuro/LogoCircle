@@ -2,7 +2,7 @@
   "about": "The generative models the desktop app can download, and how each is run. Files are pinned by exact address (a commit hash is in it), size and SHA-256. Models that share a file (a text encoder, a decoder) download it once.",
   "runner": {
     "repo": "https://github.com/leejet/stable-diffusion.cpp",
-    "commit": "",
+    "commit": "f93d45bb33bccf15ccfd8df63202b63431c7dc83",
     "licence": "MIT"
   },
   "files": {

@@ -2,7 +2,7 @@
  * Which way each tool works. The built-in ways are always there; a downloaded tool takes over
  * once it is installed and chosen in Settings. Nothing of the downloads is loaded unless one is chosen.
  */
-import { genReport } from './actions';
+import { genReport, genStart } from './actions';
 import { DESKTOP } from './desktop';
 import { fillProvider } from './extra';
 import { mix, useMix, type Method } from './store';
@@ -27,7 +27,7 @@ export async function syncTools(): Promise<void> {
   // Generative fill (desktop app, turned on in the Fill or Crop panel) takes over from the other ways while it is on.
   const generative = DESKTOP && s.gen && s.genFill;
   const byWords = (expand: boolean) => async (image: ImageData, hole: Uint8Array) => {
-    const gen = await import('../extras/gen');
+    const gen = await genStart();
     return gen.fillByWords(image, hole, mix().genPrompt, genReport(expand ? 'Expanding…' : 'Filling…'), expand);
   };
   if (s.autoMethod === 'built-in' && s.fillMethod === 'built-in' && s.expandMethod === 'built-in') {

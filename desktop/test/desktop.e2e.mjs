@@ -187,6 +187,15 @@ async function launch(source) {
   return { app, page, errors };
 }
 
+/** Wait until `test()` says yes. (Playwright's own waitForFunction does not wait for an async test.) */
+async function until(test, timeout = 30000) {
+  const end = Date.now() + timeout;
+  while (!(await test())) {
+    if (Date.now() > end) throw new Error('waited too long');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 const snap = (page, name) => page.screenshot({ path: join(shots, `${name}.png`) });
 const settle = (page, ms = 350) => page.waitForTimeout(ms);
 const native = (page, path, method = 'GET') => page.evaluate(async ([path, method]) => (await fetch(`/_native/${path}`, { method })).json(), [path, method]);
@@ -368,7 +377,7 @@ async function generative(page) {
   await advanced.getByLabel('How models use memory').selectOption('card');
   await advanced.getByLabel('Processor threads').fill('3');
   await advanced.getByLabel('Processor threads').blur();
-  await page.waitForFunction(async () => (await (await fetch('/_native/gen')).json()).settings.threads === 3);
+  await until(async () => (await native(page, 'gen')).settings.threads === 3);
   check(
     (await advanced.getByLabel('Qwen-Image 2.1 Turbo: steps').isDisabled()) && !(await advanced.getByLabel('FLUX.2 klein 4B: guidance').isDisabled()),
     'Advanced has each installed model’s steps and guidance (fixed where the model fixes them)',
@@ -419,12 +428,20 @@ async function generative(page) {
   await page.waitForFunction(() => /Not enough memory/.test(document.querySelector('.pmm-msg')?.textContent ?? ''), null, { timeout: 30000 });
   check((await layers()).at(-1).src === kept && !(await page.evaluate(() => window.__pcm.mix().busy)), 'when the model runs out of memory the app says so and changes nothing');
 
-  // Stop ends a job early.
+  // Stop ends a job: in its first moment, before the model has even been started, and in the middle of its steps.
+  const jobsBefore = runs().length;
   await panel.getByLabel('What to make').fill('SLOW picture');
   await panel.getByRole('button', { name: 'Generate' }).click();
   await page.locator('.pmm-msg').getByRole('button', { name: 'Stop' }).click({ timeout: 30000 });
   await page.waitForFunction(() => !window.__pcm.mix().busy, null, { timeout: 30000 });
-  check((await layers()).at(-1).src === kept && (await native(page, 'gen/progress')).running === false, 'Stop ends it');
+  await settle(page, 1500);
+  check((await layers()).at(-1).src === kept && (await native(page, 'gen/progress')).running === false && runs().length === jobsBefore, 'Stop pressed at once means the model is never started');
+  await panel.getByRole('button', { name: 'Generate' }).click();
+  await until(async () => (await native(page, 'gen/progress')).stage === 'steps');
+  await page.locator('.pmm-msg').getByRole('button', { name: 'Stop' }).click();
+  await page.waitForFunction(() => !window.__pcm.mix().busy, null, { timeout: 30000 });
+  const after = { same: (await layers()).at(-1).src === kept, running: (await native(page, 'gen/progress')).running, jobs: runs().length - jobsBefore };
+  check(after.same && after.running === false && after.jobs === 1, `Stop pressed part-way ends it (${JSON.stringify(after)})`);
   await panel.getByRole('button', { name: 'Done' }).click();
 
   // Fill with words: only the marked part changes.

@@ -67,6 +67,8 @@ export function createGenerative({ doc, folder, stateFile, runner, work, fetch, 
   const failed = new Map();
   /** The job that is running, if any. */
   let job = null;
+  /** Jobs that were stopped before they got here: Stop can be pressed while the request is still on its way. */
+  const stoppedEarly = new Set();
 
   function fetchFile(id, signal, onBytes) {
     const running = fetching.get(id);
@@ -218,13 +220,14 @@ export function createGenerative({ doc, folder, stateFile, runner, work, fetch, 
      * Run one job: `{ kind, prompt, width, height, seed }` with the pictures to edit as PNG bytes
      * in `refs`. Answers the PNG the model made. One job at a time.
      */
-    async run(id, request, refs) {
+    async run(id, request, refs, ticket = '') {
       const model = find(id);
+      if (ticket && stoppedEarly.delete(ticket)) throw new ModelError('cancelled', 'Stopped.');
       if (job) throw new ModelError('failed', 'Another picture is still being made. Wait for it, or stop it.');
       if (!existsSync(runner)) throw new ModelError('failed', 'This build of the app has no generative runner.');
       for (const file of filesOf(model, state.settings)) if (!(await have(file))) throw new ModelError('not-installed', `${model.name} is not downloaded for these settings. Download it in Settings.`);
       if (request.kind === 'edit' && refs.length === 0) throw new ModelError('failed', 'There is no picture to edit.');
-      const current = { stage: 'loading', fraction: 0, started: Date.now(), stopped: false, child: null };
+      const current = { ticket, stage: 'loading', fraction: 0, started: Date.now(), stopped: false, child: null };
       job = current;
       const dir = path.join(work, 'job');
       try {
@@ -238,6 +241,8 @@ export function createGenerative({ doc, folder, stateFile, runner, work, fetch, 
         const out = path.join(dir, 'out.png');
         const args = buildArgs(model, { ...request, refs: paths, out }, state.settings, pathOf);
         const steps = Number(args[args.indexOf('--steps') + 1]);
+        // (Stop may have come while the pictures were being written.)
+        if (current.stopped) throw new ModelError('cancelled', 'Stopped.');
         // (Tests stand a script in for the runner; the app runs it as plain Node.)
         const script = /\.m?js$/.test(runner);
         const child = spawn(script ? process.execPath : runner, script ? [runner, ...args] : args, {
@@ -303,11 +308,20 @@ export function createGenerative({ doc, folder, stateFile, runner, work, fetch, 
       return { running: true, stage: job.stage, fraction: job.fraction, seconds: Math.round((Date.now() - job.started) / 1000) };
     },
 
-    /** Stop the running job. */
-    stop() {
-      if (!job) return;
-      job.stopped = true;
-      job.child?.kill();
+    /**
+     * Stop a job. `ticket` names it (the editor makes one up per job), so a Stop that gets here
+     * before its job does is remembered and the job never starts. Without a ticket: whatever runs.
+     */
+    stop(ticket = '') {
+      if (job && (!ticket || job.ticket === ticket)) {
+        job.stopped = true;
+        job.child?.kill();
+        return;
+      }
+      if (!ticket) return;
+      stoppedEarly.add(ticket);
+      // Forgotten after a while, in case its job never comes.
+      setTimeout(() => stoppedEarly.delete(ticket), 60_000).unref?.();
     },
   };
 }

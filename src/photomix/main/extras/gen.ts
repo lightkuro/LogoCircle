@@ -73,7 +73,24 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 export const genStatus = (): Promise<GenStatus> => nativeGet<GenStatus>('gen');
 export const genRemove = (id: string): Promise<unknown> => nativePost(`gen/remove?id=${encodeURIComponent(id)}`);
 export const genTidy = (): Promise<unknown> => nativePost('gen/tidy');
-export const genStop = (): Promise<unknown> => nativePost('gen/stop');
+
+/** The job this page has running (or is about to send), and whether Stop was pressed for the work in hand. */
+let ticket = '';
+let stopAsked = false;
+
+/** Call when a piece of work starts (one press of Generate, Fill, Cut out), so an old Stop does not end it. */
+export function genFresh(): void {
+  stopAsked = false;
+}
+
+/**
+ * Stop the work in hand. Safe at any moment: before the job is sent it is never sent; while it
+ * is on its way the app is told its ticket and refuses it; while it runs it is ended.
+ */
+export function genStop(): Promise<unknown> {
+  stopAsked = true;
+  return ticket ? nativePost(`gen/stop?job=${ticket}`) : Promise.resolve();
+}
 export const genOpenLog = (): Promise<unknown> => nativePost('gen/log');
 
 async function failure(res: Response): Promise<never> {
@@ -129,6 +146,10 @@ interface Job {
 
 /** Run one job and return the PNG the model made. `onProgress` hears how it is going, about twice a second. */
 export async function genRun(model: string, job: Job, refs: Blob[], onProgress?: (p: GenProgress) => void): Promise<Blob> {
+  const stopped = (): ExtrasError => new ExtrasError('cancelled', 'Stopped.');
+  if (stopAsked) throw stopped();
+  const mine = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  ticket = mine;
   const parts = await Promise.all(refs.map((b) => b.arrayBuffer()));
   const head = new TextEncoder().encode(JSON.stringify({ ...job, refs: parts.map((p) => p.byteLength) }));
   const body = new Uint8Array(4 + head.length + parts.reduce((n, p) => n + p.byteLength, 0));
@@ -149,11 +170,13 @@ export async function genRun(model: string, job: Job, refs: Blob[], onProgress?:
     }
   })();
   try {
-    const res = await fetch(`/_native/gen/run?id=${encodeURIComponent(model)}`, { method: 'POST', body, cache: 'no-store' });
+    if (stopAsked) throw stopped();
+    const res = await fetch(`/_native/gen/run?id=${encodeURIComponent(model)}&job=${mine}`, { method: 'POST', body, cache: 'no-store' });
     if (!res.ok) await failure(res);
     return await res.blob();
   } finally {
     done = true;
+    if (ticket === mine) ticket = '';
   }
 }
 

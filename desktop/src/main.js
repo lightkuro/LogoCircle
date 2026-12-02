@@ -122,7 +122,7 @@ function readJob(body) {
 }
 
 /** The generative tools: `gen` and everything under `gen/`. */
-async function gen(request, name, id) {
+async function gen(request, name, id, ticket) {
   const posted = request.method === 'POST';
   if (name === 'gen' && !posted) return json(await generative.status());
   if (name === 'gen/progress' && !posted) return json(generative.progress());
@@ -132,14 +132,14 @@ async function gen(request, name, id) {
   if (name === 'gen/cancel') return (generative.cancel(id), json({}));
   if (name === 'gen/remove') return (await generative.remove(id), json({}));
   if (name === 'gen/tidy') return (await generative.tidy(), json({}));
-  if (name === 'gen/stop') return (generative.stop(), json({}));
+  if (name === 'gen/stop') return (generative.stop(ticket), json({}));
   if (name === 'gen/log') {
     if (!process.env.PCM_NO_EXTERNAL) void shell.openPath(generative.logFile);
     return json({ file: generative.logFile });
   }
   if (name === 'gen/run') {
     const { request: job, refs } = readJob(await request.arrayBuffer());
-    const out = await generative.run(id, job, refs);
+    const out = await generative.run(id, job, refs, ticket);
     return new Response(out.png, { headers: { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-gen-info': JSON.stringify({ seconds: out.seconds }) } });
   }
   return json({ code: 'failed', error: 'Not found.' }, 404);
@@ -149,7 +149,7 @@ async function native(request, url) {
   const name = url.pathname.slice('/_native/'.length);
   const id = url.searchParams.get('id') ?? '';
   const posted = request.method === 'POST';
-  if (name === 'gen' || name.startsWith('gen/')) return gen(request, name, id);
+  if (name === 'gen' || name.startsWith('gen/')) return gen(request, name, id, url.searchParams.get('job') ?? '');
   if (name === 'info' && !posted)
     return json({ version: app.getVersion(), platform: process.platform, threads: THREADS, memoryGb: Math.round(os.totalmem() / 2 ** 30), folder: models.folder, lastRun });
   if (name === 'packs' && !posted) return json(await models.status());

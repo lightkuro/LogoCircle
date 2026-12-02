@@ -61,6 +61,7 @@ import {
   fitLayer,
   flipLayer,
   genReport,
+  genStart,
   pastePhoto,
   prepareAi,
   release,
@@ -233,7 +234,7 @@ function CutWords() {
   const busy = useMix((s) => !!s.busy);
   const go = (): void => {
     if (busy) return;
-    stageApi.cutWith(async (image) => (await import('../extras/gen')).cutoutByWords(image, words, genReport('Cutting out…')));
+    stageApi.cutWith(async (image) => (await genStart()).cutoutByWords(image, words, genReport('Cutting out…')));
   };
   return (
     <Row>

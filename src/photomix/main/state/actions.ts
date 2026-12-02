@@ -282,8 +282,24 @@ export async function addPhotos(files: Blob[]): Promise<void> {
 
 // --- Generative (desktop app) ----------------------------------------------------------------------
 
-/** Stops the model that is running. */
-const stopGen = (): void => void import('../extras/gen').then((g) => g.genStop()).catch(() => undefined);
+/** Stop was pressed for the work in hand (it may come before the generative code has even loaded). */
+let stopAsked = false;
+
+/** Stops the generative work in hand, whatever stage it has reached. */
+const stopGen = (): void => {
+  stopAsked = true;
+  void import('../extras/gen').then((g) => g.genStop()).catch(() => undefined);
+};
+
+/** Call when a piece of generative work starts, so a Stop pressed for earlier work does not end this one. */
+export async function genStart(): Promise<typeof import('../extras/gen')> {
+  stopAsked = false;
+  const g = await import('../extras/gen');
+  g.genFresh();
+  // (Stop pressed while that was loading.)
+  if (stopAsked) void g.genStop();
+  return g;
+}
 
 /**
  * What to show while a model works: `what` with a bar once it is stepping, and a Stop button
@@ -302,7 +318,7 @@ async function withGen(work: (g: typeof import('../extras/gen')) => Promise<void
   if (mix().busy) return;
   set({ busy: { text: 'Starting…', stop: stopGen } });
   try {
-    await work(await import('../extras/gen'));
+    await work(await genStart());
   } catch (err) {
     if ((err as { code?: string }).code !== 'cancelled')
       notify(err instanceof Error && (err as { code?: string }).code ? err.message : 'That did not work. The log in Settings › Generative › Advanced says why.');

@@ -11,6 +11,25 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.26',
+    date: '2 Dec 2026',
+    changes: [
+      'PhotoCircle Mix: Move only moves the layer that is picked; tap another layer to pick it. Select picks without moving, and the mode button flips between Pan and the mode before it',
+      'On a phone a tool takes the place of the bar of tools, so the picture has more room. Done brings the bar back, and Settings can keep it there. Move and Pan are beside the layers, and Pan works inside a tool',
+      'In a tool, the checkerboard button beside the layers shows the picked layer on its own or with the rest of the picture',
+      'A phone on its side: panels stay on the screen, and the picture gets the room beside them',
+      'Hold a finger on the picture, a layer or a tool for its menu. Long menus are short now: the rest folds out',
+      'Crop trims the picked layer. Canvas size, in More, trims or resizes the whole picture: drag the corners or type a size',
+      'Layers: drag one up or down the strip to reorder. Merge down makes two layers one',
+      'Text and shapes can have a border, with its own color and a thickness in pixels',
+      'Fill has a Smart way (tap a thing to remove it), and the brush in Cut has a feather',
+      'Rows of choices show a page at a time on same-size buttons: swipe, or use the arrows. Settings can bring the sliding rows back. Shapes are shown as shapes',
+      'Smaller panels, with a plus for Keep and a minus for Remove, and short hints that name the tool in hand',
+      'The knob that turns a layer no longer looks like the corners that resize it, in LogoCircle too',
+      'Save picture starts at 100% quality',
+    ],
+  },
+  {
     version: '1.25',
     date: '2 Dec 2026',
     changes: [

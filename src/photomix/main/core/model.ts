@@ -30,6 +30,15 @@ export interface LookRef {
   amount: number;
 }
 
+/** A line round the edge of text or a shape. `width` is in the pixels of the layer's own picture. */
+export interface BorderSpec {
+  color: string;
+  width: number;
+}
+
+/** The widest border, in the pixels of the layer's own picture. */
+export const MAX_BORDER = 60;
+
 /** Words set in a font. The layer's picture is drawn from this, and drawn again when it changes. */
 export interface TextSpec {
   content: string;
@@ -37,6 +46,7 @@ export interface TextSpec {
   font: string;
   color: string;
   align: 'left' | 'center' | 'right';
+  border?: BorderSpec;
 }
 
 export const SHAPES = ['rect', 'round', 'ellipse', 'triangle', 'star', 'heart', 'arrow', 'line'] as const;
@@ -46,6 +56,7 @@ export type ShapeType = (typeof SHAPES)[number];
 export interface ShapeSpec {
   type: ShapeType;
   color: string;
+  border?: BorderSpec;
 }
 
 export interface Layer {
@@ -298,8 +309,25 @@ export function setCrop(doc: Doc, r: Rect | null): Doc {
   return { ...doc, crop: whole ? null : c, updatedAt: Date.now() };
 }
 
+export const MAX_CANVAS = 8000;
+
+/**
+ * Make the canvas exactly `w` by `h`, about the middle of what is kept now. It can end up
+ * larger than before (more room round the picture) or smaller; no layer is changed, only moved
+ * to where the new corner is.
+ */
+export function resizeCanvas(doc: Doc, w: number, h: number): Doc {
+  const box = cropRect(doc);
+  const nw = Math.max(MIN_CROP, Math.min(MAX_CANVAS, Math.round(w)));
+  const nh = Math.max(MIN_CROP, Math.min(MAX_CANVAS, Math.round(h)));
+  if (!doc.crop && nw === doc.w && nh === doc.h) return doc;
+  const dx = Math.round(box.x + box.w / 2 - nw / 2);
+  const dy = Math.round(box.y + box.h / 2 - nh / 2);
+  return { ...doc, w: nw, h: nh, crop: null, layers: doc.layers.map((l) => ({ ...l, x: l.x - dx, y: l.y - dy })), updatedAt: Date.now() };
+}
+
 /** The largest crop of a given shape (width / height) that fits, centred on the current one. */
-export function cropToAspect(doc: Doc, aspect: number): Rect {
+export function cropToAspect(doc: Pick<Doc, 'w' | 'h' | 'crop'>, aspect: number): Rect {
   const cur = cropRect(doc);
   const cx = cur.x + cur.w / 2;
   const cy = cur.y + cur.h / 2;
@@ -392,11 +420,16 @@ const str = (v: unknown, fallback: string): string => (typeof v === 'string' ? v
 function readDrawn(l: Record<string, unknown>): { text?: TextSpec; shape?: ShapeSpec } {
   const t = l.text && typeof l.text === 'object' ? (l.text as Record<string, unknown>) : null;
   const s = l.shape && typeof l.shape === 'object' ? (l.shape as Record<string, unknown>) : null;
+  const border = (from: Record<string, unknown>): { border?: BorderSpec } => {
+    const b = from.border && typeof from.border === 'object' ? (from.border as Record<string, unknown>) : null;
+    const width = b ? Math.min(MAX_BORDER, num(b.width, 0)) : 0;
+    return b && width > 0 ? { border: { color: str(b.color, '#111113'), width } } : {};
+  };
   if (l.kind === 'text' && t) {
     const align = t.align === 'left' || t.align === 'right' ? t.align : 'center';
-    return { text: { content: str(t.content, 'Text'), font: str(t.font, 'poppins'), color: str(t.color, '#ffffff'), align } };
+    return { text: { content: str(t.content, 'Text'), font: str(t.font, 'poppins'), color: str(t.color, '#ffffff'), align, ...border(t) } };
   }
-  if (l.kind === 'shape' && s) return { shape: { type: SHAPES.includes(s.type as ShapeType) ? (s.type as ShapeType) : 'rect', color: str(s.color, '#ffffff') } };
+  if (l.kind === 'shape' && s) return { shape: { type: SHAPES.includes(s.type as ShapeType) ? (s.type as ShapeType) : 'rect', color: str(s.color, '#ffffff'), ...border(s) } };
   return {};
 }
 

@@ -22,14 +22,17 @@ interface Prefs {
 const PREFS = 'pcm.export';
 function readPrefs(): Prefs {
   try {
-    const p = JSON.parse(localStorage.getItem(PREFS) ?? '{}') as Partial<Prefs>;
+    const p = JSON.parse(localStorage.getItem(PREFS) ?? '{}') as Partial<Prefs> & { v?: number };
+    // Best quality unless a lower one was chosen. The default used to be 90%, and was kept along with any
+    // other choice: a 90% from then was never picked by anyone, so it counts as "not chosen".
+    const chosen = typeof p.quality === 'number' && !(p.v !== 2 && p.quality === 0.9);
     return {
       format: p.format === 'png' ? 'png' : 'jpeg',
       scale: p.scale === 0.5 || p.scale === 0.25 ? p.scale : 1,
-      quality: typeof p.quality === 'number' ? Math.max(0.3, Math.min(1, p.quality)) : 0.9,
+      quality: chosen ? Math.max(0.3, Math.min(1, p.quality!)) : 1,
     };
   } catch {
-    return { format: 'jpeg', scale: 1, quality: 0.9 };
+    return { format: 'jpeg', scale: 1, quality: 1 };
   }
 }
 
@@ -46,7 +49,7 @@ export function ExportSheet() {
     const next = { ...prefs, ...p };
     setPrefs(next);
     try {
-      localStorage.setItem(PREFS, JSON.stringify(next));
+      localStorage.setItem(PREFS, JSON.stringify({ ...next, v: 2 }));
     } catch {
       /* private mode */
     }
@@ -454,6 +457,9 @@ function AboutDesktop() {
 export function SettingsSheet() {
   const open = useMix((s) => s.sheet === 'settings');
   const adv = useMix((s) => s.advanced);
+  const rows = useMix((s) => s.rows);
+  const dockAlways = useMix((s) => s.dockAlways);
+  const phone = useIsPhone();
   const auto = useMix((s) => s.autoMethod);
   const fill = useMix((s) => s.fillMethod);
   const expand = useMix((s) => s.expandMethod);
@@ -485,6 +491,38 @@ export function SettingsSheet() {
         <span className="label">Mode</span>
         <ModeSwitch />
         <p className="pmm-note">Standard shows the essentials. Advanced adds Review first, Snap, Invert, softness, brushed-on looks, Expand, Select and project files.</p>
+
+        <span className="label">Long rows of choices</span>
+        <Segmented
+          label="Long rows of choices"
+          value={rows}
+          onChange={(v) => {
+            keep('pcm.rows', v);
+            useMix.setState({ rows: v });
+          }}
+          options={[
+            { value: 'pages', label: 'Pages', tip: 'A set at a time, on same-size buttons' },
+            { value: 'slide', label: 'Slide', tip: 'One long row to drag along' },
+          ]}
+        />
+
+        {phone && (
+          <>
+            <span className="label">Bar of tools</span>
+            <Segmented
+              label="Bar of tools"
+              value={dockAlways ? 'always' : 'room'}
+              onChange={(v) => {
+                keep('pcm.dock', v);
+                useMix.setState({ dockAlways: v === 'always' });
+              }}
+              options={[
+                { value: 'room', label: 'Makes room', tip: 'A tool takes its place until Done' },
+                { value: 'always', label: 'Always there', tip: 'It stays under the tool in hand' },
+              ]}
+            />
+          </>
+        )}
 
         <span className="label">How tools work</span>
         <MethodRow

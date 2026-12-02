@@ -86,6 +86,19 @@
   stroke: var(--select);
   stroke-width: 1.3px;
 }
+/* The knob that turns a layer: the opposite colours of the corner handles, with an arrow in it. */
+.pmm-overlay .pmm-turn {
+  fill: var(--select);
+  stroke: #fff;
+  stroke-width: 1.5px;
+}
+.pmm-overlay .pmm-turn-glyph {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .pmm-snap line {
   stroke: var(--snap);
   stroke-width: 1px;
@@ -718,16 +731,32 @@ html[data-layout='phone'] .pmm-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-/* A phone on its side: little height, so the panel and the tools share one row. */
+/* A phone on its side: little height. A tool's panel stands at the left with the picture beside it;
+   the bar of tools, when it shows, takes what is left of the row and its tools share that evenly. */
 html[data-layout='side'] .pmm-bottom {
   flex-direction: row;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: flex-end;
   left: calc(var(--safe-left) + 8px);
   right: calc(var(--safe-right) + 70px);
 }
 html[data-layout='side'] .pmm-panel {
-  width: min(380px, 50%);
+  flex: 0 0 auto;
+  width: min(340px, 46%);
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 76px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+html[data-layout='side'] .pmm-dock {
+  flex: 0 1 560px;
+  min-width: 0;
+  margin: 0 auto;
+}
+html[data-layout='side'] .pmm-dock .tool {
+  min-width: 0;
+  flex: 1 1 0;
+  padding: 0 2px;
+  font-size: 10px;
 }
 html[data-layout='side'] .pmm-strip {
   max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 90px);
@@ -840,7 +869,93 @@ html[data-layout='side'] .pmm-strip {
   height: 30px;
   padding: 0 10px;
 }
-/* A long row shows a set at a time; arrows at its ends bring the next set. */
+/* Pages: a long row of choices is shown a set at a time, every choice on a button of the same size.
+   Swipe for the next set, or use the arrows at its ends. Nothing is ever half shown. */
+.pmm-pager[data-rows='pages'] {
+  display: flex;
+  align-items: center;
+}
+.pmm-pager .pmm-pages {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc(100% / var(--per, 4));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.pmm-pager .pmm-pages::-webkit-scrollbar {
+  display: none;
+}
+.pmm-cell {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 3px 2px;
+}
+.pmm-cell[data-snap] {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.pmm-pages.pmm-chips .pmm-cell > .chip {
+  width: 100%;
+  justify-content: center;
+  padding: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Room for the ring round the one in use: the row clips what sticks out of it. */
+.pmm-pages.pmm-swatches .pmm-cell {
+  padding: 6px 4px;
+}
+.pmm-pages.pmm-looks .pmm-cell {
+  padding: 5px 1px 2px;
+}
+.pmm-nav {
+  flex: none;
+  width: 28px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  transition: opacity 140ms ease;
+}
+.pmm-nav svg {
+  width: 18px;
+  height: 18px;
+}
+.pmm-nav:active:not(:disabled) {
+  background: var(--pressed);
+}
+.pmm-nav:disabled {
+  opacity: 0.25;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmm-nav:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+/* A shape, shown as the shape. */
+.chip.pmm-shape {
+  min-width: 44px;
+  padding: 0 10px;
+}
+.chip.pmm-shape svg {
+  width: 20px;
+  height: 20px;
+}
+/* Slide (Settings): the row on one line that is dragged along; arrows at its ends move it for a mouse. */
 .pmm-pager {
   position: relative;
   min-width: 0;
@@ -1236,6 +1351,77 @@ button.pmm-home-link {
 html[data-by='keys'] .pmm .rise,
 html[data-by='keys'] .pmm .rise-down {
   animation: none;
+}
+
+/* --- Choices as symbols ------------------------------------------------------------------------------------ */
+.pmm-iconseg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 13px;
+  background: var(--sunken);
+}
+.pmm-iconseg-b {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--muted);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 120ms var(--ease-out);
+}
+.pmm-iconseg-b svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2;
+}
+.pmm-iconseg-b[data-active] {
+  background: var(--surface-solid);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.pmm-iconseg-b:active {
+  transform: scale(0.96);
+}
+@media (hover: hover) {
+  .pmm-iconseg-b:not([data-active]):hover {
+    color: var(--text);
+  }
+}
+/* The name of the tool in hand, at the start of its line. */
+.pmm-msg .hint-pill b {
+  margin-right: 0.5em;
+  font-weight: 650;
+}
+.pmm-msg .hint-pill b[data-alone] {
+  margin-right: 0;
+}
+/* A size typed in pixels (Canvas size). */
+.pmm-px {
+  width: 76px;
+  height: 36px;
+  padding: 0 10px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* The border's color: a well showing the color, a thin ring so white still reads on a light panel. */
+.pmm-swatch-border {
+  flex: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
+}
+/* A layer being dragged to a new place in the stack. */
+.pmm-layer[data-drag] {
+  z-index: 2;
+  transition: none;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
+  cursor: grabbing;
+}
+.pmm-strip-list[data-sorting] .pmm-layer:not([data-drag]) {
+  transition: transform 160ms var(--ease-out);
 }
 
 /* --- Generative (desktop app) ----------------------------------------------------------------------------- */

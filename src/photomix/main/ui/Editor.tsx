@@ -1,5 +1,5 @@
 /** The editor: the canvas with its bars floating over it, and the keys that work in it. */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ImagePlus, LayoutGrid, Redo2, Share, Undo2 } from 'lucide-react';
 import { LogoMark } from '@/ui/icons';
 import { IconButton, Segmented, useIsPhone, useIsTouch } from '@/ui/primitives';
@@ -11,29 +11,45 @@ import { undoStep } from './menus';
 import { Bottom, TOOL_KEYS, setMoveMode } from './Panels';
 import { Stage, stageApi } from './Stage';
 
-/** One short line about what the tool in hand expects. */
+/**
+ * One short line about the tool in hand: its name first (the tools are icons, so the name says
+ * which one this is), then the least that says what to do. Name and text are parted by a tab.
+ */
 function hintFor(s: MixState, touch: boolean): string | null {
   const tap = touch ? 'Tap' : 'Click';
   const keep = s.cutOp === 'keep';
+  const named = (name: string, text = ''): string => `${name}\t${text}`;
+  if (s.tool && s.toolPan) return named('Pan');
   switch (s.tool) {
-    case 'cut':
-      if (s.pending === 'cut') return keep ? 'Green is what will be kept. Apply, or try again.' : 'Red is what will be removed. Apply, or try again.';
-      if (s.cutMode === 'brush') return keep ? 'Brush over what to keep.' : 'Brush over what to take away.';
-      if (s.ai === 'loading') return 'Getting Smart cut-out ready…';
-      if (s.cutMode === 'lasso') return keep ? 'Draw a loop around what to keep.' : 'Draw a loop around what to take away.';
-      return keep ? `${tap} what to keep, or brush over it.` : `${tap} what to take away, or brush over it.`;
-    case 'fill':
-      if (s.pending === 'fill') return 'Red is what will be removed. Add more, or press Fill.';
-      return s.review ? 'Brush over what to remove, then press Fill.' : 'Brush over what to remove.';
+    case 'cut': {
+      const name = s.cutMode === 'brush' ? 'Brush' : s.cutMode === 'lasso' ? 'Smart lasso' : 'Smart brush';
+      const to = keep ? 'keep' : 'remove';
+      if (s.pending === 'cut') return named(name, keep ? 'Green is kept. Apply?' : 'Red is removed. Apply?');
+      if (s.cutMode === 'brush') return named(name, `Brush to ${to}.`);
+      if (s.ai === 'loading') return named(name, 'Getting ready…');
+      if (s.cutMode === 'lasso') return named(name, `Loop to ${to}.`);
+      return named(name, `${tap} or brush to ${to}.`);
+    }
+    case 'fill': {
+      const name = s.fillMode === 'smart' ? 'Smart fill' : 'Fill';
+      if (s.pending === 'fill') return named(name, 'Red is removed. Fill?');
+      if (s.fillMode === 'smart') return named(name, s.ai === 'loading' ? 'Getting ready…' : `${tap} or brush to remove.`);
+      return named(name, 'Brush to remove.');
+    }
     case 'crop':
-      return 'Drag the corners. Nothing is thrown away.';
+      return named('Crop', 'Drag the corners.');
+    case 'canvas':
+      return named('Canvas size', 'Drag the corners.');
     case 'looks':
     case 'adjust':
-      return s.paintFx ? (s.fxOp === 'add' ? 'Brush where it should show.' : 'Brush where to take it off.') : null;
-    default:
-      if (s.moveMode === 'pan') return 'Drag to look around.';
-      if (s.moveMode === 'pick') return `${tap} a layer to pick it. ${tap} again for the one underneath.`;
+      return s.paintFx ? (s.fxOp === 'add' ? 'Brush to add.' : 'Brush to take off.') : null;
+    case 'combine':
+    case 'gen':
       return null;
+    default:
+      if (s.moveMode === 'pan') return named('Pan');
+      if (s.moveMode === 'pick') return named('Select', `${tap} a layer.`);
+      return named('Move');
   }
 }
 
@@ -46,7 +62,7 @@ export function ModeSwitch() {
       value={adv ? 'advanced' : 'standard'}
       onChange={(v) => {
         keep('pcm.mode', v);
-        useMix.setState({ advanced: v === 'advanced', ...(v === 'standard' && mix().moveMode === 'pick' ? { moveMode: 'move' as const } : null) });
+        useMix.setState({ advanced: v === 'advanced' });
       }}
       options={[
         { value: 'standard', label: 'Standard', tip: 'The essentials' },
@@ -124,6 +140,9 @@ function useKeys(): void {
       const layer = selectedLayer(s);
       const painting = s.tool === 'cut' || s.tool === 'fill' || s.paintFx;
       if (key === 'enter' && s.pending) return (done(), stageApi.applyPending());
+      // Crop: Enter makes the crop, Escape drops the box first.
+      if (key === 'enter' && s.tool === 'crop' && s.layerCrop) return (done(), setTool(null));
+      if (key === 'escape' && s.tool === 'crop' && s.layerCrop) return useMix.setState({ layerCrop: null });
       if (key === 'escape') return s.pending ? stageApi.discardPending() : s.tool ? setTool(null) : select(null);
       if (key === 'v') return setMoveMode('move');
       if (key === 'h') return setMoveMode('pan');
@@ -136,8 +155,8 @@ function useKeys(): void {
       if (key === ']') return useMix.setState({ brush: Math.min(160, Math.round(s.brush * 1.18) + 1) });
       if (TOOL_KEYS[key]) return void (s.tool !== TOOL_KEYS[key] && setTool(TOOL_KEYS[key]));
       if (!layer || onSlider) return;
-      if ((key === 'delete' || key === 'backspace') && !painting && s.tool !== 'crop') return (done(), deleteLayer());
-      if (key.startsWith('arrow') && !painting && s.tool !== 'crop') {
+      if ((key === 'delete' || key === 'backspace') && !painting && s.tool !== 'canvas' && s.tool !== 'crop') return (done(), deleteLayer());
+      if (key.startsWith('arrow') && !painting && s.tool !== 'canvas' && s.tool !== 'crop') {
         done();
         const step = (e.shiftKey ? 10 : 1) / s.view.k;
         const dx = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0;
@@ -154,6 +173,18 @@ export function Editor({ messages }: { messages: (hint: string | null) => ReactN
   const doc = useDoc();
   const touch = useIsTouch();
   const hint = useMix((s) => hintFor(s, touch));
+  // A tool's line stays while its panel is open. Move, Pan and Select have no panel, so theirs shows
+  // for a moment when one is switched to, and then gets out of the way.
+  const moving = useMix((s) => s.tool === null);
+  const moveMode = useMix((s) => s.moveMode);
+  const [flash, setFlash] = useState(false);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) return void (first.current = false);
+    setFlash(true);
+    const t = setTimeout(() => setFlash(false), 2600);
+    return () => clearTimeout(t);
+  }, [moving, moveMode]);
   useKeys();
   if (!doc) return null;
   return (
@@ -173,7 +204,7 @@ export function Editor({ messages }: { messages: (hint: string | null) => ReactN
       <TopBar />
       <LayerStrip />
       <Bottom />
-      {messages(hint)}
+      {messages(moving && !flash ? null : hint)}
     </>
   );
 }

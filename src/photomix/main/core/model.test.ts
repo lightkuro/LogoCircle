@@ -20,6 +20,7 @@ import {
   patchLayer,
   pixelKey,
   removeLayer,
+  resizeCanvas,
   setCrop,
   toLayer,
   uid,
@@ -140,6 +141,44 @@ describe('layers', () => {
     expect(pixelKey({ ...l, feather: 9 })).toBe(pixelKey(l));
     expect(pixelKey({ ...l, look: { id: 'mono', amount: 0 } })).toBe(pixelKey(l));
     expect(isUntouched({ ...l, look: { id: 'mono', amount: 0 } })).toBe(true);
+  });
+});
+
+describe('canvas size', () => {
+  it('grows about the middle and keeps every layer where it looks', () => {
+    const doc = sample();
+    const big = resizeCanvas(doc, 1000, 700);
+    expect([big.w, big.h, big.crop]).toEqual([1000, 700, null]);
+    // 100 more on each side, 50 above and below: everything moves that far from the new corner.
+    expect(big.layers.map((l) => [l.x - doc.layers[big.layers.indexOf(l)].x, l.y - doc.layers[big.layers.indexOf(l)].y])).toEqual(doc.layers.map(() => [100, 50]));
+  });
+
+  it('bakes a crop in, about the middle of what was kept', () => {
+    const doc = setCrop(sample(), { x: 100, y: 50, w: 300, h: 200 });
+    const out = resizeCanvas(doc, 300, 200);
+    expect([out.w, out.h, out.crop]).toEqual([300, 200, null]);
+    expect(out.layers[0].x).toBe(doc.layers[0].x - 100);
+    expect(out.layers[0].y).toBe(doc.layers[0].y - 50);
+  });
+
+  it('leaves an unchanged size alone and keeps to sensible limits', () => {
+    const doc = sample();
+    expect(resizeCanvas(doc, 800, 600)).toBe(doc);
+    expect(resizeCanvas(doc, 1, 99999).w).toBe(16);
+    expect(resizeCanvas(doc, 1, 99999).h).toBe(8000);
+  });
+});
+
+describe('borders', () => {
+  it('survive a save and a load, and nonsense is dropped', () => {
+    const doc = sample();
+    const text = { ...doc.layers[0], id: 't', kind: 'text' as const, text: { content: 'Hi', font: 'poppins', color: '#fff', align: 'center' as const, border: { color: '#000000', width: 12 } } };
+    const shape = { ...doc.layers[0], id: 's', kind: 'shape' as const, shape: { type: 'star' as const, color: '#fff', border: { color: '#ff0000', width: 500 } } };
+    const none = { ...doc.layers[0], id: 'n', kind: 'shape' as const, shape: { type: 'rect' as const, color: '#fff', border: { color: '#ff0000', width: 0 } } };
+    const back = normalizeDoc(JSON.parse(JSON.stringify({ ...doc, layers: [text, shape, none] })))!;
+    expect(back.layers[0].text?.border).toEqual({ color: '#000000', width: 12 });
+    expect(back.layers[1].shape?.border).toEqual({ color: '#ff0000', width: 60 });
+    expect(back.layers[2].shape?.border).toBeUndefined();
   });
 });
 

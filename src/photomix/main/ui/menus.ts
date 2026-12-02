@@ -11,6 +11,7 @@ import {
   Copy,
   Crop,
   Eraser,
+  Expand,
   Eye,
   EyeOff,
   FlipHorizontal2,
@@ -21,10 +22,13 @@ import {
   Layers,
   Magnet,
   Maximize,
+  Merge,
+  Pencil,
+  Plus,
   Redo2,
   RotateCcw,
   RotateCw,
-  Scan,
+  Scaling,
   Scissors,
   Shapes,
   Share,
@@ -51,6 +55,7 @@ import {
   editLayer,
   fitLayer,
   flipLayer,
+  mergeDown,
   pastePhoto,
   redo,
   reorderLayer,
@@ -61,11 +66,14 @@ import {
   undo,
 } from '../state/actions';
 import { currentDoc, mix, useMix } from '../state/store';
+import { OneToOne } from './icons';
 import { stageApi } from './Stage';
 
-export function openMenu(x: number, y: number, items: MenuItem[]): void {
-  if (items.length) useUi.setState({ menu: { x, y, items } });
+/** `touch`: opened by a finger, so it sits clear of the finger and its headings fold out in place. */
+export function openMenu(x: number, y: number, items: MenuItem[], touch = false, beside = false): void {
+  if (items.length) useUi.setState({ menu: { x, y, items, touch, beside } });
 }
+const openMenuAt = openMenu;
 
 /** Undo, but something waiting for Apply is dropped first: that is the last thing that happened. */
 export function undoStep(): void {
@@ -75,7 +83,10 @@ export function undoStep(): void {
 
 const set = useMix.setState;
 
-/** What can be done to a layer, from its picture on the canvas or its button in the list. */
+/**
+ * What can be done to a layer, from its picture on the canvas or its button in the list. Kept
+ * short: the tools, the flips and the order each fold out from one line.
+ */
 export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[] {
   const at = doc.layers.findIndex((l) => l.id === layer.id);
   const top = at === doc.layers.length - 1;
@@ -86,16 +97,24 @@ export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[]
   };
   const tools: MenuItem[] = withTools
     ? [
-        { label: 'Cut out', icon: Scissors, keys: 'C', onSelect: tool('cut') },
-        { label: 'Fill', icon: Eraser, keys: 'F', onSelect: tool('fill') },
-        { label: 'Adjust', icon: SlidersHorizontal, keys: 'A', onSelect: tool('adjust') },
-        { label: 'Looks', icon: Sparkles, keys: 'L', onSelect: tool('looks') },
-        { label: 'Blend', icon: Blend, keys: 'B', onSelect: tool('combine') },
+        {
+          label: 'Edit',
+          icon: Pencil,
+          onSelect: tool('cut'),
+          children: [
+            { label: 'Cut', icon: Scissors, keys: 'C', onSelect: tool('cut') },
+            { label: 'Fill', icon: Eraser, keys: 'F', onSelect: tool('fill') },
+            { label: 'Adjust', icon: SlidersHorizontal, keys: 'A', onSelect: tool('adjust') },
+            { label: 'Looks', icon: Sparkles, keys: 'L', onSelect: tool('looks') },
+            { label: 'Blend', icon: Blend, keys: 'B', onSelect: tool('combine') },
+            { label: 'Crop', icon: Crop, keys: 'R', onSelect: tool('crop') },
+          ],
+        },
       ]
     : [];
   return [
     ...tools,
-    { label: 'Duplicate', icon: Copy, keys: 'Ctrl D', divide: withTools, onSelect: () => copyLayer(layer.id) },
+    { label: 'Duplicate', icon: Copy, keys: 'Ctrl D', onSelect: () => copyLayer(layer.id) },
     {
       label: 'Flip and turn',
       icon: FlipHorizontal2,
@@ -105,6 +124,7 @@ export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[]
         { label: 'Flip upside down', icon: FlipVertical2, onSelect: () => flipLayer('y', layer.id) },
         { label: 'Turn right', icon: RotateCw, onSelect: () => turnLayer(layer.id) },
         { label: 'Straighten', icon: RotateCcw, disabled: layer.rot === 0, onSelect: () => editLayer({ rot: 0 }, { id: layer.id }) },
+        { label: 'Fit to picture', icon: Expand, onSelect: () => fitLayer(layer.id) },
       ],
     },
     {
@@ -112,14 +132,14 @@ export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[]
       icon: Layers,
       onSelect: () => reorderLayer(1, layer.id),
       children: [
-        { label: 'Bring to front', icon: ArrowUpToLine, disabled: top, onSelect: () => reorderLayer(doc.layers.length, layer.id) },
-        { label: 'Bring forward', icon: ArrowUp, disabled: top, onSelect: () => reorderLayer(1, layer.id) },
-        { label: 'Send back', icon: ArrowDown, disabled: bottom, onSelect: () => reorderLayer(-1, layer.id) },
-        { label: 'Send to back', icon: ArrowDownToLine, disabled: bottom, onSelect: () => reorderLayer(-doc.layers.length, layer.id) },
+        { label: 'Move up', icon: ArrowUp, disabled: top, onSelect: () => reorderLayer(1, layer.id) },
+        { label: 'Move down', icon: ArrowDown, disabled: bottom, onSelect: () => reorderLayer(-1, layer.id) },
+        { label: 'To the top', icon: ArrowUpToLine, disabled: top, onSelect: () => reorderLayer(doc.layers.length, layer.id) },
+        { label: 'To the bottom', icon: ArrowDownToLine, disabled: bottom, onSelect: () => reorderLayer(-doc.layers.length, layer.id) },
       ],
     },
-    { label: 'Fit to picture', icon: Maximize, onSelect: () => fitLayer(layer.id) },
-    { label: 'Remove cut-out', icon: RotateCcw, disabled: !layer.mask, onSelect: () => editLayer({ mask: null, feather: 0 }, { id: layer.id }) },
+    { label: 'Merge down', icon: Merge, disabled: bottom, onSelect: () => void mergeDown(layer.id) },
+    ...(layer.mask ? [{ label: 'Remove cut-out', icon: RotateCcw, onSelect: () => editLayer({ mask: null, feather: 0 }, { id: layer.id }) }] : []),
     { label: layer.hidden ? 'Show' : 'Hide', icon: layer.hidden ? Eye : EyeOff, onSelect: () => editLayer({ hidden: !layer.hidden }, { id: layer.id }) },
     { label: 'Delete', icon: Trash2, keys: 'Del', danger: true, divide: true, onSelect: () => deleteLayer(layer.id) },
   ];
@@ -135,12 +155,21 @@ function history(): MenuItem[] {
 
 const done: MenuItem = { label: 'Done', icon: Check, keys: 'Esc', divide: true, onSelect: () => setTool(null) };
 
+/** Looking around, on one line that folds out. */
 function viewItems(divide = true): MenuItem[] {
   return [
-    { label: 'Fit to screen', icon: Maximize, keys: '0', divide, onSelect: () => stageApi.fit() },
-    { label: 'Actual size', icon: Scan, keys: '1', onSelect: () => stageApi.actualSize() },
-    { label: 'Zoom in', icon: ZoomIn, keys: '+', onSelect: () => stageApi.zoomBy(1.25) },
-    { label: 'Zoom out', icon: ZoomOut, keys: '−', onSelect: () => stageApi.zoomBy(0.8) },
+    {
+      label: 'View',
+      icon: ZoomIn,
+      divide,
+      onSelect: () => stageApi.fit(),
+      children: [
+        { label: 'Fit to screen', icon: Maximize, keys: '0', onSelect: () => stageApi.fit() },
+        { label: 'Actual size', icon: OneToOne, keys: '1', onSelect: () => stageApi.actualSize() },
+        { label: 'Zoom in', icon: ZoomIn, keys: '+', onSelect: () => stageApi.zoomBy(1.25) },
+        { label: 'Zoom out', icon: ZoomOut, keys: '−', onSelect: () => stageApi.zoomBy(0.8) },
+      ],
+    },
   ];
 }
 
@@ -155,7 +184,8 @@ export function addItems(): MenuItem[] {
 }
 
 /** Right-click on the picture: about the tool in hand, or the layer that was clicked, or the picture as a whole. */
-export function openStageMenu(x: number, y: number, hit: string | null): void {
+export function openStageMenu(x: number, y: number, hit: string | null, touch = false): void {
+  const openMenu = (mx: number, my: number, items: MenuItem[]): void => openMenuAt(mx, my, items, touch);
   const s = mix();
   const doc = currentDoc();
   if (!doc) return;
@@ -172,19 +202,34 @@ export function openStageMenu(x: number, y: number, hit: string | null): void {
       ...history().map((h, i) => (i === 0 && waiting ? { ...h, divide: true } : h)),
       { label: 'Keep', checked: s.cutOp === 'keep', divide: true, onSelect: () => set({ cutOp: 'keep' }) },
       { label: 'Remove', checked: s.cutOp === 'remove', onSelect: () => set({ cutOp: 'remove' }) },
-      { label: 'Smart brush', icon: WandSparkles, checked: s.cutMode === 'smart', divide: true, onSelect: () => set({ cutMode: 'smart', pending: null }) },
-      { label: 'Smart lasso', icon: Lasso, checked: s.cutMode === 'lasso', onSelect: () => set({ cutMode: 'lasso', pending: null }) },
-      { label: 'Brush', icon: Brush, checked: s.cutMode === 'brush', onSelect: () => set({ cutMode: 'brush', pending: null }) },
-      { label: 'Auto', icon: WandSparkles, divide: true, onSelect: () => stageApi.autoCut() },
+      {
+        label: 'How to cut',
+        icon: s.cutMode === 'brush' ? Brush : s.cutMode === 'lasso' ? Lasso : WandSparkles,
+        divide: true,
+        onSelect: () => undefined,
+        children: [
+          { label: 'Smart brush', icon: WandSparkles, checked: s.cutMode === 'smart', onSelect: () => set({ cutMode: 'smart', pending: null }) },
+          { label: 'Smart lasso', icon: Lasso, checked: s.cutMode === 'lasso', onSelect: () => set({ cutMode: 'lasso', pending: null }) },
+          { label: 'Brush', icon: Brush, checked: s.cutMode === 'brush', onSelect: () => set({ cutMode: 'brush', pending: null }) },
+        ],
+      },
+      { label: 'Auto', icon: Sparkles, onSelect: () => stageApi.autoCut() },
       ...(s.advanced
         ? [
-            { label: 'Show removed parts in red', checked: s.cutView === 'red', divide: true, onSelect: () => set({ cutView: 'red' }) },
-            { label: 'Show removed parts faded', checked: s.cutView === 'faded', onSelect: () => set({ cutView: 'faded' }) },
-            { label: 'Invert', icon: FlipHorizontal2, divide: true, onSelect: () => stageApi.invertCut() },
-            { label: 'Snap to edges', icon: Magnet, disabled: !layer?.mask, onSelect: () => stageApi.snapEdges() },
+            {
+              label: 'More',
+              icon: SlidersHorizontal,
+              onSelect: () => undefined,
+              children: [
+                { label: 'Show removed parts in red', checked: s.cutView === 'red', onSelect: () => set({ cutView: 'red' }) },
+                { label: 'Show removed parts faded', checked: s.cutView === 'faded', onSelect: () => set({ cutView: 'faded' }) },
+                { label: 'Invert', icon: FlipHorizontal2, onSelect: () => stageApi.invertCut() },
+                { label: 'Snap to edges', icon: Magnet, disabled: !layer?.mask, onSelect: () => stageApi.snapEdges() },
+              ],
+            },
           ]
         : []),
-      { label: 'Reset', icon: RotateCcw, disabled: !layer?.mask, divide: !s.advanced, onSelect: () => editLayer({ mask: null, feather: 0 }) },
+      { label: 'Reset', icon: RotateCcw, disabled: !layer?.mask, onSelect: () => editLayer({ mask: null, feather: 0 }) },
       ...viewItems(),
       done,
     ]);
@@ -204,17 +249,20 @@ export function openStageMenu(x: number, y: number, hit: string | null): void {
       done,
     ]);
   }
-  if (s.tool === 'crop') {
+  if (s.tool === 'canvas') {
     return openMenu(x, y, [...history(), { label: 'Reset', icon: RotateCcw, disabled: !doc.crop, divide: true, onSelect: () => (set({ cropAspect: null }), applyCrop(null)) }, ...viewItems(), done]);
+  }
+  if (s.tool === 'crop') {
+    return openMenu(x, y, [...history(), { label: 'Reset', icon: RotateCcw, disabled: !s.layerCrop, divide: true, onSelect: () => set({ layerCrop: null, cropAspect: null }) }, ...viewItems(), done]);
   }
   if (s.tool) return openMenu(x, y, [...history(), ...viewItems(), done]);
   const clicked = getLayer(doc, hit);
   if (clicked) return openMenu(x, y, [...layerItems(clicked, doc), ...viewItems()]);
   openMenu(x, y, [
-    ...addItems(),
+    { label: 'Add', icon: Plus, onSelect: () => void choosePhotos(), children: addItems() },
     ...history().map((h, i) => (i === 0 ? { ...h, divide: true } : h)),
     ...viewItems(),
-    { label: 'Crop', icon: Crop, keys: 'R', divide: true, onSelect: () => setTool('crop') },
+    { label: 'Canvas size', icon: Scaling, divide: true, disabled: doc.layers.length === 0, onSelect: () => setTool('canvas') },
     { label: 'Save picture', icon: Share, disabled: doc.layers.length === 0, onSelect: () => set({ sheet: 'export' }) },
     { label: 'My mixes', icon: LayoutGrid, onSelect: () => void showLibrary() },
   ]);

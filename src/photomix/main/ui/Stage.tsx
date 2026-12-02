@@ -4,12 +4,12 @@
  * and undo whatever the first finger had begun.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { cropRect, dragCrop, insideLayer, layerCorners, toLayer, uid, type CropHandle, type Doc, type Layer, type Mat, type Rect } from '../core/model';
+import { apply as applyMat, cropRect, dragCrop, insideLayer, layerCorners, layerMatrix, toLayer, uid, type CropHandle, type Doc, type Layer, type Mat, type Rect } from '../core/model';
 import { refineMask } from '../core/filters';
 import { cutOut } from '../ai/client';
 import { fill } from '../pixels/client';
 import { alphaCanvas, assetInfo, copyCanvas, createAsset, getCanvas, getProxy, makeCanvas } from '../state/assets';
-import { applyCrop, cancelLive, editLayer, notify, preview, release, select } from '../state/actions';
+import { applyCrop, cancelLive, editLayer, notify, preview, release, select, sideways } from '../state/actions';
 import { applyShape, clearMarks, commitSession, invert, openSession, readMarks, strokeEnd, strokeFlush, strokeMove, strokeStart, syncSession, type PaintKind, type Session } from '../state/paint';
 import { fillProvider } from '../state/extra';
 import { openStageMenu } from './menus';
@@ -28,9 +28,10 @@ type Gesture =
   | { kind: 'scale'; layer0: Layer; c: Pt; d0: number }
   | { kind: 'rotate'; layer0: Layer; c: Pt; a0: number }
   | { kind: 'crop'; handle: CropHandle; rect0: Rect; p0: Pt }
+  | { kind: 'lcrop'; handle: CropHandle; layer: Layer; rect0: Rect; before: Rect | null; p0: Pt }
   | { kind: 'paint'; mode: PaintMode; erase: boolean; last: Pt; pts: Pt[]; screen: Pt[]; sx: number; sy: number; moved: boolean };
 
-type PaintMode = 'brush' | 'smart' | 'lasso' | 'fill' | 'fx';
+type PaintMode = 'brush' | 'smart' | 'lasso' | 'fill' | 'fillsmart' | 'fx';
 
 /**
  * A shape drawn over the picture so it is plain what is about to change, or just did: what Smart
@@ -56,6 +57,8 @@ interface Runtime {
   space: boolean;
   lastTap: { t: number; x: number; y: number } | null;
   size: { w: number; h: number };
+  /** Counts down to the menu while a finger rests on the picture. */
+  hold: ReturnType<typeof setTimeout> | undefined;
 }
 
 interface Overlay {
@@ -163,12 +166,13 @@ function coverage(shape: HTMLCanvasElement): number {
 
 function paintMode(s: MixState): PaintMode | null {
   if (s.tool === 'cut') return s.cutMode;
-  if (s.tool === 'fill') return 'fill';
+  if (s.tool === 'fill') return s.fillMode === 'smart' ? 'fillsmart' : 'fill';
   if ((s.tool === 'looks' || s.tool === 'adjust') && s.paintFx) return 'fx';
   return null;
 }
-const kindOf = (mode: PaintMode | null): PaintKind | null => (mode === 'brush' || mode === 'smart' || mode === 'lasso' ? 'mask' : mode === 'fill' ? 'fill' : mode === 'fx' ? 'fxMask' : null);
-const finds = (mode: PaintMode | null): boolean => mode === 'smart' || mode === 'lasso';
+const kindOf = (mode: PaintMode | null): PaintKind | null =>
+  mode === 'brush' || mode === 'smart' || mode === 'lasso' ? 'mask' : mode === 'fill' || mode === 'fillsmart' ? 'fill' : mode === 'fx' ? 'fxMask' : null;
+const finds = (mode: PaintMode | null): boolean => mode === 'smart' || mode === 'lasso' || mode === 'fillsmart';
 
 /** Is there something of this layer at this point of the canvas (not a cut-away or see-through part)? */
 function solidAt(layer: Layer, x: number, y: number): boolean {
@@ -207,6 +211,12 @@ function handlesOf(layer: Layer, view: View): { corners: Pt[]; centre: Pt; rotat
   return { corners, centre, rotate: { x: top.x + ((top.x - centre.x) / len) * 30, y: top.y + ((top.y - centre.y) / len) * 30 } };
 }
 
+/** Crop and Canvas size put a box on the picture; nothing else is picked or moved while one is up. */
+const boxTool = (tool: string | null): boolean => tool === 'crop' || tool === 'canvas';
+
+/** The box Crop has on a layer, in the layer's own pixels. */
+const layerBox = (l: Layer, r: Rect | null): Rect => r ?? { x: 0, y: 0, w: l.w, h: l.h };
+
 const CROP_HANDLES: { id: CropHandle; fx: number; fy: number }[] = [
   { id: 'nw', fx: 0, fy: 0 },
   { id: 'n', fx: 0.5, fy: 0 },
@@ -222,7 +232,7 @@ export function Stage() {
   const root = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const checker = useRef<HTMLDivElement>(null);
-  const rt = useRef<Runtime>({ pointers: new Map(), gesture: null, session: null, temp: null, found: null, raf: 0, space: false, lastTap: null, size: { w: 0, h: 0 } }).current;
+  const rt = useRef<Runtime>({ pointers: new Map(), gesture: null, session: null, temp: null, found: null, raf: 0, space: false, lastTap: null, size: { w: 0, h: 0 }, hold: undefined }).current;
   const [overlay, setOverlay] = useState<Overlay>({ cursor: null, trail: [], snapX: false, snapY: false });
   const [, setFrame] = useState(0);
 
@@ -232,8 +242,9 @@ export function Stage() {
   const sel = useMix((s) => s.sel);
   const brush = useMix((s) => s.brush);
   const soft = useMix((s) => s.soft);
-  const advanced = useMix((s) => s.advanced);
   const moveMode = useMix((s) => s.moveMode);
+  const layerCrop = useMix((s) => s.layerCrop);
+  const toolPan = useMix((s) => s.toolPan);
   const cutOp = useMix((s) => s.cutOp);
   const pendingKind = useMix((s) => s.pending);
   const mode = useMix(paintMode);
@@ -287,7 +298,7 @@ export function Stage() {
     if (sess) strokeFlush(sess);
     if (!d) return;
     const v = s.view;
-    const box = s.tool === 'crop' ? { x: 0, y: 0, w: d.w, h: d.h } : cropRect(d);
+    const box = s.tool === 'canvas' ? { x: 0, y: 0, w: d.w, h: d.h } : cropRect(d);
     if (checker.current) {
       const st = checker.current.style;
       st.display = d.layers.length ? 'block' : 'none';
@@ -302,9 +313,14 @@ export function Stage() {
     ctx.clip();
     ctx.imageSmoothingQuality = 'high';
     const l = selectedLayer(s);
-    if (s.tool === 'cut' && l && sess) drawCut(ctx, l, sess, toCanvas, cw, ch, !!s.hist?.held, s.cutView);
-    else {
-      drawLayers(ctx, d, toCanvas);
+    // In a tool the picked layer can be shown on its own, on the checkerboard.
+    const alone = s.solo && !!s.tool && s.tool !== 'canvas' && !!l;
+    if (s.tool === 'cut' && l && sess) {
+      // With the rest in view, what is under the layer shows round it; what is over it would hide the work.
+      if (!alone) drawLayers(ctx, { ...d, layers: d.layers.slice(0, d.layers.indexOf(l)) }, toCanvas);
+      drawCut(ctx, l, sess, toCanvas, cw, ch, !!s.hist?.held, s.cutView);
+    } else {
+      drawLayers(ctx, alone ? { ...d, layers: [{ ...l, blend: 'normal' }] } : d, toCanvas);
       if (l && sess && sess.dirty && sess.kind !== 'mask') {
         // Brush marks, tinted: what Fill will work on, or where a look is being brushed.
         const t = tempCanvas(cw, ch);
@@ -433,10 +449,17 @@ export function Stage() {
     // A tool's hint sits under the top bar on narrow screens: the picture starts below it.
     const hint = document.querySelector('.pmm-msg [data-hint]')?.getBoundingClientRect();
     if (hint) top = Math.max(top, hint.bottom - r.top + 10);
-    const bottomEl = document.querySelector('.pmm-bottom')?.getBoundingClientRect();
-    const bottom = (bottomEl ? r.bottom - bottomEl.top : 0) + 14;
     const strip = document.querySelector('.pmm-strip')?.getBoundingClientRect();
     const right = strip && strip.height > 0 ? r.right - strip.left + 12 : 14;
+    // A phone on its side has no height to spare: a tool's panel stands at the left, and the picture
+    // takes the room beside it, down to the bar of tools if that is showing.
+    if (document.documentElement.dataset.layout === 'side') {
+      const panel = document.querySelector('.pmm-bottom .pmm-panel')?.getBoundingClientRect();
+      const dock = document.querySelector('.pmm-bottom .pmm-dock')?.getBoundingClientRect();
+      return { top, bottom: (dock ? r.bottom - dock.top : 0) + 14, left: panel ? panel.right - r.left + 12 : 14, right, w: r.width, h: r.height };
+    }
+    const bottomEl = document.querySelector('.pmm-bottom')?.getBoundingClientRect();
+    const bottom = (bottomEl ? r.bottom - bottomEl.top : 0) + 14;
     return { top, bottom, left: 14, right, w: r.width, h: r.height };
   };
 
@@ -444,7 +467,7 @@ export function Stage() {
     const d = currentDoc();
     if (!d || !root.current) return;
     const i = insets();
-    const box = mix().tool === 'crop' ? { x: 0, y: 0, w: d.w, h: d.h } : cropRect(d);
+    const box = mix().tool === 'canvas' ? { x: 0, y: 0, w: d.w, h: d.h } : cropRect(d);
     const aw = Math.max(60, i.w - i.left - i.right);
     const ah = Math.max(60, i.h - i.top - i.bottom);
     // A tiny picture is not blown up until it is a blur.
@@ -549,7 +572,7 @@ export function Stage() {
   };
 
   // Keep the picture fitted while nothing has moved it by hand: on open, when panels change size, when the crop changes.
-  const fitKey = doc ? `${doc.id}|${doc.w}x${doc.h}|${tool === 'crop' ? 'all' : JSON.stringify(doc.crop)}|${tool}|${mode}|${doc.layers.length === 0}` : '';
+  const fitKey = doc ? `${doc.id}|${doc.w}x${doc.h}|${tool === 'canvas' ? 'all' : JSON.stringify(doc.crop)}|${tool}|${mode}|${doc.layers.length === 0}` : '';
   useLayoutEffect(() => {
     if (!fitKey) return;
     const id = requestAnimationFrame(() => mix().fitted && fit());
@@ -601,7 +624,7 @@ export function Stage() {
     } else if (g.kind === 'move' || g.kind === 'scale' || g.kind === 'rotate' || g.kind === 'crop') {
       cancelLive();
       setOverlay((o) => ({ ...o, snapX: false, snapY: false }));
-    }
+    } else if (g.kind === 'lcrop') useMix.setState({ layerCrop: g.before });
     requestDraw();
   };
 
@@ -630,6 +653,25 @@ export function Stage() {
     return q.x >= c.x && q.y >= c.y && q.x <= c.x + c.w && q.y <= c.y + c.h ? 'move' : null;
   };
 
+  /** The same, for the box Crop has on a layer: the layer may be turned, so the handles are found where they are drawn. */
+  const hitLayerCrop = (p: Pt, l: Layer, r: Rect, v: View, touch: boolean): CropHandle | null => {
+    const m = layerMatrix(l);
+    let best: CropHandle | null = null;
+    let bestDist = touch ? 26 : 14;
+    for (const h of CROP_HANDLES) {
+      const at = applyMat(m, r.x + r.w * h.fx, r.y + r.h * h.fy);
+      const dist = Math.hypot(p.x - (at.x * v.k + v.x), p.y - (at.y * v.k + v.y));
+      if (dist < bestDist) {
+        best = h.id;
+        bestDist = dist;
+      }
+    }
+    if (best) return best;
+    const q = toDoc(p, v);
+    const own = toLayer(l, q.x, q.y);
+    return own.x >= r.x && own.y >= r.y && own.x <= r.x + r.w && own.y <= r.y + r.h ? 'move' : null;
+  };
+
   const onPointerDown = (e: React.PointerEvent): void => {
     const s = mix();
     const d = currentDoc();
@@ -638,19 +680,32 @@ export function Stage() {
     root.current!.setPointerCapture(e.pointerId);
     rt.pointers.set(e.pointerId, p);
     const touch = e.pointerType !== 'mouse';
-    if (rt.pointers.size === 2) return startPinch();
+    if (rt.pointers.size === 2) {
+      clearTimeout(rt.hold);
+      return startPinch();
+    }
     if (rt.pointers.size > 2) return;
     const pan = (menu = false): void => void (rt.gesture = { kind: 'pan', sx: p.x, sy: p.y, view0: s.view, moved: false, menu });
     // The right button drags the view; let go without dragging and it opens the menu.
     if (e.button === 2) return pan(!s.busy);
     if (e.button === 1 || rt.space || s.busy) return pan();
+    // The Pan button, in a tool: one finger looks around, and the tool waits.
+    if (s.tool && s.toolPan) return pan();
     const q = toDoc(p, s.view);
     const l = selectedLayer(s);
 
-    if (s.tool === 'crop') {
+    if (s.tool === 'canvas') {
       const handle = hitCrop(p, d, s.view, touch);
       if (!handle) return pan();
       rt.gesture = { kind: 'crop', handle, rect0: cropRect(d), p0: q };
+      return;
+    }
+    if (s.tool === 'crop') {
+      if (!l || l.hidden) return pan();
+      const rect0 = layerBox(l, s.layerCrop);
+      const handle = hitLayerCrop(p, l, rect0, s.view, touch);
+      if (!handle) return pan();
+      rt.gesture = { kind: 'lcrop', handle, layer: l, rect0, before: s.layerCrop, p0: toLayer(l, q.x, q.y) };
       return;
     }
 
@@ -659,20 +714,40 @@ export function Stage() {
       const sess = ensureSession();
       if (!sess) return;
       const lp = toLayer(l, q.x, q.y);
-      const erase = pm === 'fill' ? s.pending === 'fill' && s.fillOp === 'remove' : pm === 'fx' ? s.fxOp === 'remove' : s.cutOp === 'remove';
+      const erase = pm === 'fill' || pm === 'fillsmart' ? s.pending === 'fill' && s.fillOp === 'remove' : pm === 'fx' ? s.fxOp === 'remove' : s.cutOp === 'remove';
       rt.gesture = { kind: 'paint', mode: pm, erase, last: lp, pts: [{ x: lp.x / l.w, y: lp.y / l.h }], screen: [p], sx: p.x, sy: p.y, moved: false };
       if (finds(pm)) {
         // A new go replaces what was waiting.
         if (rt.found) rt.found = null;
-        if (s.pending) useMix.setState({ pending: null });
+        // (Fill's marks wait as they are: Smart adds to them.)
+        if (s.pending && pm !== 'fillsmart') useMix.setState({ pending: null });
         setOverlay((o) => ({ ...o, trail: [p] }));
       } else {
         if (rt.found && !rt.found.pending) rt.found = null;
-        strokeStart(sess, lp, s.brush / (s.view.k * l.scale), erase, pm === 'fill' || !s.advanced ? 0 : s.soft / 100);
+        strokeStart(sess, lp, s.brush / (s.view.k * l.scale), erase, pm === 'fill' ? 0 : s.soft / 100);
       }
       requestDraw();
       setOverlay((o) => ({ ...o, cursor: p }));
       return;
+    }
+
+    // A finger that rests on the picture opens the menu a right-click opens with a mouse.
+    if (touch) {
+      const at = { x: e.clientX, y: e.clientY };
+      clearTimeout(rt.hold);
+      rt.hold = setTimeout(() => {
+        const g = rt.gesture;
+        const cur = [...rt.pointers.values()][0];
+        // Still the same finger, still (about) where it came down, and not busy with a handle.
+        if (!g || !(g.kind === 'pan' || g.kind === 'tap' || g.kind === 'move') || rt.pointers.size !== 1 || !cur || Math.hypot(cur.x - p.x, cur.y - p.y) > SLOP_TOUCH || mix().busy) return;
+        if (g.kind === 'move' && g.started) cancelLive();
+        rt.gesture = null;
+        rt.pointers.clear();
+        const now = currentDoc();
+        const hit = now ? hitLayer(now, q.x, q.y) : null;
+        if (hit && !boxTool(mix().tool) && !paintMode(mix())) select(hit);
+        openStageMenu(at.x, at.y, hit, true);
+      }, 520);
     }
 
     // Pan only looks around. Select picks layers and never moves them.
@@ -734,12 +809,8 @@ export function Stage() {
     }
     if (g.kind === 'tap') {
       if (Math.hypot(p.x - g.sx, p.y - g.sy) < slop) return;
-      // A drag that began on another layer picks it up; on nothing, it moves the view.
-      const target = g.hit ? d.layers.find((x) => x.id === g.hit) : undefined;
-      if (target && !paintMode(s) && s.tool !== 'crop' && s.moveMode === 'move') {
-        select(target.id);
-        rt.gesture = { kind: 'move', layer0: target, p0: toDoc({ x: g.sx, y: g.sy }, s.view), sx: g.sx, sy: g.sy, started: true };
-      } else rt.gesture = { kind: 'pan', sx: g.sx, sy: g.sy, view0: s.view, moved: true, menu: false };
+      // Only what is already picked moves. A drag anywhere else looks around; a tap picks.
+      rt.gesture = { kind: 'pan', sx: g.sx, sy: g.sy, view0: s.view, moved: true, menu: false };
       return;
     }
     const q = toDoc(p, s.view);
@@ -774,6 +845,12 @@ export function Stage() {
     }
     if (g.kind === 'crop') {
       applyCrop(dragCrop(d, g.rect0, g.handle, q.x - g.p0.x, q.y - g.p0.y, g.handle === 'move' ? null : s.cropAspect), true);
+      return;
+    }
+    if (g.kind === 'lcrop') {
+      const own = toLayer(g.layer, q.x, q.y);
+      const aspect = g.handle === 'move' || !s.cropAspect ? null : sideways(g.layer) ? 1 / s.cropAspect : s.cropAspect;
+      useMix.setState({ layerCrop: dragCrop(g.layer, g.rect0, g.handle, own.x - g.p0.x, own.y - g.p0.y, aspect) });
       return;
     }
     if (g.kind === 'paint') {
@@ -821,14 +898,7 @@ export function Stage() {
       const hint = loop ? lassoHint(loop) : inside;
       const stepBy = Math.max(1, Math.ceil(hint.length / 48));
       const picked = hint.filter((_, i) => i % stepBy === 0);
-      const image = (): ImageData => {
-        const k = Math.min(1, MODEL_SIDE / Math.max(src.width, src.height));
-        const c = makeCanvas(src.width * k, src.height * k);
-        const g = c.getContext('2d', { willReadFrequently: true })!;
-        g.imageSmoothingQuality = 'high';
-        g.drawImage(src, 0, 0, c.width, c.height);
-        return g.getImageData(0, 0, c.width, c.height);
-      };
+      const image = modelImage(src);
       let result: { mask: Uint8Array; w: number; h: number };
       try {
         result = find ? await find(image()) : await cutOut(l.src, image, auto ? 'auto' : picked);
@@ -881,6 +951,61 @@ export function Stage() {
   };
 
   /** Fill what was brushed with texture from around it. The marks stay in view until it is done. */
+  /** The photo at the size the cut-out model works at. */
+  const modelImage = (src: HTMLCanvasElement) => (): ImageData => {
+    const k = Math.min(1, MODEL_SIDE / Math.max(src.width, src.height));
+    const c = makeCanvas(src.width * k, src.height * k);
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, c.width, c.height);
+    return g.getImageData(0, 0, c.width, c.height);
+  };
+
+  /**
+   * Fill, Smart: find the thing that was tapped or brushed over and mark all of it, a little
+   * past its edge so no rim is left behind. Then it is filled (or waits, when marks wait).
+   */
+  const smartMark = async (l: Layer, drawn: Pt[], erase: boolean): Promise<void> => {
+    const src = getCanvas(l.src);
+    if (!src) return;
+    const inside = drawn.filter((q) => q.x >= 0 && q.y >= 0 && q.x <= 1 && q.y <= 1);
+    if (inside.length === 0) return;
+    useMix.setState({ busy: { text: mix().ai !== 'ready' ? 'Getting Smart ready…' : 'Finding the thing…' } });
+    let fill = false;
+    try {
+      const stepBy = Math.max(1, Math.ceil(inside.length / 48));
+      const result = await cutOut(
+        l.src,
+        modelImage(src),
+        inside.filter((_, i) => i % stepBy === 0),
+      );
+      useMix.setState({ ai: 'ready' });
+      const sess = rt.session;
+      const s = mix();
+      if (selectedLayer()?.id !== l.id || !sess || sess.kind !== 'fill' || s.tool !== 'fill') return;
+      const found = alphaCanvas(result.mask, result.w, result.h);
+      const share = coverage(found);
+      if (share < 0.0004) return notify('Nothing found there. Try another spot, or use Brush.');
+      if (share > 0.6 && !erase) return notify('That is most of the photo. Try another spot, or use Brush.');
+      // Grown by drawing it a few times around itself.
+      const shape = makeCanvas(found.width, found.height);
+      const g = shape.getContext('2d')!;
+      const r = Math.max(2, Math.round(Math.max(found.width, found.height) * 0.012));
+      for (let a = 0; a < 12; a++) g.drawImage(found, Math.cos((a / 12) * Math.PI * 2) * r, Math.sin((a / 12) * Math.PI * 2) * r);
+      g.drawImage(found, 0, 0);
+      applyShape(sess, erase ? found : shape, erase);
+      requestDraw();
+      // Marks wait when asked to (Review first, a generative fill) or when some already do.
+      if (s.review || (s.gen && s.genFill) || s.pending === 'fill') useMix.setState({ pending: 'fill' });
+      else fill = true;
+    } catch (err) {
+      notify((err as { code?: string }).code ? (err as Error).message : 'Smart did not work that time. Try Brush.');
+    } finally {
+      if (!fill) useMix.setState({ busy: null });
+    }
+    if (fill && rt.session) void runFill(l, rt.session);
+  };
+
   const runFill = async (l: Layer, sess: Session): Promise<void> => {
     const src = getCanvas(l.src);
     if (!src) return clearMarks(sess);
@@ -911,6 +1036,7 @@ export function Stage() {
   };
 
   const onPointerUp = (e: React.PointerEvent): void => {
+    clearTimeout(rt.hold);
     const p = local(e);
     const had = rt.pointers.delete(e.pointerId);
     if (root.current?.hasPointerCapture(e.pointerId)) root.current.releasePointerCapture(e.pointerId);
@@ -931,7 +1057,7 @@ export function Stage() {
         const q = toDoc(p, s.view);
         const hit = d ? hitLayer(d, q.x, q.y) : null;
         // The menu is about what was clicked.
-        if (hit && !paintMode(s) && s.tool !== 'crop') select(hit);
+        if (hit && !paintMode(s) && !boxTool(s.tool)) select(hit);
         openStageMenu(e.clientX, e.clientY, hit);
       }
       return;
@@ -942,7 +1068,7 @@ export function Stage() {
       const now = performance.now();
       const twice = rt.lastTap && now - rt.lastTap.t < 320 && Math.hypot(p.x - rt.lastTap.x, p.y - rt.lastTap.y) < 28;
       rt.lastTap = { t: now, x: p.x, y: p.y };
-      const picking = s.moveMode === 'pick' && !paintMode(s) && s.tool !== 'crop';
+      const picking = s.moveMode === 'pick' && !paintMode(s) && !boxTool(s.tool);
       if (picking) {
         // Select: click again in the same place for the layer underneath.
         const d = currentDoc();
@@ -954,7 +1080,7 @@ export function Stage() {
       }
       // A double tap puts a moved or zoomed picture back in view (taps mean something else while cutting out).
       if (twice && (!hit || !s.fitted) && !finds(paintMode(s))) return fit();
-      if (!paintMode(s) && s.tool !== 'crop') select(hit);
+      if (!paintMode(s) && !boxTool(s.tool)) select(hit);
       return;
     }
     if (g.kind === 'move' || g.kind === 'scale' || g.kind === 'rotate' || g.kind === 'crop') {
@@ -977,7 +1103,8 @@ export function Stage() {
         const xs = g.screen.map((q) => q.x);
         const ys = g.screen.map((q) => q.y);
         const loop = g.mode === 'lasso' && g.moved && Math.max(...xs) - Math.min(...xs) > 14 && Math.max(...ys) - Math.min(...ys) > 14;
-        void smartCut(l, g.moved ? g.pts : g.pts.slice(0, 1), loop, g.erase);
+        if (g.mode === 'fillsmart') void smartMark(l, g.moved ? g.pts : g.pts.slice(0, 1), g.erase);
+        else void smartCut(l, g.moved ? g.pts : g.pts.slice(0, 1), loop, g.erase);
       } else if (g.mode === 'brush') editLayer({ mask: commitSession(sess) }, { id: l.id });
       else if (g.mode === 'fx') editLayer({ fxMask: commitSession(sess) }, { id: l.id });
       else {
@@ -1046,23 +1173,45 @@ export function Stage() {
 
   // --- What is drawn over the picture -----------------------------------------------------------
 
-  const showBox = layer && !layer.hidden && !mode && tool !== 'crop';
+  const showBox = layer && !layer.hidden && !mode && !boxTool(tool);
   const h = showBox ? handlesOf(layer, view) : null;
   const handles = moveMode === 'move';
   const lasso = mode === 'lasso';
   const trailPoints = overlay.trail.map((p) => `${p.x},${p.y}`).join(' ');
-  const crop = doc && tool === 'crop' ? cropRect(doc) : null;
+  const crop = doc && tool === 'canvas' ? cropRect(doc) : null;
   const cx = crop ? { x: crop.x * view.k + view.x, y: crop.y * view.k + view.y, w: crop.w * view.k, h: crop.h * view.k } : null;
-  const full = doc && tool === 'crop' ? { x: view.x, y: view.y, w: doc.w * view.k, h: doc.h * view.k } : null;
+  const full = doc && tool === 'canvas' ? { x: view.x, y: view.y, w: doc.w * view.k, h: doc.h * view.k } : null;
   const box = doc ? cropRect(doc) : null;
+  // Crop: the box on the picked layer, drawn where the layer is (it may be turned or flipped).
+  const lc = (() => {
+    if (tool !== 'crop' || !layer || layer.hidden) return null;
+    const m = layerMatrix(layer);
+    const r = layerBox(layer, layerCrop);
+    const at = (x: number, y: number): Pt => {
+      const p = applyMat(m, x, y);
+      return { x: p.x * view.k + view.x, y: p.y * view.k + view.y };
+    };
+    const quad = (q: Rect): Pt[] => [at(q.x, q.y), at(q.x + q.w, q.y), at(q.x + q.w, q.y + q.h), at(q.x, q.y + q.h)];
+    const path = (pts: Pt[]): string => `M${pts.map((p) => `${p.x},${p.y}`).join('L')}z`;
+    const inner = quad(r);
+    return {
+      dim: path(quad({ x: 0, y: 0, w: layer.w, h: layer.h })) + path(inner),
+      points: inner.map((p) => `${p.x},${p.y}`).join(' '),
+      thirds: [1, 2].flatMap((i) => [
+        [at(r.x + (r.w * i) / 3, r.y), at(r.x + (r.w * i) / 3, r.y + r.h)],
+        [at(r.x, r.y + (r.h * i) / 3), at(r.x + r.w, r.y + (r.h * i) / 3)],
+      ]),
+      handles: CROP_HANDLES.map((c) => ({ id: c.id, ...at(r.x + r.w * c.fx, r.y + r.h * c.fy) })),
+    };
+  })();
 
   return (
     <div
       ref={root}
       className="pmm-stage"
       data-paint={mode ?? undefined}
-      data-move={!mode && tool !== 'crop' ? moveMode : undefined}
-      data-op={mode === 'fill' ? 'remove' : mode === 'fx' ? undefined : cutOp}
+      data-move={tool && toolPan ? 'pan' : !mode && !boxTool(tool) ? moveMode : undefined}
+      data-op={mode === 'fill' || mode === 'fillsmart' ? 'remove' : mode === 'fx' ? undefined : cutOp}
       data-busy={busy || undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -1091,7 +1240,11 @@ export function Stage() {
                 {h.corners.map((c, i) => (
                   <circle key={i} className="pmm-handle" cx={c.x} cy={c.y} r={6.5} />
                 ))}
-                <circle className="pmm-handle" cx={h.rotate.x} cy={h.rotate.y} r={6.5} />
+                {/* The knob that turns: dark, with a turning arrow, so it cannot be taken for a corner. */}
+                <g transform={`translate(${h.rotate.x} ${h.rotate.y})`}>
+                  <circle className="pmm-turn" r={9.5} />
+                  <path className="pmm-turn-glyph" d="M-3.6 -1.2A3.9 3.9 0 1 1 -2.6 2.9M-3.9 -4.1V-1H-0.8" />
+                </g>
               </>
             )}
           </g>
@@ -1109,6 +1262,21 @@ export function Stage() {
             <rect className="pmm-line" x={cx.x} y={cx.y} width={cx.w} height={cx.h} />
             {CROP_HANDLES.map((c) => (
               <circle key={c.id} className="pmm-handle" cx={cx.x + cx.w * c.fx} cy={cx.y + cx.h * c.fy} r={c.id.length === 2 ? 6.5 : 5} />
+            ))}
+          </g>
+        )}
+        {lc && (
+          <g className="pmm-crop" data-on="layer">
+            <path className="pmm-crop-dim" fillRule="evenodd" d={lc.dim} />
+            <g className="pmm-crop-third">
+              {lc.thirds.map(([a, b], i) => (
+                <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+              ))}
+            </g>
+            <polygon className="pmm-halo" points={lc.points} />
+            <polygon className="pmm-line" points={lc.points} />
+            {lc.handles.map((c) => (
+              <circle key={c.id} className="pmm-handle" cx={c.x} cy={c.y} r={c.id.length === 2 ? 6.5 : 5} />
             ))}
           </g>
         )}
@@ -1131,7 +1299,7 @@ export function Stage() {
             <polygon className="pmm-line" points={trailPoints} />
           </g>
         )}
-        {overlay.cursor && mode === 'smart' && overlay.trail.length <= 1 && (
+        {overlay.cursor && (mode === 'smart' || mode === 'fillsmart') && overlay.trail.length <= 1 && (
           <g className="pmm-ring" data-smart>
             <circle className="pmm-trail-band-dot" cx={overlay.cursor.x} cy={overlay.cursor.y} r={brush / 2} />
             <circle className="pmm-trail-rim-ring" cx={overlay.cursor.x} cy={overlay.cursor.y} r={brush / 2 + 0.9} />
@@ -1142,7 +1310,7 @@ export function Stage() {
             <circle className="pmm-halo" cx={overlay.cursor.x} cy={overlay.cursor.y} r={brush / 2} />
             <circle className="pmm-line" cx={overlay.cursor.x} cy={overlay.cursor.y} r={brush / 2} />
             {/* A soft brush: full strength inside the inner ring, fading out to the outer one. */}
-            {soft > 0 && advanced && mode !== 'fill' && <circle className="pmm-ring-core" cx={overlay.cursor.x} cy={overlay.cursor.y} r={Math.max(1, (brush / 2) * (1 - 0.5 * (soft / 100)))} />}
+            {soft > 0 && mode !== 'fill' && <circle className="pmm-ring-core" cx={overlay.cursor.x} cy={overlay.cursor.y} r={Math.max(1, (brush / 2) * (1 - 0.5 * (soft / 100)))} />}
           </g>
         )}
       </svg>

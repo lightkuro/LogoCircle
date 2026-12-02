@@ -1,11 +1,11 @@
 /** Everything the interface shows: the open project with its undo history, and what is picked. */
 import { create } from 'zustand';
 import type { History } from '../core/history';
-import type { AdjustKey, Doc, Layer } from '../core/model';
+import type { AdjustKey, Doc, Layer, Rect } from '../core/model';
 import type { ProjectMeta } from './storage';
 
 /** No tool (null) is Move. Looks sits inside Adjust, as its second page. */
-export type Tool = 'cut' | 'combine' | 'looks' | 'adjust' | 'fill' | 'crop' | 'gen';
+export type Tool = 'cut' | 'combine' | 'looks' | 'adjust' | 'fill' | 'crop' | 'canvas' | 'gen';
 
 /** What a drag on the picture does while no other tool is in hand. */
 export type MoveMode = 'move' | 'pan' | 'pick';
@@ -36,6 +36,10 @@ export interface MixState {
   tool: Tool | null;
   moveMode: MoveMode;
   cutMode: CutMode;
+  /** How Fill is marked: by brush, or Smart (tap or brush a thing and all of it is marked). */
+  fillMode: 'brush' | 'smart';
+  /** The way of moving last used that was not Pan, so the mode button can go back to it. */
+  lastMove: 'move' | 'pick';
   cutOp: 'keep' | 'remove';
   /** Cut out: what is taken away shows red over the photo, or fades back. */
   cutView: 'red' | 'faded';
@@ -53,8 +57,18 @@ export interface MixState {
   paintFx: boolean;
   fxOp: 'add' | 'remove';
   adjustKey: AdjustKey;
+  /** A long row of choices: `pages` shows a set at a time on same-size buttons; `slide` is one row to drag along. Kept on this device. */
+  rows: 'pages' | 'slide';
   /** Width / height the crop is held to, or null for any shape. */
   cropAspect: number | null;
+  /** On a phone the bar of tools gives its place to the tool in hand, unless this is on. Kept on this device. */
+  dockAlways: boolean;
+  /** In a tool: only the picked layer shows, on the checkerboard, without the layers around it. */
+  solo: boolean;
+  /** In a tool: one finger moves the view instead of working (the Pan button, on a phone). */
+  toolPan: boolean;
+  /** Crop: the box drawn on the picked layer, in that layer's own pixels. Null is the whole layer. */
+  layerCrop: Rect | null;
   view: View;
   /** True until the view is moved by hand: the picture then stays fitted as things change around it. */
   fitted: boolean;
@@ -99,7 +113,7 @@ function read(key: string): string | null {
 }
 
 /** Remember a choice for next time. */
-export function keep(key: 'pcm.mode' | 'pcm.auto' | 'pcm.fill' | 'pcm.expand' | 'pcm.gen' | 'pcm.gen.quality' | 'pcm.gen.quick' | 'pcm.gen.best', value: string): void {
+export function keep(key: 'pcm.rows' | 'pcm.dock' | 'pcm.mode' | 'pcm.auto' | 'pcm.fill' | 'pcm.expand' | 'pcm.gen' | 'pcm.gen.quality' | 'pcm.gen.quick' | 'pcm.gen.best', value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -114,11 +128,15 @@ export const useMix = create<MixState>(() => ({
   sel: null,
   tool: null,
   advanced: read('pcm.mode') === 'advanced',
+  rows: read('pcm.rows') === 'slide' ? 'slide' : 'pages',
+  dockAlways: read('pcm.dock') === 'always',
   autoMethod: asMethod(read('pcm.auto')),
   fillMethod: asMethod(read('pcm.fill')),
   expandMethod: asMethod(read('pcm.expand')),
   moveMode: 'move',
   cutMode: 'smart',
+  fillMode: 'brush',
+  lastMove: 'move',
   cutOp: 'keep',
   cutView: 'red',
   soft: 0,
@@ -130,6 +148,9 @@ export const useMix = create<MixState>(() => ({
   fxOp: 'add',
   adjustKey: 'exposure',
   cropAspect: null,
+  layerCrop: null,
+  solo: false,
+  toolPan: false,
   view: { x: 0, y: 0, k: 1 },
   fitted: true,
   sheet: null,

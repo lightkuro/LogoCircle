@@ -79,7 +79,8 @@ interface UiState {
   /** The corner being rounded: which outline and which of its points (−1 = all). */
   corner: { id: string; index: number } | null;
   /** Right-click / long-press menu, at a screen position. */
-  menu: { x: number; y: number; items: MenuItem[]; touch?: boolean } | null;
+  /** `beside`: the menu hangs to the left of (x, y), its top there, rather than opening at the pointer. */
+  menu: { x: number; y: number; items: MenuItem[]; touch?: boolean; beside?: boolean } | null;
   /** Which swatch has its small color panel open ('paper' for the background, 'new' for a swatch being added). */
   colorPanel: number | 'paper' | 'new' | null;
   /** Where the background's panel was asked for from (a button or a menu), to open by it. */

@@ -1,16 +1,21 @@
 /** What the interface can do. Each of these reads and changes the store. */
 import * as H from '../core/history';
 import {
+  NO_ADJUST,
   addLayer,
+  apply as applyMat,
   cropRect,
   cropToAspect,
   duplicateLayer,
   getLayer,
+  layerCorners,
+  layerMatrix,
   makeLayer,
   moveLayer,
   newDoc,
   patchLayer,
   removeLayer,
+  resizeCanvas,
   setCrop,
   straighten,
   uid,
@@ -23,8 +28,8 @@ import {
   type TextSpec,
 } from '../core/model';
 import { warmUp } from '../ai/client';
-import { forget, warmPixels } from '../pixels/client';
-import { assetInfo, clearAssets, createAsset, ensureAsset, getCanvas, onAssetReady, persistAssets, squeeze } from './assets';
+import { exportImage, forget, warmPixels } from '../pixels/client';
+import { assetInfo, clearAssets, createAsset, ensureAsset, getCanvas, makeCanvas, onAssetReady, persistAssets, squeeze, type AssetKind } from './assets';
 import { clipboardImage, comfortableLayers, importLogo, importPhoto, pickPhotos } from './importers';
 import { redrawShape, redrawText, shapeSource, textSource } from './drawn';
 import { drawThumb } from './render';
@@ -156,7 +161,8 @@ export function redo(): void {
 
 // --- Layers -----------------------------------------------------------------------------------
 
-export const select = (id: string | null): void => set({ sel: id });
+/** Pick a layer. A crop being drawn on another layer is dropped. */
+export const select = (id: string | null): void => set(id === mix().sel ? { sel: id } : { sel: id, layerCrop: null });
 
 /** Change the selected layer (or the one named). `live` is for sliders and drags. */
 export function editLayer(patch: Partial<Layer>, opts: { live?: boolean; id?: string } = {}): void {
@@ -185,6 +191,102 @@ export function copyLayer(id = mix().sel): void {
 export function reorderLayer(by: number, id = mix().sel): void {
   const doc = currentDoc();
   if (doc && id) commit(moveLayer(doc, id, by));
+}
+
+/** The most pixels a merged layer is given on its long side. */
+const MERGE_SIDE = 4096;
+
+/**
+ * Merge a layer with the one under it: the two become one picture, as they look now. What each
+ * was made of (words, a cut-out, adjustments) is baked in; Undo brings both back.
+ */
+export async function mergeDown(id = mix().sel): Promise<void> {
+  const doc = currentDoc();
+  const at = doc && id ? doc.layers.findIndex((l) => l.id === id) : -1;
+  if (!doc || at < 1) return;
+  const pair = [doc.layers[at - 1], doc.layers[at]].map((l) => ({ ...l, hidden: false }));
+  const pts = pair.flatMap(layerCorners);
+  const x0 = Math.floor(Math.min(...pts.map((p) => p.x)));
+  const y0 = Math.floor(Math.min(...pts.map((p) => p.y)));
+  const w = Math.max(1, Math.ceil(Math.max(...pts.map((p) => p.x))) - x0);
+  const h = Math.max(1, Math.ceil(Math.max(...pts.map((p) => p.y))) - y0);
+  // As sharp as the sharper of the two, within what a canvas can hold.
+  const k = Math.min(MERGE_SIDE / Math.max(w, h), Math.max(0.25, Math.min(4, Math.max(...pair.map((l) => 1 / l.scale)))));
+  const sub: Doc = { ...doc, w, h, crop: null, layers: pair.map((l) => ({ ...l, x: l.x - x0, y: l.y - y0 })) };
+  await withBusy('Merging…', async () => {
+    try {
+      const { blob } = await exportImage(sub, k, 'png', 1);
+      const bitmap = await createImageBitmap(blob);
+      const canvas = makeCanvas(bitmap.width, bitmap.height);
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const now = currentDoc();
+      // Something changed while it was being made: leave things as they are.
+      if (!now || now.layers[at]?.id !== id || now.layers[at - 1]?.id !== pair[0].id) return;
+      const base = now.layers[at - 1];
+      const merged: Layer = {
+        id: base.id,
+        name: base.name,
+        kind: 'photo',
+        src: createAsset('image', canvas),
+        w: canvas.width,
+        h: canvas.height,
+        mask: null,
+        feather: 0,
+        fxMask: null,
+        x: x0 + w / 2,
+        y: y0 + h / 2,
+        scale: w / canvas.width,
+        rot: 0,
+        flipX: false,
+        flipY: false,
+        opacity: 1,
+        blend: 'normal',
+        hidden: base.hidden,
+        adjust: { ...NO_ADJUST },
+        look: null,
+      };
+      commit({ ...now, layers: now.layers.flatMap((l, i) => (i === at ? [] : i === at - 1 ? [merged] : [l])), updatedAt: Date.now() });
+      set({ sel: merged.id });
+    } catch {
+      notify('Those two could not be merged.');
+    }
+  });
+}
+
+/**
+ * Crop the picked layer to the box drawn on it (Crop). The layer's picture, cut-out and
+ * brushed looks are all trimmed to the box, and it stays where it was. Text and shapes become
+ * plain pictures: drawing them again would bring the whole thing back.
+ */
+export async function cropLayer(): Promise<void> {
+  const s = mix();
+  const l = getLayer(currentDoc(), s.sel);
+  const r = s.layerCrop;
+  if (r) set({ layerCrop: null });
+  if (!l || !r) return;
+  const x = Math.max(0, Math.min(l.w - 1, Math.round(r.x)));
+  const y = Math.max(0, Math.min(l.h - 1, Math.round(r.y)));
+  const w = Math.max(1, Math.min(l.w - x, Math.round(r.w)));
+  const h = Math.max(1, Math.min(l.h - y, Math.round(r.h)));
+  if (x === 0 && y === 0 && w === l.w && h === l.h) return;
+  const part = async (id: string | null, kind: AssetKind): Promise<string | null> => {
+    const from = id ? await ensureAsset(id) : undefined;
+    if (!id || !from) return null;
+    const kx = from.width / l.w;
+    const ky = from.height / l.h;
+    const out = makeCanvas(Math.max(1, Math.round(w * kx)), Math.max(1, Math.round(h * ky)));
+    out.getContext('2d')!.drawImage(from, -Math.round(x * kx), -Math.round(y * ky));
+    return createAsset(kind, out, assetInfo(id)?.opaque);
+  };
+  const src = await part(l.src, 'image');
+  const mask = await part(l.mask, 'mask');
+  const fxMask = await part(l.fxMask, 'mask');
+  const now = getLayer(currentDoc(), l.id);
+  if (!src || !now || now.src !== l.src) return;
+  const c = applyMat(layerMatrix(now), x + w / 2, y + h / 2);
+  const drawn = now.kind === 'text' || now.kind === 'shape';
+  editLayer({ src, w, h, mask, fxMask, x: c.x, y: c.y, ...(drawn ? { kind: 'photo' as const, text: undefined, shape: undefined } : null) }, { id: l.id });
 }
 
 export function flipLayer(axis: 'x' | 'y', id = mix().sel): void {
@@ -417,8 +519,19 @@ export function addShape(type: ShapeSpec['type'] = 'rect'): void {
 
 let drawing = 0;
 
-/** Change a text layer's words, font, color or alignment. `live` while typing; `release` makes it one undo step. */
-export async function editText(id: string, change: Partial<TextSpec>, live = false): Promise<void> {
+/** The latest text change still being drawn. */
+let textWork: Promise<void> = Promise.resolve();
+
+/** Change a text layer's words, font, color, alignment or border. `live` while typing or sliding; `releaseText` then makes it one undo step. */
+export function editText(id: string, change: Partial<TextSpec>, live = false): Promise<void> {
+  textWork = drawTextChange(id, change, live);
+  return textWork;
+}
+
+/** `release`, once the text's picture has been drawn: a slider lets go before its last change has landed. */
+export const releaseText = (): void => void textWork.then(release);
+
+async function drawTextChange(id: string, change: Partial<TextSpec>, live: boolean): Promise<void> {
   const l = getLayer(currentDoc(), id);
   if (!l?.text) return;
   const text = { ...l.text, ...change };
@@ -430,13 +543,13 @@ export async function editText(id: string, change: Partial<TextSpec>, live = fal
   editLayer({ ...drawn, text, mask: null, fxMask: null, feather: 0 }, { id, live });
 }
 
-export function editShape(id: string, change: Partial<ShapeSpec>): void {
+export function editShape(id: string, change: Partial<ShapeSpec>, live = false): void {
   const l = getLayer(currentDoc(), id);
   if (!l?.shape) return;
   const shape = { ...l.shape, ...change };
   const drawn = redrawShape(shape);
   const resized = drawn.w !== l.w || drawn.h !== l.h;
-  editLayer({ ...drawn, shape, ...(resized ? { mask: null, fxMask: null, feather: 0 } : null) }, { id });
+  editLayer({ ...drawn, shape, ...(resized ? { mask: null, fxMask: null, feather: 0 } : null) }, { id, live });
 }
 
 /** Straighten: turn the whole picture to `angle` degrees. */
@@ -469,9 +582,12 @@ export function setTool(tool: Tool | null): void {
   const s = mix();
   // Adjust and Looks are two pages of one tool: going from one to the other is not "the same again".
   const next = tool === s.tool ? null : tool;
-  if (next && next !== 'crop' && !s.sel) return;
+  if (next && next !== 'canvas' && next !== 'gen' && !s.sel) return;
   cancelLive();
-  set({ tool: next, paintFx: false, pending: null });
+  // Leaving Crop with a box drawn is the crop.
+  if (s.tool === 'crop' && s.layerCrop) void cropLayer();
+  // Cut starts with the layer on its own, as it always has; the other tools start with everything in view.
+  set({ tool: next, paintFx: false, pending: null, layerCrop: null, cropAspect: null, toolPan: false, solo: next === 'cut' });
   if (next === 'cut' && s.cutMode === 'smart') prepareAi();
   if (next === 'fill' || next === 'looks' || next === 'adjust') warmPixels();
 }
@@ -485,9 +601,25 @@ export function applyCrop(r: Rect | null, live = false): void {
 }
 
 export function setCropAspect(aspect: number | null): void {
+  const s = mix();
   const doc = currentDoc();
   set({ cropAspect: aspect });
-  if (doc && aspect) commit(setCrop(doc, cropToAspect(doc, aspect)));
+  if (!doc || !aspect) return;
+  if (s.tool !== 'crop') return commit(setCrop(doc, cropToAspect(doc, aspect)));
+  // On a layer: the largest box of that shape, as the shape looks on the picture (a layer on its side swaps width and height).
+  const l = getLayer(doc, s.sel);
+  if (l) set({ layerCrop: cropToAspect({ w: l.w, h: l.h, crop: s.layerCrop }, sideways(l) ? 1 / aspect : aspect) });
+}
+
+/** True when a layer is turned nearer a quarter than upright, so its width runs up the picture. */
+export const sideways = (l: Pick<Layer, 'rot'>): boolean => Math.abs(Math.sin(l.rot)) > Math.SQRT1_2;
+
+/** Canvas size: make the whole picture exactly this many pixels. */
+export function setCanvasSize(w: number, h: number): void {
+  const doc = currentDoc();
+  if (!doc || !(w >= 1 && h >= 1)) return;
+  set({ cropAspect: null });
+  commit(resizeCanvas(doc, w, h));
 }
 
 // --- Projects ------------------------------------------------------------------------------------------

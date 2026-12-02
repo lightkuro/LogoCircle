@@ -40,7 +40,8 @@ export function ContextMenu() {
     // Opened by a finger: sit above it (or below when there is no room), never underneath it.
     let top = menu.y;
     let left = menu.x;
-    if (menu.touch) {
+    if (menu.beside) left = menu.x - w;
+    else if (menu.touch) {
       left = menu.x - w / 2;
       top = menu.y - h - 18;
       if (top < pad) top = menu.y + 28;
@@ -136,7 +137,7 @@ export function ContextMenu() {
         >
           {it.swatch ? <span className="swatch-sm" style={{ background: it.swatch, width: 16, height: 16 }} /> : it.icon ? <it.icon /> : <span className="menu-gap" />}
           {it.label}
-          {it.keys && <kbd>{it.keys}</kbd>}
+          {it.keys && !menu.touch && <kbd>{it.keys}</kbd>}
           {it.checked && <Check className="menu-check" />}
           {heading && (menu.touch ? <ChevronDown className="menu-fold" data-open={openHere || undefined} /> : <ChevronRight className="menu-fold" />)}
         </button>

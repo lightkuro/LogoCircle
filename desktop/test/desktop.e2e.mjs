@@ -483,7 +483,7 @@ async function generative(page) {
   await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).click();
 
   // Cut out by words: the model's transparency becomes the mask.
-  await tool(page, 'Cut out');
+  await tool(page, 'Cut');
   await page.locator('.pmm-panel').getByLabel('What to cut out').fill('the ball');
   await chip(page, 'Cut out by words').click();
   await page.waitForFunction(() => !!window.__pcm.doc().layers.at(-1).mask && !window.__pcm.mix().busy, null, { timeout: 60000 });
@@ -655,7 +655,7 @@ async function main() {
     await snap(page, '05-smart-fill');
     await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).click();
 
-    await tool(page, 'Cut out');
+    await tool(page, 'Cut');
     const plain = await autoCut(page);
     const ranQuick = (await native(page, 'info')).lastRun;
     check(

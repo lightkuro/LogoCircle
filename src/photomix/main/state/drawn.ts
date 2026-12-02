@@ -3,8 +3,8 @@
  * (cut out, looks, blending, saving) treats it the same; what it was drawn from stays on the
  * layer, so the words, font, shape and color can be changed later and it is drawn again.
  */
-import type { LayerSource, ShapeSpec, ShapeType, TextSpec } from '../core/model';
-import { uid } from '../core/model';
+import type { BorderSpec, LayerSource, ShapeSpec, ShapeType, TextSpec } from '../core/model';
+import { MAX_BORDER, uid } from '../core/model';
 import { createAsset, makeCanvas } from './assets';
 
 /** Letters are drawn this tall; the layer's own scale then sizes them on the picture. */
@@ -39,6 +39,8 @@ async function familyOf(id: string): Promise<string> {
   }
 }
 
+const borderWidth = (b: BorderSpec | undefined): number => (b && b.width > 0 ? Math.min(MAX_BORDER, b.width) : 0);
+
 /** The words as a picture, in their font and color, on nothing. */
 export function drawText(spec: TextSpec, family: string): HTMLCanvasElement {
   const lines = (spec.content.trim() ? spec.content : 'Text').split('\n').slice(0, 20);
@@ -56,7 +58,8 @@ export function drawText(spec: TextSpec, family: string): HTMLCanvasElement {
     widest = Math.max(1, ...lines.map((l) => probe.measureText(l || ' ').width));
   }
   // Room all round for tails, accents and slanted letters that reach past their own width.
-  const pad = Math.ceil(px * 0.28);
+  const edge = borderWidth(spec.border);
+  const pad = Math.ceil(px * 0.28 + edge);
   const c = makeCanvas(widest + pad * 2, lines.length * lineH() + pad * 2);
   const g = c.getContext('2d')!;
   g.font = font();
@@ -64,7 +67,15 @@ export function drawText(spec: TextSpec, family: string): HTMLCanvasElement {
   g.textBaseline = 'alphabetic';
   g.textAlign = spec.align;
   const x = spec.align === 'left' ? pad : spec.align === 'right' ? c.width - pad : c.width / 2;
-  lines.forEach((line, i) => g.fillText(line, x, pad + lineH() * i + px * 0.9));
+  const each = (draw: (line: string, lx: number, ly: number) => void): void => lines.forEach((line, i) => draw(line, x, pad + lineH() * i + px * 0.9));
+  // The border goes down first, twice as wide, and the letters cover its inner half: it only ever grows outwards.
+  if (edge && spec.border) {
+    g.strokeStyle = spec.border.color;
+    g.lineWidth = edge * 2;
+    g.lineJoin = 'round';
+    each((line, lx, ly) => g.strokeText(line, lx, ly));
+  }
+  each((line, lx, ly) => g.fillText(line, lx, ly));
   return c;
 }
 
@@ -73,8 +84,10 @@ export function drawShape(spec: ShapeSpec): HTMLCanvasElement {
   const wide = spec.type === 'line' || spec.type === 'arrow';
   const w = 800;
   const h = spec.type === 'line' ? 64 : wide ? 360 : spec.type === 'rect' || spec.type === 'round' ? 560 : 800;
-  const c = makeCanvas(w, h);
+  const edge = borderWidth(spec.border);
+  const c = makeCanvas(w + edge * 2, h + edge * 2);
   const g = c.getContext('2d')!;
+  g.translate(edge, edge);
   g.fillStyle = spec.color;
   g.beginPath();
   switch (spec.type) {
@@ -120,6 +133,12 @@ export function drawShape(spec: ShapeSpec): HTMLCanvasElement {
     case 'line':
       g.roundRect(0, 0, w, h, h / 2);
       break;
+  }
+  if (edge && spec.border) {
+    g.strokeStyle = spec.border.color;
+    g.lineWidth = edge * 2;
+    g.lineJoin = 'round';
+    g.stroke();
   }
   g.fill();
   return c;

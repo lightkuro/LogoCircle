@@ -1,12 +1,15 @@
 /** The tools along the bottom, and the few controls each one needs, right above them. */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Children, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  ArrowDown,
+  ArrowUp,
   Blend,
   Brush,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
@@ -14,23 +17,29 @@ import {
   Crop,
   Ellipsis,
   Eraser,
+  Expand,
   Eye,
+  File,
   FileDown,
   FileUp,
   FlipHorizontal2,
   FlipVertical2,
   Hand,
   ImagePlus,
+  Lasso,
+  Layers,
   LayoutGrid,
   Magnet,
   Maximize,
-  MousePointer2,
+  Merge,
+  Minus,
   MousePointerClick,
+  Move,
   Palette,
   Plus,
   RotateCcw,
   RotateCw,
-  Scan,
+  Scaling,
   Scissors,
   Settings,
   Shapes,
@@ -39,15 +48,17 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Wand,
   Type,
   Undo2,
   WandSparkles,
+  ZoomIn,
 } from 'lucide-react';
 import { Segmented, Slider, Tip, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { LOOKS, autoAdjust, buildPipeline, renderPixels } from '../core/adjust';
 import { BLEND_MODES } from '../core/blend';
 import { canUndo } from '../core/history';
-import { ADJUST_KEYS, NO_ADJUST, SHAPES, cropRect, isPlain, type AdjustKey, type Layer, type TextSpec } from '../core/model';
+import { ADJUST_KEYS, MAX_BORDER, MAX_CANVAS, NO_ADJUST, SHAPES, cropRect, isPlain, type AdjustKey, type BorderSpec, type Layer, type TextSpec } from '../core/model';
 import {
   addShape,
   addText,
@@ -62,12 +73,17 @@ import {
   flipLayer,
   genReport,
   genStart,
+  mergeDown,
   pastePhoto,
   prepareAi,
   release,
+  releaseText,
+  reorderLayer,
+  setCanvasSize,
   setCropAspect,
   setTool,
   showLibrary,
+  sideways,
   straightenTo,
   turnLayer,
 } from '../state/actions';
@@ -78,6 +94,7 @@ import { mix, useDoc, useMix, useSelected, type CutMode, type MoveMode, type Too
 import { DESKTOP } from '../state/desktop';
 import { syncTools } from '../state/tools';
 import { GenPanel, GenQuality, GenWords } from './GenPanel';
+import { OneToOne, ShapeIcon } from './icons';
 import { undoStep } from './menus';
 import { stageApi } from './Stage';
 
@@ -93,10 +110,154 @@ function Row({ label, children }: { label?: string; children: ReactNode }) {
 }
 
 /**
- * A row too long to show at once is shown a set at a time: arrows at its ends bring the next
- * set (a finger can also just swipe it). The choice in use is brought into view.
+ * A choice shown as symbols: small, so a panel keeps to few rows on a phone. Each has its name
+ * for screen readers and as a tip, and the line under the top bar says which one is in hand.
  */
-function Pager({ className, children, label, group }: { className: string; children: ReactNode; label?: string; group?: boolean }) {
+function IconSeg<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; label: string; icon: ReactNode; tip?: string }[] }) {
+  return (
+    <div className="pmm-iconseg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <Tip key={o.value} label={o.tip ?? o.label} side="top">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={o.value === value}
+            aria-label={o.label}
+            className="pmm-iconseg-b"
+            data-active={o.value === value || undefined}
+            onClick={() => onChange(o.value)}
+          >
+            {o.icon}
+          </button>
+        </Tip>
+      ))}
+    </div>
+  );
+}
+
+interface PagerProps {
+  className: string;
+  children: ReactNode;
+  label?: string;
+  group?: boolean;
+}
+
+/**
+ * A long row of choices. Unless Settings says otherwise it is shown a page at a time, every
+ * choice on a button of the same size; the other way is one long row that slides.
+ */
+function Pager(props: PagerProps) {
+  const rows = useMix((s) => s.rows);
+  return rows === 'slide' ? <SlideRow {...props} /> : <PagedRow {...props} />;
+}
+
+/** The room an arrow takes at each end of a paged row. */
+const NAV = 30;
+
+/**
+ * Pages: as many same-size buttons as fit, the rest a swipe or an arrow away. Nothing is ever
+ * half shown. The page with the choice in use is the one that opens.
+ */
+function PagedRow({ className, children, label, group }: PagerProps) {
+  const outer = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const items = Children.toArray(children);
+  const count = items.length;
+  const [lay, setLay] = useState({ per: count, pages: 1 });
+  const [page, setPage] = useState(0);
+  const measure = (): void => {
+    const el = ref.current;
+    const box = outer.current;
+    if (!el || !box || !box.clientWidth) return;
+    // How wide the widest choice wants to be: every button gets that much, or an even share of the row.
+    const at = el.scrollLeft;
+    el.style.gridAutoColumns = 'max-content';
+    let widest = 1;
+    for (const c of el.children) if (!(c as HTMLElement).dataset.filler) widest = Math.max(widest, (c as HTMLElement).offsetWidth);
+    el.style.gridAutoColumns = '';
+    el.scrollLeft = at;
+    const full = box.clientWidth;
+    // A very long name does not get to push the row down to one or two a page.
+    widest = Math.min(widest, Math.max(64, (full - NAV * 2) / 3));
+    let per = Math.max(1, Math.floor(full / widest));
+    if (count > per) per = Math.max(1, Math.floor((full - NAV * 2) / widest));
+    const pages = Math.max(1, Math.ceil(count / per));
+    setLay((l) => (l.per === per && l.pages === pages ? l : { per, pages }));
+  };
+  useLayoutEffect(() => {
+    measure();
+    const box = outer.current;
+    if (!box) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    // Font names are shown in their fonts, which arrive after the row does.
+    document.fonts?.addEventListener?.('loadingdone', measure);
+    return () => {
+      ro.disconnect();
+      document.fonts?.removeEventListener?.('loadingdone', measure);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const cells = [...el.children];
+    const at = cells.findIndex((c) => c.querySelector('[data-active="true"]'));
+    const p = at < 0 ? 0 : Math.floor(at / lay.per);
+    el.scrollLeft = p * el.clientWidth;
+    setPage(p);
+  }, [lay.per, lay.pages]);
+  const turn = (dir: 1 | -1): void => {
+    const el = ref.current;
+    if (el) el.scrollTo({ left: Math.max(0, Math.min(lay.pages - 1, page + dir)) * el.clientWidth, behavior: 'smooth' });
+  };
+  const paged = lay.pages > 1;
+  const fillers = paged ? lay.pages * lay.per - count : 0;
+  return (
+    <div ref={outer} className="pmm-pager" data-rows="pages" data-paged={paged || undefined}>
+      {paged && (
+        <button type="button" className="pmm-nav" aria-label="Earlier ones" disabled={page === 0} onClick={() => turn(-1)}>
+          <ChevronLeft aria-hidden />
+        </button>
+      )}
+      <div
+        ref={ref}
+        className={`${className} pmm-pages`}
+        role={group ? 'radiogroup' : undefined}
+        aria-label={label}
+        style={{ '--per': lay.per } as React.CSSProperties}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const p = Math.round(el.scrollLeft / Math.max(1, el.clientWidth));
+          if (p !== page) setPage(p);
+        }}
+        onWheel={(e) => {
+          if (paged && Math.abs(e.deltaY) > Math.abs(e.deltaX) && Math.abs(e.deltaY) > 8) turn(e.deltaY > 0 ? 1 : -1);
+        }}
+      >
+        {items.map((c, i) => (
+          <div key={i} className="pmm-cell" role="none" data-snap={i % lay.per === 0 || undefined}>
+            {c}
+          </div>
+        ))}
+        {Array.from({ length: fillers }, (_, i) => (
+          <div key={`f${i}`} className="pmm-cell" data-filler aria-hidden />
+        ))}
+      </div>
+      {paged && (
+        <button type="button" className="pmm-nav" aria-label="More" disabled={page >= lay.pages - 1} onClick={() => turn(1)}>
+          <ChevronRight aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Slide: the whole row on one line that is dragged or swiped along, each button as wide as its
+ * name. Arrows at its ends move it for a mouse. The choice in use is brought into view.
+ */
+function SlideRow({ className, children, label, group }: PagerProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ back: false, on: false });
   const check = (): void => {
@@ -118,7 +279,7 @@ function Pager({ className, children, label, group }: { className: string; child
   }, []);
   const turn = (dir: 1 | -1): void => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: 'smooth' });
   return (
-    <div className="pmm-pager">
+    <div className="pmm-pager" data-rows="slide">
       <div
         ref={ref}
         className={`${className} pmm-paged`}
@@ -215,9 +376,9 @@ function BrushRow({ size = true, softness = false, lead }: { size?: boolean; sof
         </Tip>
       )}
       {softness && (
-        <Tip label="Edge softness of the next strokes" side="top">
+        <Tip label="How soft the edge of the next strokes is" side="top">
           <label className="pmm-slider">
-            <span className="pmm-row-label">Softness</span>
+            <span className="pmm-row-label">Feather</span>
             <Slider label="Softness" value={soft} min={0} max={100} hideValue={phone && size} format={(v) => `${v}%`} onChange={(v) => set({ soft: v })} />
           </label>
         </Tip>
@@ -252,34 +413,38 @@ function CutPanel({ layer }: { layer: Layer }) {
   const adv = useMix((s) => s.advanced);
   const pending = useMix((s) => s.pending === 'cut');
   const gen = useMix((s) => s.gen) && DESKTOP;
-  const phone = useIsPhone();
   const smartTip = ai === 'failed' ? 'Could not start on this device' : undefined;
   return (
     <div className="pmm-panel glass rise">
       <Row>
-        <Segmented<CutMode>
-          label="How to cut out"
+        <IconSeg<CutMode>
+          label="How to cut"
           value={mode}
           onChange={(m) => {
             set({ cutMode: m, pending: null });
             if (m !== 'brush') prepareAi();
           }}
           options={[
-            { value: 'smart', label: phone ? 'Smart' : 'Smart brush', tip: smartTip ?? 'Click or brush over a thing to select it' },
-            { value: 'lasso', label: phone ? 'Lasso' : 'Smart lasso', tip: smartTip ?? 'Draw a loop around a thing to select it' },
-            { value: 'brush', label: 'Brush', tip: 'Paint by hand' },
+            { value: 'smart', label: 'Smart brush', icon: <Wand aria-hidden />, tip: smartTip ?? 'Smart brush: click or brush over a thing to select it' },
+            { value: 'lasso', label: 'Smart lasso', icon: <Lasso aria-hidden />, tip: smartTip ?? 'Smart lasso: draw a loop around a thing to select it' },
+            { value: 'brush', label: 'Brush', icon: <Brush aria-hidden />, tip: 'Brush: paint by hand' },
           ]}
         />
-      </Row>
-      <Row>
-        <Segmented
+        <IconSeg
           label="Keep or remove"
           value={op}
           onChange={(v) => set({ cutOp: v })}
           options={[
-            { value: 'keep', label: 'Keep', tip: 'Marked parts stay' },
-            { value: 'remove', label: 'Remove', tip: 'Marked parts go' },
+            { value: 'keep', label: 'Keep', icon: <Plus aria-hidden />, tip: 'Keep: marked parts stay' },
+            { value: 'remove', label: 'Remove', icon: <Minus aria-hidden />, tip: 'Remove: marked parts go' },
           ]}
+        />
+        <Chip
+          icon={<WandSparkles aria-hidden />}
+          label="Auto"
+          tip={ai === 'failed' ? 'Could not start on this device' : 'Select the main subject'}
+          disabled={ai === 'failed'}
+          onClick={() => stageApi.autoCut()}
         />
         {adv && (
           <Segmented
@@ -293,20 +458,8 @@ function CutPanel({ layer }: { layer: Layer }) {
           />
         )}
       </Row>
-      {/* A brush has a size, and by hand also a softness. A lasso has neither. */}
-      <BrushRow
-        size={mode !== 'lasso'}
-        softness={mode === 'brush' && adv}
-        lead={
-          <Chip
-            icon={<WandSparkles aria-hidden />}
-            label="Auto"
-            tip={ai === 'failed' ? 'Could not start on this device' : 'Select the main subject'}
-            disabled={ai === 'failed'}
-            onClick={() => stageApi.autoCut()}
-          />
-        }
-      />
+      {/* A brush has a size, and by hand also a feather. A lasso has neither. */}
+      <BrushRow size={mode !== 'lasso'} softness={mode === 'brush'} />
       {gen && <CutWords />}
       <div className="pmm-chips">
         {pending ? (
@@ -608,9 +761,31 @@ function FillPanel() {
   const op = useMix((s) => s.fillOp);
   const adv = useMix((s) => s.advanced);
   const gen = useGenFill();
+  const mode = useMix((s) => s.fillMode);
+  const ai = useMix((s) => s.ai);
   return (
     <div className="pmm-panel glass rise">
-      <BrushRow />
+      <BrushRow
+        lead={
+          <IconSeg
+            label="How to mark"
+            value={mode}
+            onChange={(m) => {
+              set({ fillMode: m });
+              if (m === 'smart') prepareAi();
+            }}
+            options={[
+              { value: 'brush', label: 'Brush', icon: <Brush aria-hidden />, tip: 'Brush: paint over what to remove' },
+              {
+                value: 'smart',
+                label: 'Smart',
+                icon: <Wand aria-hidden />,
+                tip: ai === 'failed' ? 'Could not start on this device' : 'Smart: click a thing, or brush over it, and all of it is marked',
+              },
+            ]}
+          />
+        }
+      />
       {gen.on && <GenFillRow />}
       <div className="pmm-chips">
         {pending ? (
@@ -641,38 +816,106 @@ function FillPanel() {
 
 // --- Crop ---------------------------------------------------------------------------------------------
 
-function CropPanel() {
-  const doc = useDoc();
+const same = (a: number | null, b: number | null): boolean => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-3);
+
+/** The shapes a crop can be held to. "Original" is the shape of the thing being cropped. */
+function ShapeChips({ original }: { original: number }) {
   const aspect = useMix((s) => s.cropAspect);
-  const adv = useMix((s) => s.advanced);
-  const layer = useSelected();
-  const [grow, setGrow] = useState(15);
-  const gen = useGenFill();
-  if (!doc) return null;
   const shapes: { name: string; value: number | null; tip: string }[] = [
     { name: 'Free', value: null, tip: 'Any shape' },
-    { name: 'Original', value: doc.w / doc.h, tip: 'The shape it started with' },
+    { name: 'Original', value: original, tip: 'The shape it started with' },
     { name: 'Square', value: 1, tip: '1:1' },
     { name: '4:3', value: 4 / 3, tip: 'Classic photo, wide' },
     { name: '3:4', value: 3 / 4, tip: 'Classic photo, tall' },
     { name: '16:9', value: 16 / 9, tip: 'Screen' },
     { name: '9:16', value: 9 / 16, tip: 'Phone' },
   ];
-  const same = (a: number | null, b: number | null): boolean => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-3);
   // "Original" and a named shape can be the same number: light up the first that matches.
   const active = shapes.findIndex((s) => same(s.value, aspect));
-  const c = cropRect(doc);
+  return (
+    <Pager className="pmm-chips" group label="Shape">
+      {shapes.map((s, i) => (
+        <Tip key={s.name} label={s.tip} side="top">
+          <button type="button" role="radio" aria-checked={i === active} className="chip" data-active={i === active} onClick={() => setCropAspect(s.value)}>
+            {s.name}
+          </button>
+        </Tip>
+      ))}
+    </Pager>
+  );
+}
+
+/** Crop: trims the picked layer. The box is on the stage; leaving the tool makes the crop. */
+function CropPanel({ layer }: { layer: Layer }) {
+  const box = useMix((s) => s.layerCrop);
+  const r = box ?? { x: 0, y: 0, w: layer.w, h: layer.h };
+  const turned = sideways(layer);
+  const w = Math.round((turned ? r.h : r.w) * layer.scale);
+  const h = Math.round((turned ? r.w : r.h) * layer.scale);
   return (
     <div className="pmm-panel glass rise">
-      <Pager className="pmm-chips" group label="Shape">
-        {shapes.map((s, i) => (
-          <Tip key={s.name} label={s.tip} side="top">
-            <button type="button" role="radio" aria-checked={i === active} className="chip" data-active={i === active} onClick={() => setCropAspect(s.value)}>
-              {s.name}
-            </button>
-          </Tip>
-        ))}
-      </Pager>
+      <ShapeChips original={turned ? layer.h / layer.w : layer.w / layer.h} />
+      <div className="pmm-chips">
+        <UndoChip />
+        <Chip icon={<RotateCcw aria-hidden />} label="Reset" short="" tip="The whole layer again" disabled={!box} onClick={() => set({ layerCrop: null, cropAspect: null })} />
+        <span className="bar-hint" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {w} × {h}
+        </span>
+        <span className="pmm-spacer" />
+        <Done />
+      </div>
+    </div>
+  );
+}
+
+/** A whole number of pixels that is typed: it counts when the box is left or Enter is pressed. */
+function PixelField({ label, value, onSet }: { label: string; value: number; onSet: (v: number) => void }) {
+  const [typed, setTyped] = useState(String(value));
+  useEffect(() => setTyped(String(value)), [value]);
+  const commit = (): void => {
+    const v = Math.round(Number(typed));
+    if (Number.isFinite(v) && v >= 16 && v !== value) onSet(Math.min(MAX_CANVAS, v));
+    else setTyped(String(value));
+  };
+  return (
+    <input
+      className="field pmm-px"
+      type="text"
+      inputMode="numeric"
+      aria-label={label}
+      value={typed}
+      onChange={(e) => setTyped(e.target.value.replace(/[^0-9]/g, '').slice(0, 5))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+/** Canvas size: the whole picture. Drag the box to trim it, or type a size (larger adds room round the edges). */
+function CanvasPanel() {
+  const doc = useDoc();
+  const adv = useMix((s) => s.advanced);
+  const layer = useSelected();
+  const [grow, setGrow] = useState(15);
+  const gen = useGenFill();
+  if (!doc) return null;
+  const c = cropRect(doc);
+  const w = Math.round(c.w);
+  const h = Math.round(c.h);
+  return (
+    <div className="pmm-panel glass rise">
+      <ShapeChips original={doc.w / doc.h} />
+      <Row label="Size">
+        <PixelField label="Width" value={w} onSet={(v) => setCanvasSize(v, h)} />
+        <span className="bar-hint" aria-hidden>
+          ×
+        </span>
+        <PixelField label="Height" value={h} onSet={(v) => setCanvasSize(w, v)} />
+        <span className="bar-hint">px</span>
+      </Row>
       {adv && layer?.kind === 'photo' && (
         <Row label="Expand">
           <Slider label="Expand by" value={grow} min={5} max={50} step={5} format={(v) => `${v}%`} onChange={setGrow} />
@@ -698,9 +941,6 @@ function CropPanel() {
             if (doc.crop) applyCrop(null);
           }}
         />
-        <span className="bar-hint" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {Math.round(c.w)} × {Math.round(c.h)}
-        </span>
         <span className="pmm-spacer" />
         <Done />
       </div>
@@ -723,6 +963,52 @@ function Swatches({ value, onPick, label }: { value: string; onPick: (color: str
         </label>
       </Tip>
     </Pager>
+  );
+}
+
+const isDark = (hex: string): boolean => {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 < 110;
+};
+
+/**
+ * A border round text or a shape: how thick, and what color. The thickness is in the picture's
+ * own pixels as the layer is sized now (resize the layer and its border goes with it).
+ */
+function BorderRow({
+  layer,
+  border,
+  fill,
+  onChange,
+  onCommit = release,
+}: {
+  layer: Layer;
+  border: BorderSpec | undefined;
+  fill: string;
+  onChange: (border: BorderSpec | undefined, live: boolean) => void;
+  onCommit?: () => void;
+}) {
+  const max = Math.max(4, Math.round(MAX_BORDER * layer.scale));
+  const px = border ? Math.round(border.width * layer.scale) : 0;
+  const color = border?.color ?? (isDark(fill) ? '#ffffff' : '#111113');
+  const width = (v: number): number => Math.min(MAX_BORDER, v / layer.scale);
+  return (
+    <Row label="Border">
+      <Slider label="Border thickness" value={px} min={0} max={max} format={(v) => `${v} px`} onChange={(v) => onChange(v > 0 ? { color, width: width(v) } : undefined, true)} onCommit={onCommit} />
+      <Tip label="Border color" side="top">
+        <label className="pmm-swatch pmm-swatch-any pmm-swatch-border" style={{ background: color }}>
+          <input
+            type="color"
+            aria-label="Border color"
+            value={/^#[0-9a-f]{6}$/i.test(color) ? color : '#111113'}
+            // Choosing a color where there is no border yet starts one.
+            onChange={(e) => onChange({ color: e.target.value, width: border?.width ?? width(Math.min(max, 6)) }, false)}
+          />
+        </label>
+      </Tip>
+    </Row>
   );
 }
 
@@ -758,7 +1044,7 @@ function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
             setTyped(e.target.value);
             void editText(layer.id, { content: e.target.value }, true);
           }}
-          onBlur={release}
+          onBlur={releaseText}
           onKeyDown={(e) => e.stopPropagation()}
         />
         <div className="pmm-align" role="radiogroup" aria-label="Line up">
@@ -802,6 +1088,7 @@ function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
         ))}
       </Pager>
       <Swatches label="Text color" value={text.color} onPick={(color) => void editText(layer.id, { color })} />
+      <BorderRow layer={layer} border={text.border} fill={text.color} onChange={(border, live) => void editText(layer.id, { border }, live)} onCommit={releaseText} />
     </div>
   );
 }
@@ -812,12 +1099,23 @@ function ShapePanel({ layer }: { layer: Layer }) {
     <div className="pmm-panel glass rise">
       <Pager className="pmm-chips" group label="Shape">
         {SHAPES.map((t) => (
-          <button key={t} type="button" role="radio" aria-checked={shape.type === t} className="chip" data-active={shape.type === t} onClick={() => editShape(layer.id, { type: t })}>
-            {SHAPE_NAMES[t]}
-          </button>
+          <Tip key={t} label={SHAPE_NAMES[t]} side="top">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={shape.type === t}
+              aria-label={SHAPE_NAMES[t]}
+              className="chip pmm-shape"
+              data-active={shape.type === t}
+              onClick={() => editShape(layer.id, { type: t })}
+            >
+              <ShapeIcon type={t} />
+            </button>
+          </Tip>
         ))}
       </Pager>
       <Swatches label="Shape color" value={shape.color} onPick={(color) => editShape(layer.id, { color })} />
+      <BorderRow layer={layer} border={shape.border} fill={shape.color} onChange={(border, live) => editShape(layer.id, { border }, live)} />
     </div>
   );
 }
@@ -833,7 +1131,9 @@ interface Entry {
   disabled?: boolean;
   danger?: boolean;
   divide?: boolean;
-  run: () => void;
+  run?: () => void;
+  /** A heading: its items fold out under it. */
+  children?: Entry[];
 }
 
 let closeOpenList: (() => void) | null = null;
@@ -866,7 +1166,25 @@ function DockGroup({
   const touch = useIsTouch();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** A finger held on the button opens its list, and the click that follows the lift does nothing more. */
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const held = useRef(false);
+  /** The heading whose items are folded out. */
+  const [unfolded, setUnfolded] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) setUnfolded(null);
+  }, [open]);
+  // Keep the list on the screen: slide it sideways by however much it sticks out.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!open || !el) return;
+    el.style.marginLeft = '';
+    const r = el.getBoundingClientRect();
+    const over = r.left < 8 ? 8 - r.left : r.right > window.innerWidth - 8 ? window.innerWidth - 8 - r.right : 0;
+    if (over) el.style.marginLeft = `${over}px`;
+  }, [open, entries.length, unfolded]);
   const closeMe = useRef(() => setOpen(false)).current;
   useLayoutEffect(() => {
     if (open) {
@@ -889,7 +1207,13 @@ function DockGroup({
       window.removeEventListener('keydown', onKey);
     };
   }, [open]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      clearTimeout(hold.current);
+    },
+    [],
+  );
   return (
     <div
       ref={wrap}
@@ -915,7 +1239,20 @@ function DockGroup({
         title={touch ? undefined : keys ? `${tip} (${keys})` : tip}
         data-active={active || undefined}
         disabled={disabled}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' || disabled) return;
+          held.current = false;
+          clearTimeout(hold.current);
+          hold.current = setTimeout(() => {
+            held.current = true;
+            setOpen(true);
+          }, 420);
+        }}
+        onPointerUp={() => clearTimeout(hold.current)}
+        onPointerCancel={() => clearTimeout(hold.current)}
+        onContextMenu={(e) => e.preventDefault()}
         onClick={() => {
+          if (held.current) return void (held.current = false);
           // The button's own job first; when there is none to do (it is already done), the list.
           if (onMain?.()) return void (touch && setOpen(false));
           setOpen(touch ? !open : true);
@@ -928,28 +1265,39 @@ function DockGroup({
         <span>{label}</span>
       </button>
       {open && (
-        <div className="pop flyout" data-align={align} role="menu" aria-label={label}>
-          {entries.map((e) => (
-            <div key={e.id}>
-              {e.divide && <div className="menu-sep" />}
+        <div ref={list} className="pop flyout" data-align={align} role="menu" aria-label={label}>
+          {entries.map((e) => {
+            const row = (it: Entry, inner = false): ReactElement => (
               <button
+                key={it.id}
                 type="button"
                 role="menuitem"
-                className="menu-item"
-                data-active={e.active || undefined}
-                data-tone={e.danger ? 'danger' : undefined}
-                disabled={e.disabled}
+                className={inner ? 'menu-item menu-inner' : 'menu-item'}
+                data-active={it.active || undefined}
+                data-tone={it.danger ? 'danger' : undefined}
+                data-open={(it.children && unfolded === it.id) || undefined}
+                aria-expanded={it.children ? unfolded === it.id : undefined}
+                disabled={it.disabled}
                 onClick={() => {
+                  if (it.children) return setUnfolded(unfolded === it.id ? null : it.id);
                   setOpen(false);
-                  e.run();
+                  it.run?.();
                 }}
               >
-                {e.icon}
-                {e.label}
-                {e.keys && !touch && <kbd>{e.keys}</kbd>}
+                {it.icon}
+                {it.label}
+                {it.keys && !touch && <kbd>{it.keys}</kbd>}
+                {it.children && <ChevronDown className="menu-fold" data-open={unfolded === it.id || undefined} aria-hidden />}
               </button>
-            </div>
-          ))}
+            );
+            return (
+              <div key={e.id}>
+                {e.divide && <div className="menu-sep" />}
+                {row(e)}
+                {e.children && unfolded === e.id && e.children.map((c) => row(c, true))}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -967,18 +1315,18 @@ function DockTool({ label, tip, keys, icon, active, disabled, onClick }: { label
   );
 }
 
-const MOVE_MODES: { id: MoveMode; label: string; icon: ReactNode; keys: string; tip: string }[] = [
-  { id: 'move', label: 'Move', icon: <MousePointer2 />, keys: 'V', tip: 'Move, resize and turn layers' },
+export const MOVE_MODES: { id: MoveMode; label: string; icon: ReactNode; keys: string; tip: string }[] = [
+  { id: 'move', label: 'Move', icon: <Move />, keys: 'V', tip: 'Move, resize and turn the picked layer' },
   { id: 'pan', label: 'Pan', icon: <Hand />, keys: 'H', tip: 'Drag to look around' },
-  { id: 'pick', label: 'Select', icon: <MousePointerClick />, keys: 'S', tip: 'Click to pick a layer' },
+  { id: 'pick', label: 'Select', icon: <MousePointerClick />, keys: 'S', tip: 'Click to pick a layer; nothing moves' },
 ];
 
 const TOOLS: { id: Tool; label: string; tip: string; icon: ReactNode; keys: string }[] = [
   { id: 'fill', label: 'Fill', tip: 'Brush over a thing to remove it', icon: <Eraser />, keys: 'F' },
-  { id: 'cut', label: 'Cut out', tip: 'Keep part of a layer', icon: <Scissors />, keys: 'C' },
+  { id: 'cut', label: 'Cut', tip: 'Cut out: keep part of a layer', icon: <Scissors />, keys: 'C' },
   { id: 'adjust', label: 'Adjust', tip: 'Light, color and looks', icon: <SlidersHorizontal />, keys: 'A' },
   { id: 'combine', label: 'Blend', tip: 'Mix a layer with those under it', icon: <Blend />, keys: 'B' },
-  { id: 'crop', label: 'Crop', tip: 'Trim, straighten or expand the picture', icon: <Crop />, keys: 'R' },
+  { id: 'crop', label: 'Crop', tip: 'Trim the picked layer', icon: <Crop />, keys: 'R' },
 ];
 export const TOOL_KEYS: Record<string, Tool> = { ...Object.fromEntries(TOOLS.map((t) => [t.keys.toLowerCase(), t.id])), l: 'looks' };
 /** The extra tool of the desktop app while generative tools are on (Settings › Generative). */
@@ -987,7 +1335,7 @@ const GEN_TOOL: (typeof TOOLS)[number] = { id: 'gen', label: 'Generate', tip: 'M
 /** Pick how dragging on the picture behaves, and go back to it from any tool. */
 export function setMoveMode(mode: MoveMode): void {
   if (mix().tool) setTool(null);
-  set({ moveMode: mode });
+  set(mode === 'pan' ? { moveMode: mode } : { moveMode: mode, lastMove: mode });
 }
 
 /** What can be added to a mix. The same list serves the dock, the layer strip and the first screen. */
@@ -1007,35 +1355,77 @@ export function Bottom() {
   const moveMode = useMix((s) => s.moveMode);
   const adv = useMix((s) => s.advanced);
   const gen = useMix((s) => s.gen) && DESKTOP;
+  const dockAlways = useMix((s) => s.dockAlways);
+  const phone = useIsPhone();
   const layer = useSelected();
   const doc = useDoc();
   if (!doc) return <div className="chrome-bottom pmm-bottom" />;
+  // On a phone the tool in hand takes the bar's place (its Done brings the bar back), and how
+  // dragging behaves is chosen beside the layers, where it can be reached either way.
+  const bare = phone && !dockAlways && tool !== null && tool !== 'gen';
   const empty = doc.layers.length === 0;
-  const modes = adv ? MOVE_MODES : MOVE_MODES.filter((m) => m.id !== 'pick');
+  const modes = MOVE_MODES;
   const shown = modes.find((m) => m.id === moveMode) ?? modes[0];
   const moving = tool === null;
+  const at = layer ? doc.layers.findIndex((l) => l.id === layer.id) : -1;
+  // Short at the top level: what is about the picked layer, the view and files each fold out.
   const more: Entry[] = [
-    { id: 'dup', label: 'Duplicate layer', icon: <Copy />, keys: 'Ctrl D', disabled: !layer, run: () => copyLayer() },
-    { id: 'flipx', label: 'Flip sideways', icon: <FlipHorizontal2 />, disabled: !layer, run: () => flipLayer('x') },
-    { id: 'flipy', label: 'Flip upside down', icon: <FlipVertical2 />, disabled: !layer, run: () => flipLayer('y') },
-    { id: 'turn', label: 'Turn right', icon: <RotateCw />, disabled: !layer, run: () => turnLayer() },
-    { id: 'fitl', label: 'Fit layer to picture', icon: <Maximize />, disabled: !layer, run: () => fitLayer() },
-    { id: 'del', label: 'Delete layer', icon: <Trash2 />, keys: 'Del', disabled: !layer, danger: true, run: () => deleteLayer() },
-    { id: 'fit', label: 'Fit to screen', icon: <Maximize />, keys: '0', divide: true, run: () => stageApi.fit() },
-    { id: 'actual', label: 'Actual size', icon: <Scan />, keys: '1', run: () => stageApi.actualSize() },
-    { id: 'save', label: 'Save picture', icon: <Share />, divide: true, disabled: empty, run: () => set({ sheet: 'export' }) },
+    {
+      id: 'layer',
+      label: 'Layer',
+      icon: <Layers />,
+      disabled: !layer,
+      children: [
+        { id: 'dup', label: 'Duplicate', icon: <Copy />, keys: 'Ctrl D', run: () => copyLayer() },
+        { id: 'up', label: 'Move up', icon: <ArrowUp />, disabled: at === doc.layers.length - 1, run: () => reorderLayer(1) },
+        { id: 'down', label: 'Move down', icon: <ArrowDown />, disabled: at <= 0, run: () => reorderLayer(-1) },
+        { id: 'merge', label: 'Merge down', icon: <Merge />, disabled: at <= 0, run: () => void mergeDown() },
+        { id: 'fitl', label: 'Fit to picture', icon: <Expand />, run: () => fitLayer() },
+        { id: 'del', label: 'Delete', icon: <Trash2 />, keys: 'Del', danger: true, run: () => deleteLayer() },
+      ],
+    },
+    {
+      id: 'flip',
+      label: 'Flip and turn',
+      icon: <FlipHorizontal2 />,
+      disabled: !layer,
+      children: [
+        { id: 'flipx', label: 'Flip sideways', icon: <FlipHorizontal2 />, run: () => flipLayer('x') },
+        { id: 'flipy', label: 'Flip upside down', icon: <FlipVertical2 />, run: () => flipLayer('y') },
+        { id: 'turn', label: 'Turn right', icon: <RotateCw />, run: () => turnLayer() },
+      ],
+    },
+    {
+      id: 'view',
+      label: 'View',
+      icon: <ZoomIn />,
+      children: [
+        { id: 'fit', label: 'Fit to screen', icon: <Maximize />, keys: '0', run: () => stageApi.fit() },
+        { id: 'actual', label: 'Actual size', icon: <OneToOne />, keys: '1', run: () => stageApi.actualSize() },
+      ],
+    },
+    { id: 'canvas', label: 'Canvas size', icon: <Scaling />, divide: true, active: tool === 'canvas', disabled: empty, run: () => setTool('canvas') },
+    { id: 'save', label: 'Save picture', icon: <Share />, disabled: empty, run: () => set({ sheet: 'export' }) },
     ...(adv
       ? [
-          { id: 'savefile', label: 'Save project file', icon: <FileDown />, disabled: empty, run: () => void saveProjectFile() },
-          { id: 'openfile', label: 'Open project file', icon: <FileUp />, run: () => chooseProjectFile() },
+          {
+            id: 'file',
+            label: 'Project file',
+            icon: <File />,
+            children: [
+              { id: 'savefile', label: 'Save project file', icon: <FileDown />, disabled: empty, run: () => void saveProjectFile() },
+              { id: 'openfile', label: 'Open project file', icon: <FileUp />, run: () => chooseProjectFile() },
+            ],
+          },
         ]
       : []),
-    { id: 'mixes', label: 'My mixes', icon: <LayoutGrid />, run: () => void showLibrary() },
+    { id: 'mixes', label: 'My mixes', icon: <LayoutGrid />, divide: true, run: () => void showLibrary() },
     { id: 'settings', label: 'Settings', icon: <Settings />, run: () => set({ sheet: 'settings' }) },
   ];
   return (
     <div className="chrome-bottom pmm-bottom">
-      {tool === 'crop' && !empty && <CropPanel />}
+      {tool === 'canvas' && !empty && <CanvasPanel />}
+      {layer && tool === 'crop' && <CropPanel layer={layer} />}
       {layer && tool === null && layer.kind === 'text' && layer.text && <TextPanel layer={layer} text={layer.text} />}
       {layer && tool === null && layer.kind === 'shape' && layer.shape && <ShapePanel layer={layer} />}
       {layer && tool === 'cut' && <CutPanel layer={layer} />}
@@ -1043,37 +1433,42 @@ export function Bottom() {
       {layer && (tool === 'looks' || tool === 'adjust') && <AdjustPanel layer={layer} page={tool} />}
       {layer && tool === 'fill' && <FillPanel />}
       {gen && tool === 'gen' && <GenPanel layer={layer ?? null} />}
-      <div className="pmm-dock glass" role="toolbar" aria-label="Tools">
-        <DockGroup
-          label={shown.label}
-          tip={shown.tip}
-          keys={shown.keys}
-          icon={shown.icon}
-          active={moving}
-          align="start"
-          // From another tool, the button goes back to moving; already there, it opens its list.
-          onMain={() => {
-            if (moving) return false;
-            setTool(null);
-            return true;
-          }}
-          entries={modes.map((m) => ({ id: m.id, label: m.label, icon: m.icon, keys: m.keys, active: moving && moveMode === m.id, run: () => setMoveMode(m.id) }))}
-        />
-        <DockGroup label="Add" tip="Add a photo, text, shape or logo" icon={<Plus />} entries={addEntries()} />
-        {(gen ? [...TOOLS, GEN_TOOL] : TOOLS).map((t) => (
-          <DockTool
-            key={t.id}
-            label={t.label}
-            tip={t.tip}
-            keys={t.keys}
-            icon={t.icon}
-            active={tool === t.id || (t.id === 'adjust' && tool === 'looks')}
-            disabled={t.id === 'gen' ? false : t.id === 'crop' ? empty : !layer}
-            onClick={() => setTool(t.id === 'adjust' && tool === 'looks' ? 'looks' : t.id)}
-          />
-        ))}
-        <DockGroup label="More" tip="Flip, turn, zoom, save, settings" icon={<Ellipsis />} align="end" entries={more} />
-      </div>
+      {!bare && (
+        <div className="pmm-dock glass" role="toolbar" aria-label="Tools">
+          {!phone && (
+            <DockGroup
+              label={shown.label}
+              tip={shown.tip}
+              keys={shown.keys}
+              icon={shown.icon}
+              active={moving}
+              align="start"
+              // From another tool, the button goes back to moving. Already there, it flips between
+              // looking around (Pan) and the way of moving used last; the list is a hover or a hold away.
+              onMain={() => {
+                if (!moving) setTool(null);
+                else setMoveMode(moveMode === 'pan' ? mix().lastMove : 'pan');
+                return true;
+              }}
+              entries={modes.map((m) => ({ id: m.id, label: m.label, icon: m.icon, keys: m.keys, active: moving && moveMode === m.id, run: () => setMoveMode(m.id) }))}
+            />
+          )}
+          <DockGroup label="Add" tip="Add a photo, text, shape or logo" icon={<Plus />} entries={addEntries()} />
+          {(gen ? [...TOOLS, GEN_TOOL] : TOOLS).map((t) => (
+            <DockTool
+              key={t.id}
+              label={t.label}
+              tip={t.tip}
+              keys={t.keys}
+              icon={t.icon}
+              active={tool === t.id || (t.id === 'adjust' && tool === 'looks')}
+              disabled={t.id === 'gen' ? false : !layer}
+              onClick={() => setTool(t.id === 'adjust' && tool === 'looks' ? 'looks' : t.id)}
+            />
+          ))}
+          <DockGroup label="More" tip="Layer, view, canvas size, save, settings" icon={<Ellipsis />} align="end" entries={more} />
+        </div>
+      )}
     </div>
   );
 }

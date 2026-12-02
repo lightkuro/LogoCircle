@@ -419,11 +419,17 @@ select {
   stroke-dasharray: 2 2;
   opacity: 0.6;
 }
-.handle-box,
-.handle-rot {
+.handle-box {
   fill: #fff;
   stroke: var(--select);
   stroke-width: 1.4px;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3));
+}
+/* The knob that turns: the opposite colours of the resize handles, so it cannot be taken for one. */
+.handle-rot {
+  fill: var(--select);
+  stroke: #fff;
+  stroke-width: 1.5px;
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3));
 }
 .handle-pt {
@@ -461,8 +467,8 @@ select {
 }
 .handle-rot-glyph {
   fill: none;
-  stroke: var(--select);
-  stroke-width: 1.4px;
+  stroke: #fff;
+  stroke-width: 1.5px;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -498,7 +504,9 @@ select {
   border-radius: 999px;
   overflow: hidden;
   background: var(--bg);
-  box-shadow: 0 0 0 2px #fff, var(--shadow-pop);
+  box-shadow:
+    0 0 0 2px #fff,
+    var(--shadow-pop);
   pointer-events: none;
   z-index: 5;
 }
@@ -517,7 +525,9 @@ select {
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   backdrop-filter: blur(20px) saturate(180%);
   /* --nudge flips by a hundredth of a pixel while the canvas moves, so Safari redraws the blur (see ui/backdrop.ts) */
-  box-shadow: var(--shadow-float), 0 0 0 var(--nudge, 0px) transparent;
+  box-shadow:
+    var(--shadow-float),
+    0 0 0 var(--nudge, 0px) transparent;
   border-radius: var(--radius-chrome);
 }
 
@@ -590,7 +600,9 @@ select {
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--text);
-  transition: transform 160ms var(--ease-out), background-color 120ms ease;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 120ms ease;
 }
 /* 44px hit target without growing the visual */
 .ib::before {
@@ -634,7 +646,9 @@ select {
   font-weight: 550;
   letter-spacing: 0.01em;
   line-height: 1;
-  transition: transform 160ms var(--ease-out), background-color 120ms ease;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 120ms ease;
 }
 .tool:active:not(:disabled) {
   transform: scale(0.95);
@@ -667,7 +681,9 @@ select {
   font-size: 13px;
   font-weight: 550;
   white-space: nowrap;
-  transition: transform 160ms var(--ease-out), background-color 120ms ease;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 120ms ease;
 }
 .chip:active:not(:disabled) {
   transform: scale(0.96);
@@ -705,7 +721,10 @@ select {
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
-  transition: transform 160ms var(--ease-out), background-color 120ms ease, opacity 120ms ease;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 120ms ease,
+    opacity 120ms ease;
 }
 .btn:active:not(:disabled) {
   transform: scale(0.97);
@@ -769,14 +788,19 @@ select {
   height: 30px;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--swatch-ring);
-  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+  transition:
+    transform 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
 }
 .swatch:active .swatch-dot {
   transform: scale(0.92);
 }
 .swatch[data-active='true'] .swatch-dot {
   transform: scale(0.8);
-  box-shadow: inset 0 0 0 1px var(--swatch-ring), 0 0 0 2.5px var(--surface-solid), 0 0 0 5px var(--accent);
+  box-shadow:
+    inset 0 0 0 1px var(--swatch-ring),
+    0 0 0 2.5px var(--surface-solid),
+    0 0 0 5px var(--accent);
 }
 .swatch-sm {
   width: 22px;
@@ -786,10 +810,11 @@ select {
   box-shadow: inset 0 0 0 1px var(--swatch-ring);
 }
 .swatch-clear {
-  background-image: linear-gradient(45deg, #d7d7dc 25%, transparent 25%, transparent 75%, #d7d7dc 75%),
-    linear-gradient(45deg, #d7d7dc 25%, #fff 25%, #fff 75%, #d7d7dc 75%);
+  background-image: linear-gradient(45deg, #d7d7dc 25%, transparent 25%, transparent 75%, #d7d7dc 75%), linear-gradient(45deg, #d7d7dc 25%, #fff 25%, #fff 75%, #d7d7dc 75%);
   background-size: 10px 10px;
-  background-position: 0 0, 5px 5px;
+  background-position:
+    0 0,
+    5px 5px;
 }
 
 /* Segmented control -------------------------------------------------------- */
@@ -826,7 +851,9 @@ select {
   left: 3px;
   border-radius: 9px;
   background: var(--surface-solid);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.12),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06);
   transition: transform 250ms var(--ease-in-out);
 }
 
@@ -863,7 +890,9 @@ select {
   height: 22px;
   border-radius: 999px;
   background: #fff;
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.25);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.25);
   transition: transform 160ms var(--ease-out);
 }
 .slider-thumb[data-dragging] {
@@ -903,7 +932,9 @@ select {
   border-radius: 16px;
   box-shadow: var(--shadow-pop);
   transform-origin: var(--transform-origin);
-  transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out);
+  transition:
+    transform 180ms var(--ease-out),
+    opacity 180ms var(--ease-out);
   outline: none;
 }
 .pop[data-starting-style],
@@ -923,7 +954,9 @@ select {
   font-size: 12px;
   font-weight: 500;
   transform-origin: var(--transform-origin);
-  transition: transform 125ms var(--ease-out), opacity 125ms var(--ease-out);
+  transition:
+    transform 125ms var(--ease-out),
+    opacity 125ms var(--ease-out);
 }
 .tip[data-starting-style],
 .tip[data-ending-style] {
@@ -969,7 +1002,9 @@ select {
   border-radius: 22px;
   box-shadow: var(--shadow-pop);
   transform: translate(-50%, -50%);
-  transition: transform 250ms var(--ease-out), opacity 250ms var(--ease-out);
+  transition:
+    transform 250ms var(--ease-out),
+    opacity 250ms var(--ease-out);
   outline: none;
   z-index: 50;
 }
@@ -1161,7 +1196,9 @@ select {
   border-radius: 12px;
   background: var(--surface-solid);
   outline: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
 }
 .field:focus {
   border-color: var(--text);
@@ -1191,7 +1228,9 @@ select {
   text-align: left;
   font-size: 15px;
   font-weight: 500;
-  transition: background-color 120ms ease, transform 160ms var(--ease-out);
+  transition:
+    background-color 120ms ease,
+    transform 160ms var(--ease-out);
 }
 .row-btn:active {
   background: var(--pressed);
@@ -1467,7 +1506,10 @@ select {
   transform: scale(0.9);
 }
 .basic-dot[data-active='true'] {
-  box-shadow: inset 0 0 0 1px var(--swatch-ring), 0 0 0 2px var(--surface-solid), 0 0 0 3.5px var(--text);
+  box-shadow:
+    inset 0 0 0 1px var(--swatch-ring),
+    0 0 0 2px var(--surface-solid),
+    0 0 0 3.5px var(--text);
 }
 .field-sm {
   height: 34px;
@@ -1750,7 +1792,6 @@ html[data-layout='phone'] .tool {
   }
 }
 
-
 /* An on/off switch inside a menu row. */
 .menu-switch {
   position: relative;
@@ -1947,7 +1988,6 @@ html[data-layout='side'] .color-strip .swatch {
   height: 46px;
 }
 
-
 /* The hint and the bar of the moment stay between the rails. */
 html[data-layout='side'] .hint-area {
   top: calc(var(--safe-top) + 10px);
@@ -2020,13 +2060,17 @@ html[data-layout='side'] .dialog[data-place='top-right'] {
   height: 22px;
   margin: -11px 0 0 -11px;
   border-radius: 999px;
-  box-shadow: 0 0 0 2.5px #fff, 0 1px 4px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 0 0 2.5px #fff,
+    0 1px 4px rgba(0, 0, 0, 0.35);
   pointer-events: none;
   z-index: 1;
 }
 .picker2-square:focus-visible .picker2-knob,
 .picker2-strip:focus-visible .picker2-knob {
-  box-shadow: 0 0 0 2.5px #fff, 0 0 0 4.5px var(--accent);
+  box-shadow:
+    0 0 0 2.5px #fff,
+    0 0 0 4.5px var(--accent);
 }
 
 /* The background panel: the four choices and, beside them, the logo on that background. */

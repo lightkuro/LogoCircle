@@ -95,7 +95,15 @@ function Messages({ hint }: { hint?: string | null }) {
         </div>
       ) : (
         <div className="hint-pill glass rise-down" data-hint key={hint}>
-          {hint}
+          {/* A tool's name comes first, parted from its line by a tab. */}
+          {hint?.includes('\t') ? (
+            <>
+              <b data-alone={!hint.split('\t')[1] || undefined}>{hint.split('\t')[0]}</b>
+              {hint.split('\t')[1]}
+            </>
+          ) : (
+            hint
+          )}
         </div>
       )}
     </div>

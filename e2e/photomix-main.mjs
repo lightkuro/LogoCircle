@@ -222,10 +222,32 @@ const settle = (page, ms = 350) => page.waitForTimeout(ms);
 /** Pick a tool, and give the picture a moment to settle between the bars again. */
 async function tool(page, name) {
   const button = page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name });
-  if (page.__tag === 'phone') await button.tap();
-  else await button.click();
+  if (page.__tag === 'phone') {
+    // On a phone the tool in hand has the bar's place: Done brings the bar back.
+    if (!(await page.getByRole('toolbar', { name: 'Tools' }).count())) {
+      await page.locator('.pmm-panel').getByRole('button', { name: 'Done', exact: true }).tap();
+      await settle(page, 300);
+    }
+    await button.tap();
+  } else await button.click();
   await settle(page, 400);
 }
+
+/** Where a point of a layer (fractions across it) is on the canvas, in the project's own pixels. */
+const layerSpot = (page, layerId, u, v) =>
+  page.evaluate(
+    ([id, u, v]) => {
+      const l = window.__pcm.doc().layers.find((x) => x.id === id);
+      const cos = Math.cos(l.rot);
+      const sin = Math.sin(l.rot);
+      const sx = l.scale * (l.flipX ? -1 : 1);
+      const sy = l.scale * (l.flipY ? -1 : 1);
+      const px = (u - 0.5) * l.w;
+      const py = (v - 0.5) * l.h;
+      return { x: l.x + cos * sx * px - sin * sy * py, y: l.y + sin * sx * px + cos * sy * py };
+    },
+    [layerId, u, v],
+  );
 
 /** A pixel of the editing canvas, at a screen position. */
 const screenPixel = (page, x, y) =>
@@ -259,6 +281,23 @@ async function drag(page, points, steps = 6) {
 }
 
 const chip = (page, name) => page.locator('.pmm-panel').getByRole('button', { name, exact: true });
+
+/** Open the More list in the dock (a hover with a mouse, a tap with a finger). */
+async function more(page) {
+  const button = page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'More', exact: true });
+  if (page.__tag === 'phone') await button.tap();
+  else await button.hover();
+  await page.getByRole('menu', { name: 'More' }).waitFor();
+}
+/** Pick something from the More list: `under` is the heading it folds out from, if any. */
+async function fromMore(page, name, under) {
+  await more(page);
+  const list = page.getByRole('menu', { name: 'More' });
+  const press = (loc) => (page.__tag === 'phone' ? loc.tap() : loc.click());
+  if (under) await press(list.getByRole('menuitem', { name: under, exact: true }));
+  await press(list.getByRole('menuitem', { name, exact: true }));
+  await settle(page, 400);
+}
 
 async function desktop(browser) {
   console.log('Desktop (1440 × 900)');
@@ -317,20 +356,48 @@ async function desktop(browser) {
 
   // The dock.
   const dock = await page.getByRole('toolbar', { name: 'Tools' }).locator('button.tool > span').allTextContents();
-  check(dock.join(',') === 'Move,Add,Fill,Cut out,Adjust,Blend,Crop,More', `the dock reads ${dock.join(', ')}`);
+  check(dock.join(',') === 'Move,Add,Fill,Cut,Adjust,Blend,Crop,More', `the dock reads ${dock.join(', ')}`);
 
-  // Standard keeps Move to two choices and Cut out to the essentials.
+  // Standard has all three ways of moving, and keeps Cut to the essentials.
   await page.getByRole('button', { name: 'Move', exact: true }).hover();
   await page.getByRole('menu', { name: 'Move' }).waitFor();
   const plain = await page.getByRole('menu', { name: 'Move' }).getByRole('menuitem').allTextContents();
-  check(plain.map((m) => m.replace(/[A-Z]$/, '')).join(',') === 'Move,Pan', `Standard: Move lists ${plain.join(', ')}`);
+  check(plain.map((m) => m.replace(/[A-Z]$/, '')).join(',') === 'Move,Pan,Select', `Standard: Move lists ${plain.join(', ')}`);
   await page.mouse.move(700, 300);
-  await tool(page, 'Cut out');
+  await tool(page, 'Cut');
   check(
     (await chip(page, 'Review first').count()) === 0 && (await page.getByRole('radio', { name: 'Faded' }).count()) === 0 && (await chip(page, 'Auto').count()) === 1,
     'Standard: Cut out has Auto, and no Review first or view switch',
   );
   check((await page.getByRole('slider', { name: 'Brush size' }).count()) === 1 && (await page.getByRole('slider', { name: 'Softness' }).count()) === 0, 'Smart brush has a size and no softness');
+  // The tool's name leads its line, so a symbol is never a guess.
+  const named = async () =>
+    (await page
+      .locator('.pmm-msg .hint-pill b')
+      .textContent()
+      .catch(() => '')) ?? '';
+  const line = async () =>
+    (await page
+      .locator('.pmm-msg .hint-pill')
+      .textContent()
+      .catch(() => '')) ?? '';
+  await page.waitForFunction(() => window.__pcm.mix().ai === 'ready', null, { timeout: 120000 });
+  await settle(page, 200);
+  check((await named()) === 'Smart brush' && (await line()) === 'Smart brushClick or brush to keep.', `the line under the top bar names the tool and says the least it can (“${await line()}”)`);
+  const ops = page.getByRole('radiogroup', { name: 'Keep or remove' }).getByRole('radio');
+  check(
+    (await ops.count()) === 2 && (await ops.nth(0).textContent()) === '' && (await ops.nth(0).getAttribute('aria-label')) === 'Keep' && (await ops.nth(1).getAttribute('aria-label')) === 'Remove',
+    'Keep and Remove are a plus and a minus, each still named',
+  );
+  await ops.nth(1).click();
+  check(/to remove\.$/.test(await line()) && (await page.evaluate(() => window.__pcm.mix().cutOp)) === 'remove', 'the minus says remove in that line');
+  await ops.nth(0).click();
+  await page.getByRole('radio', { name: 'Brush', exact: true }).click();
+  check(
+    (await page.getByRole('slider', { name: 'Softness' }).count()) === 1 && (await page.locator('.pmm-panel .pmm-row').count()) <= 2,
+    'Brush has a feather slider in Standard too, and the panel is two rows above its buttons',
+  );
+  await page.getByRole('radio', { name: 'Smart brush' }).click();
   await chip(page, 'Done').click();
   await page.getByRole('radio', { name: 'Advanced' }).click();
 
@@ -343,6 +410,44 @@ async function desktop(browser) {
   await settle(page);
   const flowerId = s.doc.layers[1].id;
   const beachId = s.doc.layers[0].id;
+
+  // Move only moves what is picked: a drag on another layer looks around, a click picks, and then a drag moves.
+  await page.evaluate((id) => window.__pcm.select(id), beachId);
+  let grab = await layerPoint(page, flowerId, 0.5, 0.5);
+  let was = await state(page);
+  await drag(page, [grab, { x: grab.x + 80, y: grab.y + 30 }]);
+  s = await state(page);
+  check(s.doc.layers[1].x === was.doc.layers[1].x && s.sel === beachId && Math.abs(s.view.x - was.view.x - 80) < 2, 'dragging a layer that is not picked moves nothing: it looks around');
+  await page.keyboard.press('0');
+  await settle(page);
+  grab = await layerPoint(page, flowerId, 0.5, 0.5);
+  await page.mouse.click(grab.x, grab.y);
+  check((await state(page)).sel === flowerId, 'a click picks it');
+  was = await state(page);
+  await drag(page, [grab, { x: grab.x + 80, y: grab.y + 30 }]);
+  s = await state(page);
+  check(s.doc.layers[1].x > was.doc.layers[1].x + 20 && s.view.x === was.view.x, 'and then a drag moves it');
+  await page.keyboard.press('Control+z');
+  await settle(page);
+  check(
+    (await page.locator('.pmm-overlay .pmm-turn').count()) === 1 && (await page.locator('.pmm-overlay circle.pmm-handle').count()) === 4,
+    'the knob that turns a layer looks different from its four corners',
+  );
+
+  // The mode button flips between Pan and the way of moving used last.
+  const modeButton = page.getByRole('toolbar', { name: 'Tools' }).locator('.tool-group button.tool').first();
+  await page.mouse.move(700, 300);
+  await modeButton.click();
+  check((await state(page)).view !== null && (await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pan', 'clicking the Move button switches to Pan');
+  await modeButton.click();
+  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'move', 'clicking it again goes back to Move');
+  await page.keyboard.press('s');
+  await modeButton.click();
+  await modeButton.click();
+  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pick', 'or to Select, when that was used last');
+  await page.keyboard.press('v');
+  await page.mouse.move(700, 300);
+  await settle(page);
 
   // Move has a list: Move, Pan, Select.
   await page.getByRole('button', { name: 'Move', exact: true }).hover();
@@ -384,9 +489,14 @@ async function desktop(browser) {
   await menu.waitFor();
   const items = await menu.locator('.menu-item').allTextContents();
   check(
-    ['Cut out', 'Duplicate', 'Order', 'Delete'].every((w) => items.some((t) => t.startsWith(w))),
-    `right-click on a layer offers: ${items.slice(0, 7).join(', ')}…`,
+    ['Edit', 'Duplicate', 'Flip and turn', 'Order', 'Merge down', 'Delete'].every((w) => items.some((t) => t.startsWith(w))) && items.length <= 8,
+    `right-click on a layer is a short list with the rest folded away: ${items.join(', ')}`,
   );
+  await menu.getByText('Order').hover();
+  const sub = page.locator('.ctx-sub');
+  await sub.waitFor();
+  const orderItems = await sub.locator('.menu-item').allTextContents();
+  check(orderItems.join(',') === 'Move up,Move down,To the top,To the bottom', `Order folds out to ${orderItems.join(', ')}`);
   await snap(page, 'desktop-05-right-click');
   await menu.getByText('Duplicate').click();
   check((await state(page)).doc.layers.length === 3, 'Duplicate from the right-click menu');
@@ -395,7 +505,11 @@ async function desktop(browser) {
   const stage = await page.locator('.pmm-stage').boundingBox();
   await page.mouse.click(stage.x + 30, stage.y + stage.height / 2, { button: 'right' });
   await menu.waitFor();
-  check(await menu.getByText('Fit to screen').isVisible(), 'right-click beside the picture offers adding and zooming');
+  const beside = await menu.locator('.menu-item').allTextContents();
+  check(
+    ['Add', 'View', 'Canvas size'].every((w) => beside.includes(w)),
+    `right-click beside the picture offers ${beside.join(', ')}`,
+  );
   await page.keyboard.press('Escape');
   // A right-drag still moves the view, without a menu.
   const v0 = (await state(page)).view;
@@ -409,9 +523,12 @@ async function desktop(browser) {
 
   // --- Cut out -----------------------------------------------------------------------------
   await page.evaluate((id) => window.__pcm.select(id), flowerId);
-  await tool(page, 'Cut out');
+  await tool(page, 'Cut');
   await page.waitForFunction(() => window.__pcm.mix().ai === 'ready', null, { timeout: 120000 });
-  const how = await page.getByRole('radiogroup', { name: 'How to cut out' }).getByRole('radio').allTextContents();
+  const how = await page
+    .getByRole('radiogroup', { name: 'How to cut' })
+    .getByRole('radio')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
   check(how.join(',') === 'Smart brush,Smart lasso,Brush', `cut-out modes: ${how.join(', ')}`);
   await settle(page);
 
@@ -578,6 +695,23 @@ async function desktop(browser) {
   let rockAfter = await photoColour(page, (await state(page)).doc.layers[0].src, 0.78, 0.82);
   check(rockBefore[0] < 80 && rockAfter[0] > 180, `Fill replaced the rock with sand (was ${rockBefore}, now ${rockAfter})`);
   await chip(page, 'Undo').click();
+  // Smart: a click on a thing marks all of it, a little past its edge, and fills it.
+  await page.getByRole('radiogroup', { name: 'How to mark' }).getByRole('radio', { name: 'Smart' }).click();
+  check((await page.locator('.pmm-msg .hint-pill b').textContent()) === 'Smart fill', 'Fill has a Smart way of marking');
+  const ballAt = await layerPoint(page, beachId, 0.36, 0.6);
+  const srcSmart = (await state(page)).doc.layers[0].src;
+  const ballBefore = await photoColour(page, srcSmart, 0.36, 0.6);
+  await page.mouse.click(ballAt.x, ballAt.y);
+  await page.waitForFunction((src) => window.__pcm.doc().layers[0].src !== src && !window.__pcm.mix().busy, srcSmart, { timeout: 60000 });
+  const ballAfter = await photoColour(page, (await state(page)).doc.layers[0].src, 0.36, 0.6);
+  const skyKept = await photoColour(page, (await state(page)).doc.layers[0].src, 0.8, 0.15);
+  check(
+    ballBefore[0] > 200 && ballBefore[2] < 110 && ballAfter[0] - ballAfter[2] < 110 && skyKept[2] > 200,
+    `Smart fill takes the whole ball away from one click (was ${ballBefore}, now ${ballAfter})`,
+  );
+  await snap(page, 'desktop-14b-smart-fill');
+  await chip(page, 'Undo').click();
+  await page.getByRole('radiogroup', { name: 'How to mark' }).getByRole('radio', { name: 'Brush' }).click();
   // Review first: mark, add to it, then Fill.
   await chip(page, 'Review first').click();
   const srcBefore = (await state(page)).doc.layers[0].src;
@@ -597,17 +731,27 @@ async function desktop(browser) {
   // --- Adjust holds Looks; long rows come a set at a time --------------------------------------------
   /** Turn a paged row forward to its end, and say whether its last choice is then in reach. */
   const pageToEnd = async (row) => {
-    for (let i = 0; i < 8 && (await page.locator(`${row} + .pmm-page[data-side="on"], ${row} ~ .pmm-page[data-side="on"]`).count()); i++) {
-      await page.locator(`${row} ~ .pmm-page[data-side="on"]`).click();
-      await page.waitForTimeout(450);
+    const next = page.locator(row).locator('xpath=..').locator('.pmm-nav[aria-label="More"]');
+    for (let i = 0; i < 12 && (await next.count()) && (await next.isEnabled()); i++) {
+      await next.click();
+      await page.waitForTimeout(500);
     }
     return page.evaluate((row) => {
       const el = document.querySelector(row);
-      const last = el?.lastElementChild?.getBoundingClientRect();
+      const last = [...(el?.querySelectorAll('.pmm-cell:not([data-filler])') ?? [])].at(-1)?.getBoundingClientRect();
       const box = el?.getBoundingClientRect();
       return !!last && !!box && last.right <= box.right + 1 && last.left >= box.left - 1;
     }, row);
   };
+  /** A paged row: are its buttons all one size, and is none of them half shown? */
+  const evenRow = (row) =>
+    page.evaluate((row) => {
+      const el = document.querySelector(row);
+      const box = el.getBoundingClientRect();
+      const cells = [...el.querySelectorAll('.pmm-cell')].map((c) => c.getBoundingClientRect());
+      const cut = cells.filter((c) => (c.left < box.left - 1 && c.right > box.left + 1) || (c.left < box.right - 1 && c.right > box.right + 1));
+      return { same: new Set(cells.map((c) => Math.round(c.width * 2))).size === 1, cut: cut.length, count: cells.length };
+    }, row);
   await tool(page, 'Adjust');
   check(await page.getByRole('radio', { name: 'Looks' }).isVisible(), 'Adjust has two pages: Light and color, and Looks');
   await page.locator('.pmm-panel').getByRole('button', { name: 'Clarity' }).click();
@@ -625,7 +769,11 @@ async function desktop(browser) {
   await page.getByRole('radio', { name: 'Looks' }).click();
   await settle(page);
   const looks = await page.locator('.pmm-look').count();
-  check(looks === 15 && (await page.locator('.pmm-looks ~ .pmm-page[data-side="on"]').count()) === 1, `${looks} looks, shown a set at a time with an arrow for more`);
+  const lookRow = await evenRow('.pmm-looks');
+  check(
+    looks === 15 && (await page.locator('.pmm-looks').locator('xpath=..').locator('.pmm-nav').count()) === 2 && lookRow.same && lookRow.cut === 0,
+    `${looks} looks, a page at a time on same-size buttons, none half shown, with arrows for more`,
+  );
   await snap(page, 'desktop-16-looks');
   check(await pageToEnd('.pmm-looks'), 'the arrow pages through to the last look');
   await page.locator('.pmm-look', { hasText: 'Teal & orange' }).click();
@@ -633,11 +781,21 @@ async function desktop(browser) {
   await page.keyboard.press('Control+z');
   await tool(page, 'Blend');
   await snap(page, 'desktop-17-blend');
-  check(await pageToEnd('.pmm-panel .pmm-chips.pmm-paged'), 'every blend mode can be reached');
+  const blendRow = await evenRow('.pmm-panel .pmm-chips.pmm-pages');
+  check(blendRow.same && blendRow.cut === 0 && (await pageToEnd('.pmm-panel .pmm-chips.pmm-pages')), 'blend modes are same-size buttons, and every one can be reached');
   await chip(page, 'Done').click();
 
-  // --- Crop: straighten ----------------------------------------------------------------------------
-  await tool(page, 'Crop');
+  // --- Canvas size: straighten, and a size that is typed -----------------------------------------------
+  await more(page);
+  const top = await page.getByRole('menu', { name: 'More' }).locator('.menu-item:not(.menu-inner)').allTextContents();
+  check(top.join(',') === 'Layer,Flip and turn,View,Canvas size,Save picture,Project file,My mixes,Settings', `More is a short list: ${top.join(', ')}`);
+  await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Layer', exact: true }).click();
+  const inner = await page.getByRole('menu', { name: 'More' }).locator('.menu-item.menu-inner').allTextContents();
+  check(inner.map((t) => t.replace(/(Ctrl D|Del)$/, '')).join(',') === 'Duplicate,Move up,Move down,Merge down,Fit to picture,Delete', `Layer folds out to ${inner.join(', ')}`);
+  await snap(page, 'desktop-18a-more');
+  await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Canvas size', exact: true }).click();
+  await settle(page, 400);
+  check((await state(page)).tool === 'canvas' && (await named()) === 'Canvas size', 'Canvas size is in More, and is about the whole picture');
   const rot0 = (await state(page)).doc.layers.map((l) => l.rot);
   await nudge(page, 'Straighten', 'ArrowRight', 6);
   await page.locator('.pmm-panel').click({ position: { x: 5, y: 5 } });
@@ -646,7 +804,69 @@ async function desktop(browser) {
   await snap(page, 'desktop-18-crop');
   await chip(page, 'Reset').click();
   check(!(await state(page)).doc.angle, 'Reset puts the picture straight again');
+  const size0 = await state(page);
+  await page.getByRole('textbox', { name: 'Width' }).fill(String(size0.doc.w + 200));
+  await page.keyboard.press('Enter');
+  s = await state(page);
+  check(
+    s.doc.w === size0.doc.w + 200 && s.doc.h === size0.doc.h && Math.abs(s.doc.layers[0].x - size0.doc.layers[0].x - 100) < 1,
+    `a typed width makes the canvas ${s.doc.w} wide, with the picture still in the middle`,
+  );
+  await page.keyboard.press('Control+z');
+  check((await state(page)).doc.w === size0.doc.w, 'and Undo puts the canvas back');
   await chip(page, 'Done').click();
+
+  // --- Crop is for the picked layer --------------------------------------------------------------------
+  await page.evaluate((id) => window.__pcm.select(id), flowerId);
+  await tool(page, 'Crop');
+  check((await named()) === 'Crop' && (await line()) === 'CropDrag the corners.', `Crop says only “${await line()}”`);
+  const whole = await layerOf(page, 1);
+  const corner0 = await layerSpot(page, flowerId, 0, 0);
+  const from = await layerPoint(page, flowerId, 1, 1);
+  const to = await layerPoint(page, flowerId, 0.5, 0.6);
+  await drag(page, [from, to]);
+  const boxed = await page.evaluate(() => window.__pcm.mix().layerCrop);
+  check(
+    boxed && Math.abs(boxed.w - whole.w / 2) < 3 && Math.abs(boxed.h - whole.h * 0.6) < 3 && (await state(page)).doc.w === size0.doc.w,
+    'dragging a corner draws a box on the layer, and the canvas is left alone',
+  );
+  await snap(page, 'desktop-18b-layer-crop');
+  await chip(page, 'Done').click();
+  await page.waitForFunction((src) => window.__pcm.doc().layers[1].src !== src, whole.src);
+  const cropped = await layerOf(page, 1);
+  const corner1 = await layerSpot(page, flowerId, 0, 0);
+  check(
+    Math.abs(cropped.w - whole.w / 2) < 3 && Math.abs(cropped.h - whole.h * 0.6) < 3 && Math.hypot(corner1.x - corner0.x, corner1.y - corner0.y) < 2,
+    `Done crops the layer to ${cropped.w} × ${cropped.h}, and what is left stays where it was`,
+  );
+  await page.keyboard.press('Control+z');
+  check((await layerOf(page, 1)).w === whole.w, 'Undo brings the whole layer back');
+
+  // --- Layers: drag to reorder, merge down ------------------------------------------------------------
+  const buttons = page.locator('.pmm-strip-list .pmm-layer');
+  const upper = await buttons.nth(0).boundingBox();
+  const lower = await buttons.nth(1).boundingBox();
+  await drag(
+    page,
+    [
+      { x: upper.x + upper.width / 2, y: upper.y + upper.height / 2 },
+      { x: lower.x + lower.width / 2, y: lower.y + lower.height / 2 + 6 },
+    ],
+    8,
+  );
+  s = await state(page);
+  check(s.doc.layers[0].id === flowerId && s.doc.layers.length === 2, 'dragging a layer down the strip puts it behind the other');
+  await page.keyboard.press('Control+z');
+  check((await state(page)).doc.layers[1].id === flowerId, 'Undo puts the order back');
+  await page.evaluate((id) => window.__pcm.select(id), flowerId);
+  await fromMore(page, 'Merge down', 'Layer');
+  await page.waitForFunction(() => window.__pcm.doc().layers.length === 1 && !window.__pcm.mix().busy, null, { timeout: 60000 });
+  const merged = await layerOf(page, 0);
+  const midColour = await photoColour(page, merged.src, 0.5, 0.5);
+  check(merged.kind === 'photo' && !merged.mask && merged.w >= s.doc.w - 2, `Merge down makes one layer of the two (${merged.w} × ${merged.h}, middle ${midColour})`);
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => window.__pcm.doc().layers.length === 2);
+  check((await state(page)).doc.layers[1].id === flowerId, 'Undo brings both layers back');
 
   // --- Add: text and a shape ------------------------------------------------------------------------
   await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add', exact: true }).hover();
@@ -669,22 +889,52 @@ async function desktop(browser) {
   await page.waitForFunction(() => window.__pcm.doc().layers.length === 4);
   await page.getByRole('radio', { name: 'Star' }).click();
   check((await state(page)).doc.layers[3].shape?.type === 'star', 'Add, Shape puts a shape on the picture, and its kind can change');
+  const kinds = page.getByRole('radiogroup', { name: 'Shape', exact: true }).getByRole('radio');
+  const kindNames = await kinds.evaluateAll((els) => els.map((el) => `${el.getAttribute('aria-label')}:${el.textContent}:${el.querySelectorAll('svg').length}`));
+  check(kindNames.length === 8 && kindNames.every((k) => /^\w+::1$/.test(k)), `the shapes are shown as shapes, each still named (${kindNames.join(' ')})`);
+  // A border: how thick in the picture's pixels, and its color.
+  const plainStar = await layerOf(page, 3);
+  await nudge(page, 'Border thickness', 'ArrowRight', 8);
+  let star = await layerOf(page, 3);
+  check(
+    star.shape.border && Math.round(star.shape.border.width * star.scale) === 8 && star.w > plainStar.w && Math.abs(star.x - plainStar.x) < 0.01,
+    `a shape takes a border (8 px on the picture, ${star.shape.border?.color}), growing outwards from where it sits`,
+  );
+  await page.getByLabel('Border color').fill('#22c55e');
+  check((await layerOf(page, 3)).shape.border.color === '#22c55e', 'the border has its own color');
+  // The star's top point is 20 pixels down its own picture; the border's rounded tip sits just above that.
+  star = await layerOf(page, 3);
+  const edgePx = await photoColour(page, star.src, 0.5, (20 + star.shape.border.width * 0.45) / star.h);
+  check(edgePx[1] > edgePx[0] + 40 && edgePx[1] > edgePx[2] + 40, `and it is drawn round the shape (${edgePx})`);
   await snap(page, 'desktop-21-shape');
+  await page.evaluate((id) => window.__pcm.select(id), words.id);
+  await settle(page);
+  for (let i = 0; i < 4; i++) {
+    await nudge(page, 'Border thickness', 'ArrowRight', 1);
+    await page.waitForFunction((n) => Math.round((window.__pcm.doc().layers[2].text.border?.width ?? 0) * window.__pcm.doc().layers[2].scale) === n, i + 1);
+  }
+  await tool(page, 'Blend');
+  await chip(page, 'Done').click();
+  const lettered = await layerOf(page, 2);
+  check(lettered.text.border && Math.round(lettered.text.border.width * lettered.scale) === 4, 'text takes a border too, and keeps it when the panel is left');
+  await page.evaluate((id) => window.__pcm.select(id), star.id);
 
   // No limit on layers: only a word of warning.
   for (let i = 0; i < 6; i++) await page.keyboard.press('Control+d');
   s = await state(page);
   const warned = await page.evaluate(() => window.__pcm.mix().notice?.text ?? '');
   check(s.doc.layers.length === 10 && /layers/.test(warned), `a mix can hold more than 8 layers, with a warning ("${warned}")`);
-  for (let i = 0; i < 20 && (await state(page)).doc.layers.length > 2; i++) await page.keyboard.press('Control+z');
+  for (let i = 0; i < 80 && (await state(page)).doc.layers.length > 2; i++) await page.keyboard.press('Control+z');
   check((await state(page)).doc.layers.length === 2, 'undo takes them all back, the text and shape too');
 
   // --- Project file -----------------------------------------------------------------------------------
-  await page.getByRole('button', { name: 'More', exact: true }).hover();
+  await more(page);
+  await page.getByRole('menuitem', { name: 'Project file', exact: true }).click();
   const [fileDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project file' }).click()]);
   const filePath = await fileDownload.path();
   check(/\.pcmix\.json$/.test(fileDownload.suggestedFilename()), `saves a project file (${fileDownload.suggestedFilename()})`);
-  await page.getByRole('button', { name: 'More', exact: true }).hover();
+  await more(page);
+  await page.getByRole('menuitem', { name: 'Project file', exact: true }).click();
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: 'Open project file' }).click()]);
   await picker.setFiles(filePath);
   await page.waitForFunction((id) => window.__pcm.mix().screen === 'editor' && window.__pcm.doc() && window.__pcm.doc().id !== id && !window.__pcm.mix().busy, docId, { timeout: 30000 });
@@ -739,6 +989,51 @@ async function desktop(browser) {
   await context.close();
 }
 
+/** A phone on its side: nothing is cut off, and the picture gets the room beside the tool's panel. */
+async function sideways(browser) {
+  console.log('Phone on its side (iPhone 13)');
+  const context = await browser.newContext({ ...devices['iPhone 13 landscape'] });
+  const page = await context.newPage();
+  page.__tag = 'phone';
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${BASE}/photo`);
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
+  const beach = await makeBeach(page, 1200, 900);
+  await choose(page, () => page.getByRole('button', { name: 'Add photos' }).tap(), [{ name: 'beach.jpg', mimeType: 'image/jpeg', buffer: beach }]);
+  await settle(page, 500);
+  const vp = page.viewportSize();
+  const onScreen = async (selector) => {
+    const b = await page.locator(selector).boundingBox();
+    return !!b && b.x >= 0 && b.y >= 0 && b.x + b.width <= vp.width && b.y + b.height <= vp.height;
+  };
+  /** How much of the screen's height the picture has. */
+  const pictureShare = async () => {
+    const s = await state(page);
+    return (s.doc.h * s.view.k) / vp.height;
+  };
+  check((await onScreen('.pmm-dock')) && (await allReachable(page, '.pmm-dock button.tool')).bad.length === 0, 'on its side, the bar of tools is all on the screen');
+  await snap(page, 'side-01-editor');
+  for (const name of ['Adjust', 'Cut', 'Fill', 'Blend', 'Crop']) {
+    await tool(page, name);
+    await settle(page, 500);
+    // Choices on a row's later pages are a swipe away by design: the row's arrows stand for them here.
+    const controls = await allReachable(page, '.pmm-panel .chip:not(.pmm-pages .chip), .pmm-panel .seg button, .pmm-panel .pmm-iconseg-b, .pmm-panel .pmm-nav');
+    const share = await pictureShare();
+    const s = await state(page);
+    const panel = await page.locator('.pmm-panel').boundingBox();
+    const left = s.view.x + (await page.locator('.pmm-stage').boundingBox()).x;
+    check(
+      (await onScreen('.pmm-panel')) && controls.bad.length === 0 && share > 0.5 && left >= panel.x + panel.width,
+      `${name}: the panel is all on the screen (${controls.count} controls), with the picture beside it at ${Math.round(share * 100)}% of the height`,
+    );
+    if (name === 'Adjust') await snap(page, 'side-02-adjust');
+  }
+  await page.locator('.pmm-panel').getByRole('button', { name: 'Done', exact: true }).tap();
+  check(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`);
+  await context.close();
+}
+
 async function phone(browser) {
   console.log('Phone (iPhone 13)');
   const context = await browser.newContext({ ...devices['iPhone 13'] });
@@ -755,17 +1050,45 @@ async function phone(browser) {
   const vp = page.viewportSize();
   const dock = await page.locator('.pmm-dock').boundingBox();
   const tools = await allReachable(page, '.pmm-dock button.tool');
-  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 8 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
+  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 7 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
   const top = await page.locator('.pmm-top').boundingBox();
   check(top.x >= 0 && top.x + top.width <= vp.width, 'the top bars fit');
   await snap(page, 'phone-02-editor');
 
-  await tool(page, 'Cut out');
+  await tool(page, 'Cut');
   await page.waitForFunction(() => window.__pcm.mix().ai === 'ready', null, { timeout: 120000 });
   await settle(page, 500);
-  const panel = await allReachable(page, '.pmm-panel .chip, .pmm-panel .seg button');
+  const panel = await allReachable(page, '.pmm-panel .chip, .pmm-panel .seg button, .pmm-panel .pmm-iconseg-b');
   check(panel.bad.length === 0, `every cut-out control fits (${panel.count})${panel.bad.length ? ': not ' + panel.bad : ''}`);
+  const tall = await page.evaluate(() => document.querySelector('.pmm-panel').getBoundingClientRect().height / innerHeight);
+  check(tall < 0.27, `the Cut panel leaves the picture room (${Math.round(tall * 100)}% of the screen's height)`);
+  // The tool in hand has the bar's place; the picture gets the room, and Done brings the bar back.
+  check((await page.locator('.pmm-dock').count()) === 0 && (await chip(page, 'Done').count()) === 1, 'in a tool the bar of tools makes room, and Done is right there');
   await snap(page, 'phone-03-cut-panel');
+  // Cut shows the layer on its own; the checkerboard button brings the rest of the picture back round it.
+  const solo = page.locator('.pmm-strip [data-solo]');
+  check((await solo.getAttribute('aria-pressed')) === 'true', 'Cut starts with only this layer in view');
+  await solo.tap();
+  check((await page.evaluate(() => window.__pcm.mix().solo)) === false, 'the checkerboard button switches the rest of the picture on and off');
+  await solo.tap();
+  // Pan, beside the layers: one finger then looks around, and the tool waits.
+  const panButton = page.locator('.pmm-strip [data-mode="pan"]');
+  await panButton.tap();
+  const view0 = (await state(page)).view;
+  const mid0 = await layerPoint(page, (await state(page)).doc.layers[0].id, 0.5, 0.5);
+  const cdp0 = await context.newCDPSession(page);
+  await cdp0.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: mid0.x, y: mid0.y }] });
+  for (let i = 1; i <= 6; i++) await cdp0.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: mid0.x + i * 8, y: mid0.y + i * 5 }] });
+  await cdp0.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await settle(page, 200);
+  const view1 = (await state(page)).view;
+  check(
+    Math.abs(view1.x - view0.x - 48) < 4 && !(await state(page)).doc.layers[0].mask && (await page.locator('.pmm-msg .hint-pill b').textContent()) === 'Pan',
+    'with Pan on, a finger in a tool moves the view and cuts nothing',
+  );
+  await panButton.tap();
+  await page.keyboard.press('0');
+  await settle(page, 400);
   const id = (await state(page)).doc.layers[0].id;
   const ball = await layerPoint(page, id, 0.36, 0.6);
   await page.touchscreen.tap(ball.x, ball.y);
@@ -785,12 +1108,66 @@ async function phone(browser) {
   await snap(page, 'phone-07-fill');
   await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).tap();
 
-  // The Move button, tapped while already moving, opens its list.
-  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Move' }).tap();
-  check(await page.getByRole('menuitem', { name: /^Pan/ }).isVisible(), 'tapping Move opens Move, Pan and Select');
+  check((await page.locator('.pmm-dock').count()) === 1, 'Done brings the bar of tools back');
+  // The Move button is beside the layers. Tapped, it flips to Pan and back; held, it opens its list.
+  const modeButton = page.locator('.pmm-strip [data-mode]');
+  await modeButton.tap();
+  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pan' && (await page.locator('.pmm-msg .hint-pill b').textContent()) === 'Pan', 'tapping Move switches to Pan, and says so');
+  await modeButton.tap();
+  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'move', 'tapping again goes back to Move');
+  const touch = await context.newCDPSession(page);
+  const press = async (x, y, ms, during) => {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await page.waitForTimeout(ms);
+    const seen = during ? await during() : undefined;
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    return seen;
+  };
+  const mb = await modeButton.boundingBox();
+  await press(mb.x + mb.width / 2, mb.y + mb.height / 2, 650);
+  check(
+    (await page.getByRole('menuitem', { name: /^Select/ }).isVisible()) && (await page.evaluate(() => window.__pcm.mix().moveMode)) === 'move',
+    'holding it opens Move, Pan and Select, and changes nothing by itself',
+  );
   await snap(page, 'phone-08-move-menu');
-  await page.getByRole('menuitem', { name: /^Pan/ }).tap();
-  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pan', 'Pan can be picked with a finger');
+  await page.getByRole('menuitem', { name: /^Select/ }).tap();
+  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pick', 'Select can be picked with a finger');
+  await page.evaluate(() => window.__pcm.set({ moveMode: 'move' }));
+
+  // A finger held on the picture opens the menu a right-click opens, and lifting the finger leaves it open.
+  const menus = () => page.evaluate(() => [...document.querySelectorAll('[role=menu]')].map((m) => m.textContent).filter((t) => t.includes('Duplicate')).length);
+  const spot = await layerPoint(page, id, 0.36, 0.6);
+  const whileHeld = await press(spot.x, spot.y, 750, menus);
+  await settle(page, 300);
+  const afterLift = await menus();
+  check(whileHeld === 1 && afterLift === 1, `holding a finger on the picture opens its menu (${whileHeld} while held, ${afterLift} after lifting)`);
+  await snap(page, 'phone-08b-hold-menu');
+  await page.keyboard.press('Escape');
+  await settle(page);
+  if ((await menus()) > 0) await page.touchscreen.tap(8, 300);
+  await settle(page);
+
+  // No list hangs off the side of the screen.
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add' }).tap();
+  const listBox = await page.getByRole('menu', { name: 'Add' }).boundingBox();
+  check(listBox.x >= 0 && listBox.x + listBox.width <= vp.width, `the Add list is all on the screen (${Math.round(listBox.x)} to ${Math.round(listBox.x + listBox.width)} of ${vp.width})`);
+  await snap(page, 'phone-08c-add-list');
+  await page.touchscreen.tap(vp.width / 2, 200);
+  await settle(page);
+
+  // Settings can keep the bar of tools there while a tool is in hand.
+  await page.evaluate(() => window.__pcm.set({ sheet: 'settings' }));
+  await page.getByRole('radio', { name: 'Always there' }).tap();
+  await page.evaluate(() => window.__pcm.set({ sheet: null }));
+  await page.evaluate(() => window.__pcm.select(window.__pcm.doc().layers[0].id));
+  await settle(page, 500);
+  await tool(page, 'Adjust');
+  check((await page.locator('.pmm-dock').count()) === 1 && (await page.locator('.pmm-panel').count()) === 1, 'Settings can keep the bar of tools under the tool in hand');
+  await tool(page, 'Adjust');
+  await page.evaluate(() => window.__pcm.set({ sheet: 'settings' }));
+  await page.getByRole('radio', { name: 'Makes room' }).tap();
+  await page.evaluate(() => window.__pcm.set({ sheet: null }));
+  await settle(page, 500);
 
   // Text on a phone.
   await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add' }).tap();
@@ -827,7 +1204,7 @@ async function expand(browser) {
   const beach = await makeBeach(page, 800, 600);
   await choose(page, () => page.getByRole('button', { name: 'Add photos' }).click(), [{ name: 'small.jpg', mimeType: 'image/jpeg', buffer: beach }]);
   await settle(page);
-  await tool(page, 'Crop');
+  await fromMore(page, 'Canvas size');
   check((await page.getByRole('slider', { name: 'Expand by' }).count()) === 0, 'Standard has no Expand');
   await page.getByRole('radio', { name: 'Advanced' }).click();
   await nudge(page, 'Expand by', 'ArrowLeft', 1);
@@ -893,7 +1270,7 @@ async function extras(browser) {
   await snap(page, 'extras-03-smart-fill');
   await page.locator('.pmm-panel').getByRole('button', { name: 'Done' }).click();
 
-  await tool(page, 'Cut out');
+  await tool(page, 'Cut');
   await chip(page, 'Auto').click();
   await page.waitForFunction(() => !!window.__pcm.doc().layers[0].mask && !window.__pcm.mix().busy, null, { timeout: 300000 });
   const m = await maskInfo(page, (await state(page)).doc.layers[0].mask, [
@@ -920,6 +1297,7 @@ try {
   const only = process.env.E2E_ONLY;
   if (!only || only === 'desktop') await desktop(browser);
   if (!only || only === 'phone') await phone(browser);
+  if (!only || only === 'phone' || only === 'side') await sideways(browser);
   if (!only || only === 'expand') await expand(browser);
   if (only === 'extras') await extras(browser);
 } catch (e) {

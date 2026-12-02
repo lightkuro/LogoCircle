@@ -3,9 +3,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ImagePlus, LayoutGrid, Redo2, Share, Undo2 } from 'lucide-react';
 import { LogoMark } from '@/ui/icons';
 import { IconButton, Segmented, useIsPhone, useIsTouch } from '@/ui/primitives';
-import { canRedo, canUndo } from '../core/history';
-import { choosePhotos, copyLayer, deleteLayer, editLayer, mergeWith, redo, renameOpen, select, setTool, showLibrary } from '../state/actions';
-import { keep, mix, selectedLayer, useDoc, useMix, type MixState } from '../state/store';
+import { canRedo } from '../core/history';
+import { applyCropBox, choosePhotos, copyLayer, deleteLayer, editLayer, mergeWith, redo, renameOpen, select, setTool, showLibrary } from '../state/actions';
+import { canUndoHere, keep, mix, selectedLayer, useDoc, useMix, type MixState } from '../state/store';
 import { LayerStrip } from './Layers';
 import { undoStep } from './menus';
 import { Bottom, TOOL_KEYS, setMoveMode } from './Panels';
@@ -98,7 +98,7 @@ export function TopLeft({ named }: { named?: boolean }) {
 }
 
 function TopBar() {
-  const undoable = useMix((s) => !!s.pending || (!!s.hist && canUndo(s.hist)));
+  const undoable = useMix((s) => !!s.pending || canUndoHere(s));
   const redoable = useMix((s) => !!s.hist && canRedo(s.hist));
   const empty = useMix((s) => (s.hist?.present.layers.length ?? 0) === 0);
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
@@ -145,8 +145,8 @@ function useKeys(): void {
       const layer = selectedLayer(s);
       const painting = s.tool === 'cut' || s.tool === 'fill' || s.paintFx;
       if (key === 'enter' && s.pending) return (done(), stageApi.applyPending());
-      // Crop: Enter makes the crop, Escape drops the box first.
-      if (key === 'enter' && s.tool === 'crop' && s.layerCrop) return (done(), setTool(null));
+      // Crop: Enter makes the crop (as Apply does), Escape drops the box first.
+      if (key === 'enter' && s.tool === 'crop' && s.layerCrop) return (done(), void applyCropBox());
       if (key === 'escape' && s.tool === 'crop' && s.layerCrop) return useMix.setState({ layerCrop: null });
       if (key === 'escape') return s.pending ? stageApi.discardPending() : s.tool ? setTool(null) : select(null);
       if (key === 'v') return setMoveMode('move');

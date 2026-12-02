@@ -11,6 +11,17 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.27',
+    date: '2 Dec 2026',
+    changes: [
+      'PhotoCircle Mix, Undo: inside a tool it takes back what was done there, one change at a time, and stops where the tool was picked up. Outside, a whole stay in a tool is one step',
+      'More and the right-click menu have Undo one step, for the plain step-by-step Undo',
+      'Crop only crops when Apply is pressed. Reset brings the layer back as it was before any crop',
+      'Merge puts the new layer where the layer picked to merge with was',
+      'Text and shapes: the setting buttons share the whole row. Colors are a grid of large dots, a border picks its color the same way, and the fonts pull up into a grid to see many at once',
+    ],
+  },
+  {
     version: '1.26',
     date: '2 Dec 2026',
     changes: [

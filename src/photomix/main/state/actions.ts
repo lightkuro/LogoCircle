@@ -22,6 +22,7 @@ import {
   usedAssets,
   type Doc,
   type Layer,
+  type Uncropped,
   type LayerSource,
   type Rect,
   type ShapeSpec,
@@ -34,7 +35,7 @@ import { clipboardImage, comfortableLayers, importLogo, importPhoto, pickPhotos 
 import { redrawShape, redrawText, shapeSource, textSource } from './drawn';
 import { drawThumb } from './render';
 import { deleteProject, getCurrent, listProjects, loadProject, renameProject, saveProject, setCurrent } from './storage';
-import { currentDoc, mix, useMix, type Tool } from './store';
+import { canUndoHere, currentDoc, mix, useMix, type Tool } from './store';
 import { onSurfaceReady, pruneSurfaces } from './surfaces';
 
 const set = useMix.setState;
@@ -145,17 +146,45 @@ export function cancelLive(): void {
   if (hist?.held) apply(H.cancel(hist), false);
 }
 
+/**
+ * Undo, as the buttons and Ctrl+Z mean it. In a tool it takes back what was done in this stay,
+ * one thing at a time, and no further. Outside a tool a whole stay in a tool is one step.
+ */
 export function undo(): void {
+  const s = mix();
+  const hist = s.hist;
+  if (!hist || !canUndoHere(s)) return;
+  // A slider still being dragged: letting go of it is the undo.
+  if (s.tool && hist.held !== null && hist.held !== hist.present) return apply(H.cancel(hist));
+  const from = hist.held ?? hist.present;
+  let next = H.undo(hist);
+  const span = s.tool ? undefined : s.spans.find((sp) => sp.end === from && hist.past.includes(sp.start));
+  if (span) while (next.present !== span.start && next.past.length > 0) next = H.undo(next);
+  apply(next);
+  tidy();
+}
+
+/** One step back, whatever the tool: the plain Undo. At the start of a stay in a tool it puts the tool down first. */
+export function undoOne(): void {
+  const s = mix();
+  if (!s.hist || s.hist.past.length === 0) return;
+  if (s.tool && (s.hist.held ?? s.hist.present) === s.toolStart) setTool(null);
   const hist = mix().hist;
-  if (!hist || !H.canUndo(hist)) return;
+  if (!hist) return;
   apply(H.undo(hist));
   tidy();
 }
 
 export function redo(): void {
-  const hist = mix().hist;
+  const s = mix();
+  const hist = s.hist;
   if (!hist || !H.canRedo(hist)) return;
-  apply(H.redo(hist));
+  const from = hist.held ?? hist.present;
+  let next = H.redo(hist);
+  // Outside a tool, a stay in a tool comes back whole, as it went.
+  const span = s.tool ? undefined : s.spans.find((sp) => sp.start === from && hist.future.includes(sp.end));
+  if (span) while (next.present !== span.end && next.future.length > 0) next = H.redo(next);
+  apply(next);
   tidy();
 }
 
@@ -204,7 +233,7 @@ export function startMerge(id = mix().sel): void {
   const doc = currentDoc();
   if (!doc || !id || doc.layers.length < 2 || !getLayer(doc, id)) return;
   if (mix().tool) setTool(null);
-  if (doc.layers.length === 2) return void mergeLayers(doc.layers[0].id, doc.layers[1].id);
+  if (doc.layers.length === 2) return void mergeLayers(id, doc.layers.find((l) => l.id !== id)!.id);
   set({ sel: id, merging: id });
 }
 
@@ -217,13 +246,13 @@ export function mergeWith(other: string | null): void {
 
 /**
  * Make two layers one picture, as they look now. What each was made of (words, a cut-out,
- * adjustments) is baked in, and the new layer sits where the upper of the two was. Undo
- * brings both back.
+ * adjustments) is baked in. The new layer takes the place of `into`, the layer that was picked
+ * to merge with. Undo brings both back.
  */
-export async function mergeLayers(a: string, b: string): Promise<void> {
+export async function mergeLayers(a: string, into: string): Promise<void> {
   const doc = currentDoc();
   if (!doc) return;
-  const [low, high] = [doc.layers.findIndex((l) => l.id === a), doc.layers.findIndex((l) => l.id === b)].sort((x, y) => x - y);
+  const [low, high] = [doc.layers.findIndex((l) => l.id === a), doc.layers.findIndex((l) => l.id === into)].sort((x, y) => x - y);
   if (low < 0 || low === high) return;
   const ids = [doc.layers[low].id, doc.layers[high].id];
   const pair = [doc.layers[low], doc.layers[high]].map((l) => ({ ...l, hidden: false }));
@@ -245,7 +274,8 @@ export async function mergeLayers(a: string, b: string): Promise<void> {
       const now = currentDoc();
       // Something changed while it was being made: leave things as they are.
       if (!now || now.layers[low]?.id !== ids[0] || now.layers[high]?.id !== ids[1]) return;
-      const base = now.layers[high];
+      const keep = now.layers.findIndex((l) => l.id === into);
+      const base = now.layers[keep];
       const merged: Layer = {
         id: base.id,
         name: base.name,
@@ -268,7 +298,7 @@ export async function mergeLayers(a: string, b: string): Promise<void> {
         adjust: { ...NO_ADJUST },
         look: null,
       };
-      commit({ ...now, layers: now.layers.flatMap((l, i) => (i === low ? [] : i === high ? [merged] : [l])), updatedAt: Date.now() });
+      commit({ ...now, layers: now.layers.flatMap((l, i) => (i === keep ? [merged] : i === low || i === high ? [] : [l])), updatedAt: Date.now() });
       set({ sel: merged.id });
     } catch {
       notify('Those two could not be merged.');
@@ -308,7 +338,33 @@ export async function cropLayer(): Promise<void> {
   if (!src || !now || now.src !== l.src) return;
   const c = applyMat(layerMatrix(now), x + w / 2, y + h / 2);
   const drawn = now.kind === 'text' || now.kind === 'shape';
-  editLayer({ src, w, h, mask, fxMask, x: c.x, y: c.y, ...(drawn ? { kind: 'photo' as const, text: undefined, shape: undefined } : null) }, { id: l.id });
+  // What the layer was before its first crop is kept, so Reset can bring all of it back.
+  const before = now.uncropped?.of === now.src ? now.uncropped : undefined;
+  const uncropped: Uncropped = before
+    ? { ...before, of: src, x: before.x + x, y: before.y + y }
+    : { of: src, src: now.src, w: now.w, h: now.h, mask: now.mask, fxMask: now.fxMask, feather: now.feather, x, y, kind: now.kind, text: now.text, shape: now.shape };
+  editLayer({ src, w, h, mask, fxMask, x: c.x, y: c.y, uncropped, ...(drawn ? { kind: 'photo' as const, text: undefined, shape: undefined } : null) }, { id: l.id });
+}
+
+/** Crop's Apply: make the crop that is drawn, and put the tool down. Nothing else makes it. */
+export async function applyCropBox(): Promise<void> {
+  if (mix().tool !== 'crop') return;
+  await cropLayer();
+  if (mix().tool === 'crop') setTool(null);
+}
+
+/** Can Crop's Reset bring back more of this layer than it has now? */
+export const wasCropped = (l: Layer | undefined): boolean => !!l?.uncropped && l.uncropped.of === l.src;
+
+/** Crop's Reset: the layer whole again, as it was before it was ever cropped, where it was. */
+export function uncropLayer(id = mix().sel): void {
+  const l = getLayer(currentDoc(), id);
+  set({ layerCrop: null, cropAspect: null });
+  if (!l || !wasCropped(l)) return;
+  const u = l.uncropped!;
+  // The whole picture's middle, measured from the corner of the part that is showing.
+  const c = applyMat(layerMatrix(l), u.w / 2 - u.x, u.h / 2 - u.y);
+  editLayer({ src: u.src, w: u.w, h: u.h, mask: u.mask, fxMask: u.fxMask, feather: u.feather, x: c.x, y: c.y, kind: u.kind, text: u.text, shape: u.shape, uncropped: undefined }, { id: l.id });
 }
 
 export function flipLayer(axis: 'x' | 'y', id = mix().sel): void {
@@ -606,8 +662,6 @@ export function setTool(tool: Tool | null): void {
   const next = tool === s.tool ? null : tool;
   if (next && next !== 'canvas' && next !== 'gen' && !s.sel) return;
   cancelLive();
-  // Leaving Crop with a box drawn is the crop.
-  if (s.tool === 'crop' && s.layerCrop) void cropLayer();
   // Cut starts with the layer on its own, as it always has; the other tools start with everything in view.
   set({ tool: next, paintFx: false, pending: null, layerCrop: null, cropAspect: null, toolPan: false, solo: next === 'cut' });
   if (next === 'cut' && s.cutMode === 'smart') prepareAi();

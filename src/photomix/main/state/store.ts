@@ -63,6 +63,10 @@ export interface MixState {
   cropAspect: number | null;
   /** On a phone the bar of tools gives its place to the tool in hand, unless this is on. Kept on this device. */
   dockAlways: boolean;
+  /** The project as it was when the tool in hand was picked up: Undo, inside a tool, stops there. */
+  toolStart: Doc | null;
+  /** Each stay in a tool that changed something, from how the project was to how it was left: outside a tool, Undo and Redo cross one in a single step. */
+  spans: { start: Doc; end: Doc }[];
   /** Merge: this layer is waiting for the one it is to be merged with to be chosen. */
   merging: string | null;
   /** In a tool: only the picked layer shows, on the checkerboard, without the layers around it. */
@@ -151,6 +155,8 @@ export const useMix = create<MixState>(() => ({
   adjustKey: 'exposure',
   cropAspect: null,
   layerCrop: null,
+  toolStart: null,
+  spans: [],
   merging: null,
   solo: false,
   toolPan: false,
@@ -179,3 +185,26 @@ export function selectedLayer(s: MixState = mix()): Layer | undefined {
   return doc && s.sel ? doc.layers.find((l) => l.id === s.sel) : undefined;
 }
 export const useSelected = (): Layer | undefined => useMix((s) => selectedLayer(s));
+
+/** A tool by what counts as one stay in it: Adjust and Looks are two pages of the same tool. */
+const stay = (tool: Tool | null): string | null => (tool === 'looks' ? 'adjust' : tool);
+
+// A stay in a tool is one edit once it is over. Whatever way a tool is picked up or put down, note
+// how the project was at the start, and at the end keep the pair if anything changed.
+useMix.subscribe((s, prev) => {
+  if (stay(s.tool) === stay(prev.tool)) return;
+  const now = s.hist ? (s.hist.held ?? s.hist.present) : null;
+  const done = prev.tool && prev.toolStart && now && now !== prev.toolStart && s.hist!.past.includes(prev.toolStart);
+  useMix.setState({ toolStart: s.tool ? now : null, ...(done ? { spans: [...s.spans, { start: prev.toolStart!, end: now }].slice(-40) } : null) });
+});
+
+/** Is there something Undo would take back, here? In a tool that means something done in this stay. */
+export function canUndoHere(s: MixState): boolean {
+  const h = s.hist;
+  if (!h) return false;
+  if (h.held !== null && h.held !== h.present) return true;
+  return h.past.length > 0 && !(s.tool !== null && (h.held ?? h.present) === s.toolStart);
+}
+
+/** Is there a step to take back whatever the tool: the plain, one-at-a-time Undo (More, and the right-click menu). */
+export const canStepBack = (s: MixState): boolean => !!s.hist && s.hist.past.length > 0;

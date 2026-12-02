@@ -57,12 +57,12 @@ import {
 import { Segmented, Slider, Tip, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { LOOKS, autoAdjust, buildPipeline, renderPixels } from '../core/adjust';
 import { BLEND_MODES } from '../core/blend';
-import { canUndo } from '../core/history';
 import { ADJUST_KEYS, MAX_BORDER, MAX_CANVAS, NO_ADJUST, SHAPES, cropRect, isPlain, type AdjustKey, type BorderSpec, type Layer, type TextSpec } from '../core/model';
 import {
   addShape,
   addText,
   applyCrop,
+  applyCropBox,
   choosePhotos,
   copyLayer,
   deleteLayer,
@@ -86,16 +86,19 @@ import {
   sideways,
   straightenTo,
   turnLayer,
+  uncropLayer,
+  undoOne,
+  wasCropped,
 } from '../state/actions';
 import { SHAPE_NAMES, SWATCHES, fontChoices, type FontChoice } from '../state/drawn';
 import { chooseProjectFile, expandPicture, matchColors, saveProjectFile } from '../state/extra';
 import { getCanvas, getProxy, makeCanvas } from '../state/assets';
-import { mix, useDoc, useMix, useSelected, type CutMode, type MoveMode, type Tool } from '../state/store';
+import { canUndoHere, mix, useDoc, useMix, useSelected, type CutMode, type MoveMode, type Tool } from '../state/store';
 import { DESKTOP } from '../state/desktop';
 import { syncTools } from '../state/tools';
 import { GenPanel, GenQuality, GenWords } from './GenPanel';
 import { OneToOne, ShapeIcon } from './icons';
-import { undoStep } from './menus';
+import { stepDiffers, undoStep } from './menus';
 import { stageApi } from './Stage';
 
 const set = useMix.setState;
@@ -358,7 +361,7 @@ function Done() {
 
 /** Undo, right where the work is. */
 function UndoChip() {
-  const can = useMix((s) => !!s.pending || (!!s.hist && canUndo(s.hist)));
+  const can = useMix((s) => !!s.pending || canUndoHere(s));
   return <Chip icon={<Undo2 aria-hidden />} label="Undo" short="" disabled={!can} onClick={undoStep} />;
 }
 
@@ -854,24 +857,33 @@ function ShapeChips({ original }: { original: number }) {
   );
 }
 
-/** Crop: trims the picked layer. The box is on the stage; leaving the tool makes the crop. */
+/** Crop: trims the picked layer. The box is on the stage; Apply makes the crop, and Reset brings back the layer as it was before any. */
 function CropPanel({ layer }: { layer: Layer }) {
   const box = useMix((s) => s.layerCrop);
   const r = box ?? { x: 0, y: 0, w: layer.w, h: layer.h };
   const turned = sideways(layer);
+  const cropped = wasCropped(layer);
   const w = Math.round((turned ? r.h : r.w) * layer.scale);
   const h = Math.round((turned ? r.w : r.h) * layer.scale);
   return (
     <div className="pmm-panel glass rise">
       <ShapeChips original={turned ? layer.h / layer.w : layer.w / layer.h} />
       <div className="pmm-chips">
-        <UndoChip />
-        <Chip icon={<RotateCcw aria-hidden />} label="Reset" short="" tip="Whole layer again" disabled={!box} onClick={() => set({ layerCrop: null, cropAspect: null })} />
+        <Chip
+          icon={<RotateCcw aria-hidden />}
+          label="Reset"
+          short=""
+          tip={cropped ? 'Whole layer, as before any crop' : 'Drop the box'}
+          disabled={!box && !cropped}
+          onClick={() => uncropLayer(layer.id)}
+        />
         <span className="bar-hint" style={{ fontVariantNumeric: 'tabular-nums' }}>
           {w} × {h}
         </span>
         <span className="pmm-spacer" />
-        <Done />
+        {/* Only Apply crops. Done leaves the layer as it is. */}
+        {box ? <Chip label="Cancel" tip="Leave without cropping" onClick={() => setTool(null)} /> : <Done />}
+        {box && <Chip icon={<Check aria-hidden />} label="Apply" tip="Crop to the box (Enter)" primary onClick={() => void applyCropBox()} />}
       </div>
     </div>
   );
@@ -959,9 +971,10 @@ function CanvasPanel() {
 
 // --- Text and shapes: what shows while one is picked and no tool is in hand -------------------------
 
+/** Colors as a grid of large dots that fills the row (two rows of five on a phone), with one for any color. */
 function Swatches({ value, onPick, label }: { value: string; onPick: (color: string) => void; label: string }) {
   return (
-    <Pager className="pmm-swatches" group label={label}>
+    <div className="pmm-swatch-grid" role="radiogroup" aria-label={label}>
       {SWATCHES.map((c) => (
         <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={c} className="pmm-swatch" data-active={value === c} style={{ background: c }} onClick={() => onPick(c)} />
       ))}
@@ -971,43 +984,76 @@ function Swatches({ value, onPick, label }: { value: string; onPick: (color: str
           <input type="color" aria-label="Any color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onChange={(e) => onPick(e.target.value)} />
         </label>
       </Tip>
-    </Pager>
+    </div>
   );
 }
 
 interface FoldItem {
   id: string;
-  /** What the button says, and what a screen reader calls it. */
+  /** What a screen reader calls the button. */
   label: string;
   icon?: ReactNode;
-  /** Shown on the button in place of the label (a font's name in that font, say). */
+  /** What the button shows: the setting's name and, where it helps, what it is set to ("Font: Poppins"). */
   face?: ReactNode;
   tip?: string;
   body: ReactNode;
+  /** The same setting with more of it in view at once: a handle above pulls the panel up to show this instead. */
+  tall?: ReactNode;
 }
 
 /**
- * A row of buttons, each standing for one setting. Press one and its controls take the whole
- * row; the arrow goes back to the buttons. A panel with four settings stays one row tall.
+ * A row of buttons, each standing for one setting, sharing the whole row. Press one and its
+ * controls take the panel (as tall as they need); the arrow goes back to the buttons. A setting
+ * with a long list has a handle on top: pull it up, or tap it, to see many at a time.
  */
-function Folds({ items, lead }: { items: FoldItem[]; lead?: ReactNode }) {
+function Folds({ items }: { items: FoldItem[] }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [tall, setTall] = useState(false);
+  const grab = useRef<number | null>(null);
   const it = items.find((i) => i.id === open);
   if (it) {
     return (
-      <div className="pmm-fold" data-fold={it.id}>
-        <Tip label="Back" side="top">
-          <button type="button" className="ib pmm-fold-back" aria-label="Back" onClick={() => setOpen(null)}>
-            <ChevronLeft aria-hidden />
-          </button>
-        </Tip>
-        <div className="pmm-fold-body">{it.body}</div>
+      <div className="pmm-fold" data-fold={it.id} data-tall={(tall && !!it.tall) || undefined}>
+        {it.tall && (
+          <button
+            type="button"
+            className="pmm-grab"
+            aria-label={tall ? 'Show fewer' : 'Show more at a time'}
+            aria-expanded={tall}
+            onPointerDown={(e) => {
+              grab.current = e.clientY;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerUp={(e) => {
+              const dy = grab.current === null ? 0 : e.clientY - grab.current;
+              grab.current = null;
+              // Pulled up: more. Pulled down: fewer. Just pressed: the other one.
+              setTall(Math.abs(dy) < 10 ? !tall : dy < 0);
+            }}
+            onPointerCancel={() => (grab.current = null)}
+          />
+        )}
+        <div className="pmm-fold-row">
+          <Tip label="Back" side="top">
+            <button
+              type="button"
+              className="ib pmm-fold-back"
+              aria-label="Back"
+              onClick={() => {
+                setOpen(null);
+                setTall(false);
+              }}
+            >
+              <ChevronLeft aria-hidden />
+            </button>
+          </Tip>
+          <div className="pmm-fold-body">{tall && it.tall ? it.tall : it.body}</div>
+        </div>
       </div>
     );
   }
   return (
     <div className="pmm-chips pmm-folds">
-      {lead}
       {items.map((i) => (
         <Tip key={i.id} label={i.tip ?? i.label} side="top">
           <button type="button" className="chip pmm-fold-chip" aria-label={i.label} aria-haspopup="true" onClick={() => setOpen(i.id)}>
@@ -1055,20 +1101,13 @@ function BorderRow({
   const color = border?.color ?? (isDark(fill) ? '#ffffff' : '#111113');
   const width = (v: number): number => Math.min(MAX_BORDER, v / layer.scale);
   return (
-    <Row label="Border">
-      <Slider label="Border thickness" value={px} min={0} max={max} format={(v) => `${v} px`} onChange={(v) => onChange(v > 0 ? { color, width: width(v) } : undefined, true)} onCommit={onCommit} />
-      <Tip label="Border color" side="top">
-        <label className="pmm-swatch pmm-swatch-any pmm-swatch-border" style={{ background: color }}>
-          <input
-            type="color"
-            aria-label="Border color"
-            value={/^#[0-9a-f]{6}$/i.test(color) ? color : '#111113'}
-            // Choosing a color where there is no border yet starts one.
-            onChange={(e) => onChange({ color: e.target.value, width: border?.width ?? width(Math.min(max, 6)) }, false)}
-          />
-        </label>
-      </Tip>
-    </Row>
+    <div className="pmm-stack">
+      <Row label="Border">
+        <Slider label="Border thickness" value={px} min={0} max={max} format={(v) => `${v} px`} onChange={(v) => onChange(v > 0 ? { color, width: width(v) } : undefined, true)} onCommit={onCommit} />
+      </Row>
+      {/* Choosing a color where there is no border yet starts one. */}
+      <Swatches label="Border color" value={color} onPick={(c) => onChange({ color: c, width: border?.width ?? width(Math.min(max, 6)) }, false)} />
+    </div>
   );
 }
 
@@ -1116,7 +1155,30 @@ function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
           {
             id: 'font',
             label: 'Font',
-            face: <span style={font ? { fontFamily: `"${font.family}", system-ui` } : undefined}>{font?.name ?? 'Font'}</span>,
+            face: (
+              <>
+                Font:
+                <span style={font ? { fontFamily: `"${font.family}", system-ui` } : undefined}>{font?.name ?? ''}</span>
+              </>
+            ),
+            tall: (
+              <div className="pmm-font-grid" role="radiogroup" aria-label="Font">
+                {fonts.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={text.font === f.id}
+                    className="chip pmm-font"
+                    data-active={text.font === f.id}
+                    style={{ fontFamily: `"${f.family}", system-ui` }}
+                    onClick={() => void editText(layer.id, { font: f.id })}
+                  >
+                    {f.name}
+                  </button>
+                ))}
+              </div>
+            ),
             body: (
               <Pager className="pmm-chips" group label="Font">
                 {fonts.map((f) => (
@@ -1190,7 +1252,7 @@ function ShapePanel({ layer }: { layer: Layer }) {
             id: 'shape',
             label: 'Shape',
             icon: <ShapeIcon type={shape.type} />,
-            face: SHAPE_NAMES[shape.type],
+            face: `Shape: ${SHAPE_NAMES[shape.type]}`,
             body: (
               <Pager className="pmm-chips" group label="Shape">
                 {SHAPES.map((t) => (
@@ -1470,6 +1532,7 @@ export function Bottom() {
   const adv = useMix((s) => s.advanced);
   const gen = useMix((s) => s.gen) && DESKTOP;
   const dockAlways = useMix((s) => s.dockAlways);
+  const stepOnly = useMix((s) => stepDiffers(s));
   const phone = useIsPhone();
   const layer = useSelected();
   const doc = useDoc();
@@ -1518,7 +1581,9 @@ export function Bottom() {
         { id: 'actual', label: 'Actual size', icon: <OneToOne />, keys: '1', run: () => stageApi.actualSize() },
       ],
     },
-    { id: 'canvas', label: 'Canvas size', icon: <Scaling />, divide: true, active: tool === 'canvas', disabled: empty, run: () => setTool('canvas') },
+    // The plain Undo: one step at a time, whatever the tool. Only listed while it differs from the Undo button.
+    ...(stepOnly ? [{ id: 'undo1', label: 'Undo one step', icon: <Undo2 />, divide: true, run: () => undoOne() }] : []),
+    { id: 'canvas', label: 'Canvas size', icon: <Scaling />, divide: !stepOnly, active: tool === 'canvas', disabled: empty, run: () => setTool('canvas') },
     { id: 'save', label: 'Save picture', icon: <Share />, disabled: empty, run: () => set({ sheet: 'export' }) },
     ...(adv
       ? [

@@ -169,6 +169,35 @@ describe('canvas size', () => {
   });
 });
 
+describe('patching a layer', () => {
+  it('is not a change when nothing changes', () => {
+    const doc = sample();
+    expect(patchLayer(doc, 'b', { scale: doc.layers[1].scale, adjust: { ...doc.layers[1].adjust }, look: null })).toBe(doc);
+    expect(patchLayer(doc, 'b', { adjust: { ...doc.layers[1].adjust, clarity: 5 } })).not.toBe(doc);
+    expect(patchLayer(doc, 'b', { mask: 'm1' }).layers[1].mask).toBe('m1');
+  });
+});
+
+describe('a cropped layer', () => {
+  const before = { of: 'img-cut', src: 'img-whole', w: 400, h: 300, mask: 'm-whole', fxMask: null, feather: 0, x: 40, y: 20, kind: 'photo' as const };
+
+  it('keeps what it was, and the pictures that needs, while its own picture is still the cropped one', () => {
+    const doc = sample();
+    const cut = { ...doc.layers[1], src: 'img-cut', w: 200, h: 150, uncropped: before };
+    const d = { ...doc, layers: [doc.layers[0], cut] };
+    expect([...usedAssets(d)].sort()).toEqual(['img-a', 'img-cut', 'img-whole', 'm-whole']);
+    expect(normalizeDoc(JSON.parse(JSON.stringify(d)))!.layers[1].uncropped).toEqual(before);
+  });
+
+  it('forgets it once the picture has become something else', () => {
+    const doc = sample();
+    const filled = { ...doc.layers[1], src: 'img-filled', uncropped: before };
+    const d = { ...doc, layers: [doc.layers[0], filled] };
+    expect([...usedAssets(d)].sort()).toEqual(['img-a', 'img-filled']);
+    expect(normalizeDoc(JSON.parse(JSON.stringify(d)))!.layers[1].uncropped).toBeUndefined();
+  });
+});
+
 describe('borders', () => {
   it('survive a save and a load, and nonsense is dropped', () => {
     const doc = sample();

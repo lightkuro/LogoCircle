@@ -801,9 +801,50 @@ async function desktop(browser) {
   );
   await chip(page, 'Done').click();
 
+  // --- Undo: a stay in a tool is one edit from outside, and its own history inside ------------------------
+  await page.evaluate((id) => window.__pcm.select(id), flowerId);
+  await tool(page, 'Adjust');
+  const adj = async () => (await layerOf(page, 1)).adjust;
+  const undoButton = page.locator('.pmm-top').getByRole('button', { name: 'Undo' });
+  check(await undoButton.isDisabled(), 'in a tool, Undo has nothing to take back until something is done there');
+  const depth0 = (await state(page)).undo;
+  await page.keyboard.press('Control+z');
+  check((await state(page)).undo === depth0 && (await state(page)).tool === 'adjust', 'and Ctrl+Z does not reach back past the start of the tool');
+  for (const [name, value] of [
+    ['Clarity', '60'],
+    ['Contrast', '30'],
+  ]) {
+    await page.locator('.pmm-panel').getByRole('button', { name }).click();
+    await page.getByRole('textbox', { name: `${name} value` }).fill(value);
+    await page.keyboard.press('Enter');
+  }
+  await page.locator('.pmm-panel').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+z');
+  let tone = await adj();
+  check(tone.clarity === 60 && tone.contrast === 0, 'in the tool, Undo takes back one change at a time');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  tone = await adj();
+  check(tone.clarity === 0 && tone.contrast === 0 && (await state(page)).undo === depth0, 'and stops where the tool was picked up');
+  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.press('Control+Shift+z');
+  await chip(page, 'Done').click();
+  await page.keyboard.press('Control+z');
+  tone = await adj();
+  check(tone.clarity === 0 && tone.contrast === 0, 'outside the tool, one Undo takes back everything done in it');
+  await page.keyboard.press('Control+Shift+z');
+  tone = await adj();
+  check(tone.clarity === 60 && tone.contrast === 30, 'and one Redo brings it all back');
+  await fromMore(page, 'Undo one step');
+  tone = await adj();
+  check(tone.clarity === 60 && tone.contrast === 0, 'More has the plain Undo, one step at a time');
+  await page.keyboard.press('Control+z');
+  check((await adj()).clarity === 0, 'after which Undo steps as usual');
+
   // --- Canvas size: straighten, and a size that is typed -----------------------------------------------
   await more(page);
-  const top = await page.getByRole('menu', { name: 'More' }).locator('.menu-item:not(.menu-inner)').allTextContents();
+  // (Undo one step is listed only while it differs from the Undo button, as it does right after the checks above.)
+  const top = (await page.getByRole('menu', { name: 'More' }).locator('.menu-item:not(.menu-inner)').allTextContents()).filter((t) => t !== 'Undo one step');
   check(top.join(',') === 'Layer,Flip and turn,View,Canvas size,Save picture,Project file,My mixes,Settings', `More is a short list: ${top.join(', ')}`);
   await page.getByRole('menu', { name: 'More' }).getByRole('menuitem', { name: 'Layer', exact: true }).click();
   const inner = await page.getByRole('menu', { name: 'More' }).locator('.menu-item.menu-inner').allTextContents();
@@ -837,6 +878,7 @@ async function desktop(browser) {
   await tool(page, 'Crop');
   check((await named()) === 'Crop' && (await line()) === 'CropDrag corners.', `Crop says only “${await line()}”`);
   const whole = await layerOf(page, 1);
+  const undoAtCrop = (await state(page)).undo;
   const corner0 = await layerSpot(page, flowerId, 0, 0);
   const from = await layerPoint(page, flowerId, 1, 1);
   const to = await layerPoint(page, flowerId, 0.5, 0.6);
@@ -847,16 +889,36 @@ async function desktop(browser) {
     'dragging a corner draws a box on the layer, and the canvas is left alone',
   );
   await snap(page, 'desktop-18b-layer-crop');
-  await chip(page, 'Done').click();
-  await page.waitForFunction((src) => window.__pcm.doc().layers[1].src !== src, whole.src);
+  // Only Apply crops: leaving with a box drawn leaves the layer as it was.
+  await chip(page, 'Cancel').click();
+  await settle(page, 300);
+  check((await state(page)).tool === null && (await layerOf(page, 1)).src === whole.src, 'leaving Crop without Apply crops nothing');
+  await tool(page, 'Crop');
+  await drag(page, [await layerPoint(page, flowerId, 1, 1), await layerPoint(page, flowerId, 0.5, 0.6)]);
+  await chip(page, 'Apply').click();
+  await page.waitForFunction((src) => window.__pcm.doc().layers[1].src !== src && window.__pcm.mix().tool === null, whole.src);
   const cropped = await layerOf(page, 1);
   const corner1 = await layerSpot(page, flowerId, 0, 0);
   check(
     Math.abs(cropped.w - whole.w / 2) < 3 && Math.abs(cropped.h - whole.h * 0.6) < 3 && Math.hypot(corner1.x - corner0.x, corner1.y - corner0.y) < 2,
-    `Done crops the layer to ${cropped.w} × ${cropped.h}, and what is left stays where it was`,
+    `Apply crops the layer to ${cropped.w} × ${cropped.h}, and what is left stays where it was`,
   );
-  await page.keyboard.press('Control+z');
-  check((await layerOf(page, 1)).w === whole.w, 'Undo brings the whole layer back');
+  // Crop again, smaller; Reset then brings back the layer as it was before any crop, where it was.
+  await tool(page, 'Crop');
+  await drag(page, [await layerPoint(page, flowerId, 1, 1), await layerPoint(page, flowerId, 0.5, 0.5)]);
+  await chip(page, 'Apply').click();
+  await page.waitForFunction((w) => window.__pcm.doc().layers[1].w < w - 10 && window.__pcm.mix().tool === null, cropped.w);
+  await tool(page, 'Crop');
+  await chip(page, 'Reset').click();
+  const back = await layerOf(page, 1);
+  const corner2 = await layerSpot(page, flowerId, 0, 0);
+  check(
+    back.src === whole.src && back.w === whole.w && back.h === whole.h && !back.uncropped && Math.hypot(corner2.x - corner0.x, corner2.y - corner0.y) < 2,
+    'Reset in Crop restores the layer as it was before it was cropped, in the same place',
+  );
+  await chip(page, 'Done').click();
+  for (let i = 0; i < 6 && (await state(page)).undo > undoAtCrop; i++) await page.keyboard.press('Control+z');
+  check((await layerOf(page, 1)).w === whole.w && (await layerOf(page, 1)).src === whole.src, 'Undo takes the crops back too');
 
   // --- Layers: drag to reorder, merge down ------------------------------------------------------------
   const buttons = page.locator('.pmm-strip-list .pmm-layer');
@@ -926,7 +988,7 @@ async function desktop(browser) {
     star.shape.border && Math.round(star.shape.border.width * star.scale) === 8 && star.w > plainStar.w && Math.abs(star.x - plainStar.x) < 0.01,
     `a shape takes a border (8 px on the picture, ${star.shape.border?.color}), growing outwards from where it sits`,
   );
-  await page.getByLabel('Border color').fill('#22c55e');
+  await page.getByRole('radiogroup', { name: 'Border color' }).getByRole('radio', { name: '#22c55e' }).click();
   check((await layerOf(page, 3)).shape.border.color === '#22c55e', 'the border has its own color');
   // The star's top point is 20 pixels down its own picture; the border's rounded tip sits just above that.
   star = await layerOf(page, 3);
@@ -965,7 +1027,7 @@ async function desktop(browser) {
   await asking.getByRole('button', { name: 'Merge with Beach day' }).click();
   await page.waitForFunction(() => window.__pcm.doc().layers.length === 3 && !window.__pcm.mix().busy, null, { timeout: 60000 });
   s = await state(page);
-  check(s.doc.layers[2].kind === 'photo' && s.doc.layers[2].id === star.id && s.sel === star.id, 'picking one merges the two into a single layer, where the upper one was');
+  check(s.doc.layers[2].kind === 'photo' && s.doc.layers[2].id === words.id && s.sel === words.id, 'picking one merges the two into a single layer, where the picked one was');
   await page.keyboard.press('Control+z');
   await page.waitForFunction(() => window.__pcm.doc().layers.length === 4);
 

@@ -946,18 +946,44 @@ html[data-layout='side'] .pmm-strip {
     background: var(--hover);
   }
 }
-/* A row of settings, each folded behind a button; one at a time takes the whole row. */
+/* A row of settings, each folded behind a button. The buttons share the whole row; the one
+   pressed takes the panel, as tall as its controls need. */
+.pmm-chips.pmm-folds {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.pmm-folds .pmm-fold-chip {
+  flex: 1 1 auto;
+  min-width: 42px;
+  padding: 0 9px;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--sunken);
+}
+/* A long value (a font's name) gives way before the row does. */
+.pmm-fold-chip > span:not(.pmm-dot) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pmm-fold-chip svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
 .pmm-fold {
+  margin: 0 -6px;
+}
+.pmm-fold-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
   min-height: 42px;
-  margin: 0 -6px;
 }
 .pmm-fold-back {
   flex: none;
   width: 32px;
-  height: 36px;
+  height: 42px;
 }
 .pmm-fold-body {
   flex: 1;
@@ -969,17 +995,70 @@ html[data-layout='side'] .pmm-strip {
 }
 .pmm-fold-body > .pmm-align {
   justify-content: flex-start;
+  min-height: 42px;
+  align-items: center;
 }
-.pmm-folds .pmm-fold-chip {
-  flex: 0 1 auto;
-  min-width: 44px;
+.pmm-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* The handle on a setting that has more to show: pull it up, or press it. */
+.pmm-grab {
+  display: block;
+  width: 100%;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  cursor: ns-resize;
+}
+.pmm-grab::before {
+  content: '';
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin: 5px auto 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 26%, transparent);
+  transition: background-color 120ms ease;
+}
+.pmm-grab:active::before {
+  background: color-mix(in srgb, var(--text) 55%, transparent);
+}
+/* Many fonts at once, each in its own face. */
+.pmm-font-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 2px;
+  max-height: 38dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px 2px 0;
+}
+.pmm-font-grid .chip {
+  width: 100%;
   justify-content: center;
   overflow: hidden;
 }
-.pmm-fold-chip svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
+/* Colors as large dots that fill the row. */
+.pmm-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 8px 6px;
+  justify-items: center;
+  padding: 6px 4px;
+}
+html[data-layout='phone'] .pmm-swatch-grid,
+html[data-layout='side'] .pmm-swatch-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.pmm-swatch-grid .pmm-swatch {
+  width: 100%;
+  max-width: 44px;
+  height: auto;
+  aspect-ratio: 1;
 }
 /* The color a setting has now, on its button. */
 .pmm-dot {

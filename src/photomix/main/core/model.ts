@@ -88,6 +88,28 @@ export interface Layer {
   hidden: boolean;
   adjust: Adjust;
   look: LookRef | null;
+  /** Set by Crop: what the layer was before, so Crop's Reset can bring all of it back. */
+  uncropped?: Uncropped;
+}
+
+/**
+ * A layer as it was before Crop trimmed it. `of` is the trimmed picture this belongs to: once the
+ * layer's picture is something else (filled, redrawn), there is nothing left to go back to.
+ * `x` and `y` say where the trimmed picture's corner sits in the whole one, in its pixels.
+ */
+export interface Uncropped {
+  of: string;
+  src: string;
+  w: number;
+  h: number;
+  mask: string | null;
+  fxMask: string | null;
+  feather: number;
+  x: number;
+  y: number;
+  kind: Layer['kind'];
+  text?: TextSpec;
+  shape?: ShapeSpec;
 }
 
 export interface Rect {
@@ -246,10 +268,16 @@ export function getLayer(doc: Doc | null, id: string | null): Layer | undefined 
   return id && doc ? doc.layers.find((l) => l.id === id) : undefined;
 }
 
+/** The same value, for a layer's fields: plain values, or small plain objects (adjustments, a look, what text is made of). */
+const sameValue = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b));
+
+/** Change some of a layer's fields. A patch that changes nothing gives the same project back, so it is not a step to undo. */
 export function patchLayer(doc: Doc, id: string, patch: Partial<Layer>): Doc {
   let changed = false;
   const layers = doc.layers.map((l) => {
     if (l.id !== id) return l;
+    const fields = l as unknown as Record<string, unknown>;
+    if (Object.entries(patch).every(([k, v]) => sameValue(fields[k], v))) return l;
     changed = true;
     return { ...l, ...patch };
   });
@@ -391,6 +419,13 @@ export function usedAssets(doc: Doc): Set<string> {
     ids.add(l.src);
     if (l.mask) ids.add(l.mask);
     if (l.fxMask) ids.add(l.fxMask);
+    // What Crop's Reset would bring back, while it still can.
+    const u = l.uncropped;
+    if (u && u.of === l.src) {
+      ids.add(u.src);
+      if (u.mask) ids.add(u.mask);
+      if (u.fxMask) ids.add(u.fxMask);
+    }
   }
   return ids;
 }
@@ -431,6 +466,27 @@ function readDrawn(l: Record<string, unknown>): { text?: TextSpec; shape?: Shape
   }
   if (l.kind === 'shape' && s) return { shape: { type: SHAPES.includes(s.type as ShapeType) ? (s.type as ShapeType) : 'rect', color: str(s.color, '#ffffff'), ...border(s) } };
   return {};
+}
+
+function readUncropped(l: Record<string, unknown>): { uncropped?: Uncropped } {
+  const u = l.uncropped && typeof l.uncropped === 'object' ? (l.uncropped as Record<string, unknown>) : null;
+  if (!u || u.of !== l.src || typeof u.src !== 'string' || !(num(u.w, 0) >= 1 && num(u.h, 0) >= 1)) return {};
+  const kind = u.kind === 'logo' || u.kind === 'text' || u.kind === 'shape' ? u.kind : 'photo';
+  return {
+    uncropped: {
+      of: u.of as string,
+      src: u.src,
+      w: num(u.w, 1),
+      h: num(u.h, 1),
+      mask: typeof u.mask === 'string' ? u.mask : null,
+      fxMask: typeof u.fxMask === 'string' ? u.fxMask : null,
+      feather: Math.max(0, num(u.feather, 0)),
+      x: num(u.x, 0),
+      y: num(u.y, 0),
+      kind,
+      ...readDrawn({ ...u, kind }),
+    },
+  };
 }
 
 /**
@@ -491,6 +547,7 @@ export function normalizeDoc(raw: unknown): Doc | null {
       hidden: l.hidden === true,
       adjust,
       look: look && typeof look.id === 'string' ? { id: look.id, amount: Math.max(0, Math.min(1, num(look.amount, 1))) } : null,
+      ...readUncropped(l),
     });
   }
   const c = r.crop && typeof r.crop === 'object' ? (r.crop as Record<string, unknown>) : null;

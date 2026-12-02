@@ -43,12 +43,13 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useUi, type MenuItem } from '@/store/ui';
-import { canRedo, canUndo } from '../core/history';
+import { canRedo } from '../core/history';
 import { getLayer, type Doc, type Layer } from '../core/model';
 import {
   addShape,
   addText,
   applyCrop,
+  applyCropBox,
   choosePhotos,
   copyLayer,
   deleteLayer,
@@ -63,9 +64,12 @@ import {
   setTool,
   showLibrary,
   turnLayer,
+  uncropLayer,
   undo,
+  undoOne,
+  wasCropped,
 } from '../state/actions';
-import { currentDoc, mix, useMix } from '../state/store';
+import { canStepBack, canUndoHere, currentDoc, mix, useMix } from '../state/store';
 import { OneToOne } from './icons';
 import { stageApi } from './Stage';
 
@@ -82,6 +86,14 @@ export function undoStep(): void {
 }
 
 const set = useMix.setState;
+
+/** Would the plain, one-step Undo do something other than Undo itself right now? */
+export function stepDiffers(s = mix()): boolean {
+  if (!canStepBack(s) || s.pending) return false;
+  const h = s.hist!;
+  const now = h.held ?? h.present;
+  return s.tool ? now === s.toolStart : s.spans.some((sp) => sp.end === now && h.past.includes(sp.start));
+}
 
 /**
  * What can be done to a layer, from its picture on the canvas or its button in the list. Kept
@@ -148,7 +160,9 @@ export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[]
 function history(): MenuItem[] {
   const hist = mix().hist;
   return [
-    { label: 'Undo', icon: Undo2, keys: 'Ctrl Z', disabled: !mix().pending && !(hist && canUndo(hist)), onSelect: undoStep },
+    { label: 'Undo', icon: Undo2, keys: 'Ctrl Z', disabled: !mix().pending && !canUndoHere(mix()), onSelect: undoStep },
+    // The plain Undo, where it would do something the one above would not: step into a stay in a tool, or out of this one.
+    ...(stepDiffers() ? [{ label: 'Undo one step', icon: Undo2, onSelect: undoOne }] : []),
     // Redo is only offered when there is something to redo.
     ...(hist && canRedo(hist) ? [{ label: 'Redo', icon: Redo2, keys: 'Ctrl ⇧ Z', onSelect: redo }] : []),
   ];
@@ -254,7 +268,13 @@ export function openStageMenu(x: number, y: number, hit: string | null, touch = 
     return openMenu(x, y, [...history(), { label: 'Reset', icon: RotateCcw, disabled: !doc.crop, divide: true, onSelect: () => (set({ cropAspect: null }), applyCrop(null)) }, ...viewItems(), done]);
   }
   if (s.tool === 'crop') {
-    return openMenu(x, y, [...history(), { label: 'Reset', icon: RotateCcw, disabled: !s.layerCrop, divide: true, onSelect: () => set({ layerCrop: null, cropAspect: null }) }, ...viewItems(), done]);
+    return openMenu(x, y, [
+      ...(s.layerCrop ? [{ label: 'Apply', icon: Check, keys: 'Enter', onSelect: () => void applyCropBox() }] : []),
+      ...history().map((h, i) => (i === 0 && s.layerCrop ? { ...h, divide: true } : h)),
+      { label: 'Reset', icon: RotateCcw, disabled: !s.layerCrop && !wasCropped(layer), divide: true, onSelect: () => uncropLayer() },
+      ...viewItems(),
+      done,
+    ]);
   }
   if (s.tool) return openMenu(x, y, [...history(), ...viewItems(), done]);
   const clicked = getLayer(doc, hit);

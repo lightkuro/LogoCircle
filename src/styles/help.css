@@ -63,6 +63,7 @@
   width: 1.55em;
   height: 1.55em;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--sunken);
   color: var(--muted);
   font-size: 0.8em;

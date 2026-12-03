@@ -93,6 +93,8 @@ export interface RectGuide extends GuideBase {
   radius: number;
   /** Rounding per corner, when they differ: top-left, top-right, bottom-right, bottom-left in the rectangle's own frame. */
   radii?: [number, number, number, number];
+  /** G2 smooth corners (Advanced): each rounding eases in from the straight side instead of starting as a circle at once. */
+  smooth?: boolean;
   width?: number;
   band?: Band;
 }
@@ -117,6 +119,8 @@ export interface PolyGuide extends GuideBase {
   pts: Pt[];
   /** Corner rounding per point (same order as pts); missing or 0 = sharp. */
   radii?: number[];
+  /** G2 smooth corners (Advanced), as on a rectangle. */
+  smooth?: boolean;
   width?: number;
   band?: Band;
   rot?: number;

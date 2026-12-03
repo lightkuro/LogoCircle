@@ -18,7 +18,7 @@ export function ellipseChain(cx: number, cy: number, rx: number, ry: number, rot
 }
 
 /** Rectangle centred on (cx, cy), optionally rotated and with rounded corners. */
-export function rectChain(cx: number, cy: number, w: number, h: number, rot = 0, radius = 0): Chain {
+export function rectChain(cx: number, cy: number, w: number, h: number, rot = 0, radius = 0, smooth = false): Chain {
   const hw = w / 2;
   const hh = h / 2;
   const cr = Math.cos(rot);
@@ -26,6 +26,7 @@ export function rectChain(cx: number, cy: number, w: number, h: number, rot = 0,
   const P = (x: number, y: number): Pt => ({ x: cx + x * cr - y * sr, y: cy + x * sr + y * cr });
   const r = Math.max(0, Math.min(radius, hw, hh));
   if (r < 1e-6) return polygonChain([P(-hw, -hh), P(hw, -hh), P(hw, hh), P(-hw, hh)]);
+  if (smooth) return roundedPolygonChain([P(-hw, -hh), P(hw, -hh), P(hw, hh), P(-hw, hh)], [r, r, r, r], true);
   const edges: Edge[] = [];
   // Clockwise on screen, starting on the top edge. Corner arcs are circles, so
   // the rectangle's rotation simply offsets their angles.
@@ -146,18 +147,30 @@ export function regularPoints(cx: number, cy: number, r: number, sides: number, 
   return pts;
 }
 
+/** How much of a smooth corner's turn is eased, the rest staying a circle: 0.6 is close to the corners of iOS icons. */
+const SMOOTHING = 0.6;
+
 /**
  * Closed polygon whose corners may be rounded. `radii[i]` rounds the corner at
  * `pts[i]`; the rounding is an exact circular arc tangent to both sides, and is
  * held back to half of the shorter side so neighbouring corners never collide.
+ *
+ * `smooth` makes each rounding a G2 corner instead. The middle of the corner is
+ * still the circle of that radius, but it no longer starts where the straight
+ * side ends: a short curve on each side eases into it, with no bend at all
+ * where it leaves the side and exactly the circle's bend where it meets the
+ * circle. So the bend never jumps (with a plain arc it jumps from nothing to
+ * 1/r, which the eye reads as a faint kink in a highlight). The corner is cut
+ * exactly as deep as before; it only starts about a third further back along
+ * each side (for a right angle), up to the same half-a-side limit.
  */
-export function roundedPolygonChain(pts: Pt[], radii?: number[]): Chain {
+export function roundedPolygonChain(pts: Pt[], radii?: number[], smooth = false): Chain {
   const n = pts.length;
   if (!radii || n < 3 || !radii.some((r) => r > 0)) return polygonChain(pts);
   // For each corner: where the straight side stops (entry) and resumes (exit), and the arc between.
   const entry: Pt[] = [];
   const exit: Pt[] = [];
-  const arcs: (Edge | null)[] = [];
+  const arcs: (Edge[] | null)[] = [];
   for (let i = 0; i < n; i++) {
     const v = pts[i]!;
     const a = pts[(i - 1 + n) % n]!;
@@ -183,12 +196,16 @@ export function roundedPolygonChain(pts: Pt[], radii?: number[]): Chain {
       arcs.push(null);
       continue;
     }
-    let d = r / tanHalf;
     const max = Math.min(la, lb) / 2;
-    if (d > max) {
-      d = max;
-      r = d * tanHalf;
-    }
+    // Smooth: how much of the corner's turn each easing curve takes (the circle keeps the rest), as a tangent of
+    // half that angle. Each curve is a cubic from the side (three points in a row on the side: no bend there) to
+    // the circle, sized so its bend on arriving is the circle's own, 1/r.
+    const ease = smooth ? Math.tan(((Math.PI - Math.acos(cos)) * SMOOTHING) / 4) : 0;
+    const easeB = 0.75 * ease * (1 + ease * ease);
+    // How far back along the side the corner starts, per unit of radius.
+    const reach = 1 / tanHalf + (smooth ? 3 * easeB - ease : 0);
+    if (r * reach > max) r = max / reach;
+    const d = r / tanHalf;
     const p1 = { x: v.x + ux * d, y: v.y + uy * d };
     const p2 = { x: v.x + wx * d, y: v.y + wy * d };
     const bx = ux + wx;
@@ -201,9 +218,30 @@ export function roundedPolygonChain(pts: Pt[], radii?: number[]): Chain {
     let sweep = Math.atan2(p2.y - cy, p2.x - cx) - a1;
     if (sweep > Math.PI) sweep -= Math.PI * 2;
     if (sweep <= -Math.PI) sweep += Math.PI * 2;
-    entry.push(p1);
-    exit.push(p2);
-    arcs.push(arcEdge(cx, cy, r, a1, a1 + sweep));
+    if (!smooth) {
+      entry.push(p1);
+      exit.push(p2);
+      arcs.push([arcEdge(cx, cy, r, a1, a1 + sweep)]);
+      continue;
+    }
+    // Where each easing curve starts on its side, its two control points on that side, and where it meets the circle.
+    const start = r * reach;
+    const near = d - r * ease;
+    const far = start - 2 * r * easeB;
+    const on = (k: number, dx: number, dy: number): Pt => ({ x: v.x + dx * k, y: v.y + dy * k });
+    const turn = (sweep * SMOOTHING) / 2;
+    const at = (ang: number): Pt => ({ x: cx + r * Math.cos(ang), y: cy + r * Math.sin(ang) });
+    const s1 = on(start, ux, uy);
+    const s2 = on(start, wx, wy);
+    const m1 = at(a1 + turn);
+    const m2 = at(a1 + sweep - turn);
+    const c1 = on(far, ux, uy);
+    const c2 = on(near, ux, uy);
+    const c3 = on(near, wx, wy);
+    const c4 = on(far, wx, wy);
+    entry.push(s1);
+    exit.push(s2);
+    arcs.push([cubicEdge(s1.x, s1.y, c1.x, c1.y, c2.x, c2.y, m1.x, m1.y), arcEdge(cx, cy, r, a1 + turn, a1 + sweep - turn), cubicEdge(m2.x, m2.y, c3.x, c3.y, c4.x, c4.y, s2.x, s2.y)]);
   }
   const edges: Edge[] = [];
   for (let i = 0; i < n; i++) {
@@ -212,7 +250,7 @@ export function roundedPolygonChain(pts: Pt[], radii?: number[]): Chain {
     const to = entry[j]!;
     if (Math.hypot(to.x - from.x, to.y - from.y) > 1e-9) edges.push(lineEdge(from.x, from.y, to.x, to.y));
     const arc = arcs[j];
-    if (arc) edges.push(arc);
+    if (arc) edges.push(...arc);
   }
   return { edges, closed: true };
 }

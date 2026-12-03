@@ -73,11 +73,16 @@ Recipes are JSON; `//` and `/* */` comments and trailing commas are allowed.
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `circle`  | `cx, cy, r`                                                                                                                                             |
 | `ellipse` | `cx, cy, rx, ry, rotate?`                                                                                                                               |
-| `rect`    | `cx, cy, w, h, rotate?, radius?` (a number, or four: top left, top right, bottom right, bottom left)                                                    |
+| `rect`    | `cx, cy, w, h, rotate?, radius?` (a number, or four: top left, top right, bottom right, bottom left), `smooth?`                                         |
 | `line`    | `from: [x, y], to: [x, y], width?, ends?` (`"round"` or `"flat"`)                                                                                       |
-| `polygon` | `points: [[x, y], ...]` (3 or more, closed), `radius?` (one number or one per point)                                                                    |
+| `polygon` | `points: [[x, y], ...]` (3 or more, closed), `radius?` (one number or one per point), `smooth?`                                                         |
 | `regular` | `cx, cy, r, sides, rotate?, star?, radius?` (`star` = inner radius as a fraction of `r`, e.g. 0.45 makes a 5-point star; the first point is at the top) |
 | `curve`   | `points: [[x, y], ...]` (a smooth curve through them), `closed?`                                                                                        |
+
+`smooth: true` on a `rect`, `polygon` or `regular` draws its rounded corners as G2 smooth
+corners (the squircle look): the rounding eases in from the straight side instead of
+turning into a circle at once. It cuts the corner as deep as `radius` would, and starts
+about twice as far back along each side.
 
 Any outline can take `width` (> 0): it becomes a thick band (a ring for a circle, a
 stroke for a line) that is itself an area to color. Thick lines end round unless

@@ -8,7 +8,7 @@ describe('which app an address is', () => {
     expect(siteOf('logo.kurolight.dev')).toEqual({ app: 'logo', base: 'kurolight.dev', real: true });
     expect(siteOf('photo.kurolight.dev')).toEqual({ app: 'mix', base: 'kurolight.dev', real: true });
     expect(siteOf('logocircle.kurolight.dev')).toEqual({ app: 'logo', base: 'kurolight.dev', real: false });
-    for (const name of ['mix', 'photocircle']) expect(siteOf(`${name}.kurolight.dev`)).toEqual({ app: 'mix', base: 'kurolight.dev', real: false });
+    for (const name of ['photos', 'mix', 'photocircle']) expect(siteOf(`${name}.kurolight.dev`)).toEqual({ app: 'mix', base: 'kurolight.dev', real: false });
     expect(siteOf('PHOTO.kurolight.dev')?.app).toBe('mix');
   });
 
@@ -34,6 +34,7 @@ describe('where a request is sent', () => {
     expect(redirectFor(url('https://logo.kurolight.dev/photo?v=b'))).toBe('https://photo.kurolight.dev/?v=b');
     expect(redirectFor(url('https://photo.kurolight.dev/photo/'))).toBe('https://photo.kurolight.dev/');
     expect(redirectFor(url('https://mix.kurolight.dev/'))).toBe('https://photo.kurolight.dev/');
+    expect(redirectFor(url('https://photos.kurolight.dev/?v=a'))).toBe('https://photo.kurolight.dev/?v=a');
     expect(redirectFor(url('https://photocircle.kurolight.dev/photo'))).toBe('https://photo.kurolight.dev/');
     expect(redirectFor(url('https://logocircle.kurolight.dev/privacy?x=1'))).toBe('https://logo.kurolight.dev/privacy?x=1');
   });

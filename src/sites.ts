@@ -12,7 +12,7 @@
 export type App = 'logo' | 'mix';
 
 /** The first part of each app's address, the real one first, then the other names for it. */
-const NAMES: Record<App, string[]> = { logo: ['logo', 'logocircle'], mix: ['photo', 'mix', 'photocircle'] };
+const NAMES: Record<App, string[]> = { logo: ['logo', 'logocircle'], mix: ['photo', 'photos', 'mix', 'photocircle'] };
 
 /** The sites the split applies to. `*.localhost` is for tests: logo.kuro.localhost and photo.kuro.localhost. */
 const isBase = (base: string): boolean => base === 'kurolight.dev' || (base.endsWith('.localhost') && base !== '.localhost');

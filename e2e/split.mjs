@@ -91,6 +91,7 @@ try {
     [at('logo', '/photo?v=a'), at('photo', '/?v=a')],
     [at('photo', '/photo'), at('photo')],
     [at('mix'), at('photo')],
+    [at('photos'), at('photo')],
     [at('mix', '/photo/'), at('photo')],
     [at('photocircle', '/photo'), at('photo')],
     [at('logocircle'), at('logo')],

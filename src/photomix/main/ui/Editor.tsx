@@ -5,53 +5,12 @@ import { LogoMark } from '@/ui/icons';
 import { IconButton, Segmented, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { canRedo } from '../core/history';
 import { applyCropBox, choosePhotos, copyLayer, deleteLayer, editLayer, mergeWith, redo, renameOpen, select, setTool, showLibrary } from '../state/actions';
-import { canUndoHere, keep, mix, selectedLayer, useDoc, useMix, type MixState } from '../state/store';
+import { canUndoHere, keep, mix, selectedLayer, useDoc, useMix } from '../state/store';
+import { hintFor } from './hints';
 import { LayerStrip } from './Layers';
 import { undoStep } from './menus';
-import { Bottom, TOOL_KEYS, setMoveMode } from './Panels';
+import { Bottom, TOOL_KEYS, setMoveMode, useRoomy } from './Panels';
 import { Stage, stageApi } from './Stage';
-
-/**
- * One short line about the tool in hand: its name first (the tools are icons, so the name says
- * which one this is), then the least that says what to do. Name and text are parted by a tab.
- */
-function hintFor(s: MixState, touch: boolean): string | null {
-  const tap = touch ? 'Tap' : 'Click';
-  const keep = s.cutOp === 'keep';
-  const named = (name: string, text = ''): string => `${name}\t${text}`;
-  if (s.tool && s.toolPan) return named('Pan');
-  switch (s.tool) {
-    case 'cut': {
-      const name = s.cutMode === 'brush' ? 'Brush' : s.cutMode === 'lasso' ? 'Smart lasso' : 'Smart brush';
-      const to = keep ? 'keep' : 'remove';
-      if (s.pending === 'cut') return named(name, keep ? 'Green is kept. Apply?' : 'Red is removed. Apply?');
-      if (s.cutMode === 'brush') return named(name, `Brush to ${to}.`);
-      if (s.ai === 'loading') return named(name, 'Getting ready…');
-      if (s.cutMode === 'lasso') return named(name, `Loop to ${to}.`);
-      return named(name, `${tap} or brush to ${to}.`);
-    }
-    case 'fill': {
-      const name = s.fillMode === 'smart' ? 'Smart fill' : 'Fill';
-      if (s.pending === 'fill') return named(name, 'Red is removed. Fill?');
-      if (s.fillMode === 'smart') return named(name, s.ai === 'loading' ? 'Getting ready…' : `${tap} or brush to remove.`);
-      return named(name, 'Brush to remove.');
-    }
-    case 'crop':
-      return named('Crop', 'Drag corners.');
-    case 'canvas':
-      return named('Canvas size', 'Drag corners.');
-    case 'looks':
-    case 'adjust':
-      return s.paintFx ? (s.fxOp === 'add' ? 'Brush to add.' : 'Brush to take off.') : null;
-    case 'combine':
-    case 'gen':
-      return null;
-    default:
-      if (s.moveMode === 'pan') return named('Pan');
-      if (s.moveMode === 'pick') return named('Select', `${tap} layer.`);
-      return named('Move');
-  }
-}
 
 /** Standard keeps to what most pictures need; Advanced shows every control. */
 export function ModeSwitch() {
@@ -148,6 +107,7 @@ function useKeys(): void {
       // Crop: Enter makes the crop (as Apply does), Escape drops the box first.
       if (key === 'enter' && s.tool === 'crop' && s.layerCrop) return (done(), void applyCropBox());
       if (key === 'escape' && s.tool === 'crop' && s.layerCrop) return useMix.setState({ layerCrop: null });
+      if (key === 'escape' && s.moveAnywhere) return useMix.setState({ moveAnywhere: false });
       if (key === 'escape') return s.pending ? stageApi.discardPending() : s.tool ? setTool(null) : select(null);
       if (key === 'v') return setMoveMode('move');
       if (key === 'h') return setMoveMode('pan');
@@ -182,6 +142,9 @@ export function Editor({ messages }: { messages: (hint: string | null) => ReactN
   // for a moment when one is switched to, and then gets out of the way.
   const moving = useMix((s) => s.tool === null);
   const moveMode = useMix((s) => s.moveMode);
+  const anywhere = useMix((s) => s.moveAnywhere);
+  // A roomy desktop window says the mode in the corner by the dock instead.
+  const roomy = useRoomy();
   const [flash, setFlash] = useState(false);
   const first = useRef(true);
   useEffect(() => {
@@ -209,7 +172,8 @@ export function Editor({ messages }: { messages: (hint: string | null) => ReactN
       <TopBar />
       <LayerStrip />
       <Bottom />
-      {messages(moving && !flash ? null : hint)}
+      {/* Move from anywhere stays said while it is on: a drag does something unexpected otherwise. */}
+      {messages(roomy || (moving && !flash && !anywhere) ? null : hint)}
     </>
   );
 }

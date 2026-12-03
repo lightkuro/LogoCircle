@@ -460,7 +460,10 @@ export function Stage() {
     }
     const bottomEl = document.querySelector('.pmm-bottom')?.getBoundingClientRect();
     const bottom = (bottomEl ? r.bottom - bottomEl.top : 0) + 14;
-    return { top, bottom, left: 14, right, w: r.width, h: r.height };
+    // A roomy screen keeps a column down the left for the panels, whether one is open or not, so
+    // the picture never jumps aside when one opens.
+    const side = document.querySelector('.pmm-sidebar')?.getBoundingClientRect();
+    return { top, bottom, left: side ? side.right - r.left + 14 : 14, right, w: r.width, h: r.height };
   };
 
   const fit = (): void => {
@@ -758,21 +761,23 @@ export function Stage() {
     }
 
     // Moving things about.
-    if (l && !l.hidden) {
-      const h = handlesOf(l, s.view);
+    const movable = l && !l.hidden ? l : null;
+    if (movable) {
+      const h = handlesOf(movable, s.view);
       const reach = touch ? 24 : 12;
       if (Math.hypot(p.x - h.rotate.x, p.y - h.rotate.y) < reach) {
-        rt.gesture = { kind: 'rotate', layer0: l, c: { x: l.x, y: l.y }, a0: Math.atan2(q.y - l.y, q.x - l.x) };
+        rt.gesture = { kind: 'rotate', layer0: movable, c: { x: movable.x, y: movable.y }, a0: Math.atan2(q.y - movable.y, q.x - movable.x) };
         return;
       }
       if (h.corners.some((c) => Math.hypot(p.x - c.x, p.y - c.y) < reach)) {
-        rt.gesture = { kind: 'scale', layer0: l, c: { x: l.x, y: l.y }, d0: Math.hypot(q.x - l.x, q.y - l.y) || 1 };
+        rt.gesture = { kind: 'scale', layer0: movable, c: { x: movable.x, y: movable.y }, d0: Math.hypot(q.x - movable.x, q.y - movable.y) || 1 };
         return;
       }
     }
     const hit = hitLayer(d, q.x, q.y);
-    if (l && !l.hidden && (hit === l.id || (hit === null && insideLayer(l, q.x, q.y)))) {
-      rt.gesture = { kind: 'move', layer0: l, p0: q, sx: p.x, sy: p.y, started: false };
+    // Move from anywhere: the picked layer goes with any drag, wherever it starts.
+    if (movable && (s.moveAnywhere || hit === movable.id || (hit === null && insideLayer(movable, q.x, q.y)))) {
+      rt.gesture = { kind: 'move', layer0: movable, p0: q, sx: p.x, sy: p.y, started: false };
       return;
     }
     rt.gesture = { kind: 'tap', sx: p.x, sy: p.y, hit };
@@ -1194,8 +1199,11 @@ export function Stage() {
     const quad = (q: Rect): Pt[] => [at(q.x, q.y), at(q.x + q.w, q.y), at(q.x + q.w, q.y + q.h), at(q.x, q.y + q.h)];
     const path = (pts: Pt[]): string => `M${pts.map((p) => `${p.x},${p.y}`).join('L')}z`;
     const inner = quad(r);
+    // Everything but the box is dimmed (the rest of the layer and the picture round it); a dashed
+    // line shows where the whole layer is.
     return {
-      dim: path(quad({ x: 0, y: 0, w: layer.w, h: layer.h })) + path(inner),
+      dim: 'M-20000,-20000h40000v40000h-40000z' + path(inner),
+      whole: path(quad({ x: 0, y: 0, w: layer.w, h: layer.h })),
       points: inner.map((p) => `${p.x},${p.y}`).join(' '),
       thirds: [1, 2].flatMap((i) => [
         [at(r.x + (r.w * i) / 3, r.y), at(r.x + (r.w * i) / 3, r.y + r.h)],
@@ -1268,6 +1276,7 @@ export function Stage() {
         {lc && (
           <g className="pmm-crop" data-on="layer">
             <path className="pmm-crop-dim" fillRule="evenodd" d={lc.dim} />
+            <path className="pmm-crop-whole" d={lc.whole} />
             <g className="pmm-crop-third">
               {lc.thirds.map(([a, b], i) => (
                 <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />

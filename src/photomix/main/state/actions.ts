@@ -191,7 +191,7 @@ export function redo(): void {
 // --- Layers -----------------------------------------------------------------------------------
 
 /** Pick a layer. A crop being drawn on another layer is dropped. */
-export const select = (id: string | null): void => set(id === mix().sel ? { sel: id } : { sel: id, layerCrop: null });
+export const select = (id: string | null): void => set(id === mix().sel ? { sel: id } : { sel: id, layerCrop: null, moveAnywhere: false });
 
 /** Change the selected layer (or the one named). `live` is for sliders and drags. */
 export function editLayer(patch: Partial<Layer>, opts: { live?: boolean; id?: string } = {}): void {
@@ -656,6 +656,15 @@ export function prepareAi(): void {
   );
 }
 
+/** Move from anywhere, for the layer given (picked first): on, a drag anywhere moves it; again, off. */
+export function moveFromAnywhere(id: string): void {
+  const s = mix();
+  const on = !(s.moveAnywhere && s.sel === id);
+  if (s.tool) setTool(null);
+  select(id);
+  set(on ? { moveAnywhere: true, moveMode: 'move', lastMove: 'move' } : { moveAnywhere: false });
+}
+
 export function setTool(tool: Tool | null): void {
   const s = mix();
   // Adjust and Looks are two pages of one tool: going from one to the other is not "the same again".
@@ -663,7 +672,7 @@ export function setTool(tool: Tool | null): void {
   if (next && next !== 'canvas' && next !== 'gen' && !s.sel) return;
   cancelLive();
   // Cut starts with the layer on its own, as it always has; the other tools start with everything in view.
-  set({ tool: next, paintFx: false, pending: null, layerCrop: null, cropAspect: null, toolPan: false, solo: next === 'cut' });
+  set({ tool: next, paintFx: false, pending: null, layerCrop: null, cropAspect: null, toolPan: false, moveAnywhere: false, solo: next === 'cut' });
   if (next === 'cut' && s.cutMode === 'smart') prepareAi();
   if (next === 'fill' || next === 'looks' || next === 'adjust') warmPixels();
 }

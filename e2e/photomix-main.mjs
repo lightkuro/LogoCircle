@@ -307,9 +307,10 @@ async function fromMore(page, name, under) {
   await settle(page, 400);
 }
 
+/** A desktop window too narrow for the column down the left: panels sit above the dock, as on a tablet. */
 async function desktop(browser) {
-  console.log('Desktop (1440 × 900)');
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  console.log('Desktop, compact (980 × 900)');
+  const context = await browser.newContext({ viewport: { width: 980, height: 900 }, acceptDownloads: true });
   const page = await context.newPage();
   page.__tag = 'desktop';
   const errors = [];
@@ -500,7 +501,7 @@ async function desktop(browser) {
   await menu.waitFor();
   const items = await menu.locator('.menu-item').allTextContents();
   check(
-    ['Edit', 'Duplicate', 'Flip and turn', 'Order', 'Merge with…', 'Delete'].every((w) => items.some((t) => t.startsWith(w))) && items.length <= 8,
+    ['Edit', 'Move from anywhere', 'Duplicate', 'Flip and turn', 'Order', 'Merge with…', 'Delete'].every((w) => items.some((t) => t.startsWith(w))) && items.length <= 9,
     `right-click on a layer is a short list with the rest folded away: ${items.join(', ')}`,
   );
   await menu.getByText('Order').hover();
@@ -570,7 +571,8 @@ async function desktop(browser) {
   check(noRedo && (await redoButton.count()) === 1, 'the Redo arrow is only there when there is something to redo');
   // Right-click on empty canvas.
   const stage = await page.locator('.pmm-stage').boundingBox();
-  await page.mouse.click(stage.x + 30, stage.y + stage.height / 2, { button: 'right' });
+  const above = await layerPoint(page, beachId, 0.5, 0);
+  await page.mouse.click(above.x, above.y - 24, { button: 'right' });
   await menu.waitFor();
   const beside = await menu.locator('.menu-item').allTextContents();
   check(
@@ -1413,6 +1415,136 @@ async function expand(browser) {
   await context.close();
 }
 
+/** A roomy desktop window: a column down the left with every control in view, and a dock with a button for each thing. */
+async function roomy(browser) {
+  console.log('Desktop, roomy (1440 × 900)');
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  page.__tag = 'desktop';
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${BASE}/photo`);
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
+  const beach = await makeBeach(page, 1600, 1000);
+  await choose(page, () => page.getByRole('button', { name: 'Add photos' }).click(), [{ name: 'beach.jpg', mimeType: 'image/jpeg', buffer: beach }]);
+  await settle(page, 600);
+  const dock = page.getByRole('toolbar', { name: 'Tools' });
+  const side = page.locator('.pmm-sidebar');
+  const corner = page.getByTestId('mode');
+
+  const names = await dock.locator('button.tool > span').allTextContents();
+  check(names.join(',') === 'Move,Pan,Select,Photo,Text,Shape,Logo,Fill,Cut,Adjust,Blend,Crop,More', `the dock has a button for each thing: ${names.join(', ')}`);
+  const column = await side.boundingBox();
+  const beachId = (await state(page)).doc.layers[0].id;
+  const left = await layerPoint(page, beachId, 0, 0.5);
+  check(
+    (await side.getByRole('region', { name: 'Photo' }).count()) === 1 && left.x > column.x + column.width,
+    'a picked photo has its panel in the column down the left, and the picture stands clear of it',
+  );
+  check((await corner.locator('b').textContent()) === 'Move' && (await page.locator('.pmm-msg .hint-pill').count()) === 0, 'the mode in hand is named in the corner by the dock, not over the picture');
+
+  // Lists from the dock fit without scroll bars.
+  await dock.getByRole('button', { name: 'More', exact: true }).hover();
+  const list = page.getByRole('menu', { name: 'More' });
+  await list.waitFor();
+  const fit = await page.locator('.pmm-dock .flyout').evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth);
+  const first = (await list.getByRole('menuitem').first().textContent()) ?? '';
+  check(fit && first.startsWith('Paste'), `More fits without scrolling, and Paste moved into it (${first})`);
+  await page.mouse.move(800, 400);
+  await settle(page, 300);
+
+  // A pressed button that is on stays the color of on.
+  const moveButton = dock.getByRole('button', { name: 'Move', exact: true });
+  const colour = () => moveButton.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const on = await colour();
+  const box = await moveButton.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  const pressed = await colour();
+  await page.mouse.up();
+  check(on === pressed, `pressing Move, which is on, keeps its color (${on} → ${pressed})`);
+  await dock.getByRole('button', { name: 'Pan', exact: true }).click();
+  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pan' && (await corner.locator('b').textContent()) === 'Pan', 'Pan has its own button, and the corner says Pan');
+  await moveButton.click();
+
+  // A second photo, from its own button.
+  const flower = await makeFlower(page, 400, 400);
+  await choose(page, () => dock.getByRole('button', { name: 'Photo', exact: true }).click(), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
+  await settle(page, 500);
+  let s = await state(page);
+  const flowerId = s.doc.layers[1].id;
+  check(s.doc.layers.length === 2 && s.sel === flowerId, 'Photo in the dock adds a photo');
+
+  // Move from anywhere: from the right-click menu, a drag far from the layer moves it.
+  let c = await layerPoint(page, flowerId, 0.5, 0.5);
+  await page.mouse.click(c.x, c.y, { button: 'right' });
+  await page.locator('.ctx-menu').waitFor();
+  await page.locator('.ctx-menu').getByText('Move from anywhere').click();
+  await settle(page, 200);
+  check(
+    (await page.evaluate(() => window.__pcm.mix().moveAnywhere)) && (await corner.locator('b').textContent()) === 'Move from anywhere',
+    'right-click › Move from anywhere turns it on, and the corner says so',
+  );
+  const far = await layerPoint(page, beachId, 0.1, 0.85);
+  let was = await state(page);
+  await drag(page, [far, { x: far.x + 90, y: far.y - 40 }]);
+  s = await state(page);
+  check(
+    s.sel === flowerId && s.doc.layers[1].x > was.doc.layers[1].x + 30 && s.doc.layers[0].x === was.doc.layers[0].x && s.view.x === was.view.x,
+    'then a drag on another part of the picture moves the picked layer, and nothing else',
+  );
+  await page.keyboard.press('Escape');
+  check(!(await page.evaluate(() => window.__pcm.mix().moveAnywhere)), 'Escape stops it');
+  const button = side.getByRole('button', { name: 'Move from anywhere' });
+  await button.click();
+  check((await page.evaluate(() => window.__pcm.mix().moveAnywhere)) && (await button.getAttribute('aria-pressed')) === 'true', 'the photo panel has it as a button too');
+  await corner.getByRole('button', { name: 'Stop' }).click();
+  check(!(await page.evaluate(() => window.__pcm.mix().moveAnywhere)), 'and Stop by the corner ends it');
+  await page.keyboard.press('Control+z');
+  await settle(page, 300);
+
+  // Crop: the size can be typed, and the whole workspace dims around the box.
+  await dock.getByRole('button', { name: 'Crop', exact: true }).click();
+  await page.getByRole('radio', { name: 'Square' }).click();
+  const width = side.getByRole('textbox', { name: 'Crop width' });
+  await width.fill('120');
+  await page.keyboard.press('Enter');
+  await settle(page, 300);
+  const crop = await page.evaluate(() => window.__pcm.mix().layerCrop);
+  const height = await side.getByRole('textbox', { name: 'Crop height' }).inputValue();
+  const flowerScale = (await layerOf(page, 1)).scale;
+  check(
+    near(crop.w * flowerScale, 120, 1) && near(crop.h, crop.w, 0.5) && height === '120',
+    `typing the width makes the box ${Math.round(crop.w * flowerScale)} wide, and Square keeps the height with it (${height})`,
+  );
+  const dim = await page.locator('.pmm-crop-dim').getAttribute('d');
+  check(/^M-20000,-20000/.test(dim ?? '') && (await page.locator('.pmm-crop-whole').count()) === 1, "outside the box, the whole workspace is dimmed, with the layer's edge outlined");
+  await snap(page, 'roomy-01-crop');
+  await side.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  // Text: every setting in view under its name, none folded away.
+  await dock.getByRole('button', { name: 'Text', exact: true }).click();
+  await settle(page, 600);
+  const sections = await side.locator('.pmm-section-title').allTextContents();
+  check(
+    ['Font', 'Color'].every((n) => sections.includes(n)) && (await side.locator('.pmm-folds').count()) === 0 && (await side.locator('.pmm-font-grid button').count()) > 8,
+    `Text shows its settings as sections (${sections.join(', ')}), with the fonts all in view`,
+  );
+  await snap(page, 'roomy-02-text');
+
+  // Cut out names each way of working.
+  await page.evaluate((id) => window.__pcm.select(id), beachId);
+  await dock.getByRole('button', { name: 'Cut', exact: true }).click();
+  await settle(page, 400);
+  const named = await side.locator('.pmm-iconseg[data-named] span').allTextContents();
+  check(named.includes('Smart brush') && named.includes('Brush'), `Cut out names its ways of working: ${named.join(', ')}`);
+  await snap(page, 'roomy-03-cut');
+  await side.getByRole('button', { name: 'Done', exact: true }).click();
+
+  check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+  await context.close();
+}
+
 /** The downloaded tools, end to end: install from Settings, choose them, and use them. Slow (large downloads, no GPU here), so only with E2E_ONLY=extras. */
 async function extras(browser) {
   console.log('Downloaded tools');
@@ -1484,6 +1616,7 @@ const browser = await chromium.launch();
 try {
   const only = process.env.E2E_ONLY;
   if (!only || only === 'desktop') await desktop(browser);
+  if (!only || only === 'desktop' || only === 'roomy') await roomy(browser);
   if (!only || only === 'phone') await phone(browser);
   if (!only || only === 'phone' || only === 'side') await sideways(browser);
   if (!only || only === 'expand') await expand(browser);

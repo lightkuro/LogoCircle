@@ -5,6 +5,7 @@ import {
   AlignLeft,
   AlignRight,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Blend,
   Brush,
@@ -19,6 +20,7 @@ import {
   Eraser,
   Expand,
   Eye,
+  EyeOff,
   File,
   FileDown,
   FileUp,
@@ -74,6 +76,7 @@ import {
   genReport,
   genStart,
   startMerge,
+  moveFromAnywhere,
   pastePhoto,
   prepareAi,
   release,
@@ -100,6 +103,10 @@ import { GenPanel, GenQuality, GenWords } from './GenPanel';
 import { OneToOne, ShapeIcon } from './icons';
 import { stepDiffers, undoStep } from './menus';
 import { stageApi } from './Stage';
+import { Panel, SideContext, useRoomy, useSide, useWideDock } from './panel';
+import { modeLine } from './hints';
+
+export { useRoomy } from './panel';
 
 const set = useMix.setState;
 
@@ -117,8 +124,10 @@ function Row({ label, children }: { label?: string; children: ReactNode }) {
  * for screen readers and as a tip, and the line under the top bar says which one is in hand.
  */
 function IconSeg<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; label: string; icon: ReactNode; tip?: string }[] }) {
+  // In the column down the left there is room for each one's name too.
+  const side = useSide();
   return (
-    <div className="pmm-iconseg" role="radiogroup" aria-label={label}>
+    <div className="pmm-iconseg" role="radiogroup" aria-label={label} data-named={side || undefined}>
       {options.map((o) => (
         <Tip key={o.value} label={o.tip ?? o.label} side="top">
           <button
@@ -131,6 +140,7 @@ function IconSeg<T extends string>({ label, value, onChange, options }: { label:
             onClick={() => onChange(o.value)}
           >
             {o.icon}
+            {side && <span>{o.label}</span>}
           </button>
         </Tip>
       ))}
@@ -155,7 +165,16 @@ function Pager(props: PagerProps) {
   // Pages are for a row that is a little too long. One that would need three or more (the fonts,
   // on a phone) is quicker to slide along than to page through.
   const [long, setLong] = useState(false);
+  const side = useSide();
   useEffect(() => setLong(false), [count]);
+  // In the column down the left every choice is in view: they wrap onto as many lines as they need.
+  if (side) {
+    return (
+      <div className={`${props.className} pmm-wrap`} role={props.group ? 'radiogroup' : undefined} aria-label={props.label}>
+        {props.children}
+      </div>
+    );
+  }
   return rows === 'slide' || long ? <SlideRow {...props} /> : <PagedRow {...props} onLong={() => setLong(true)} />;
 }
 
@@ -327,6 +346,7 @@ function Chip({
   active,
   disabled,
   primary,
+  act,
   onClick,
 }: {
   icon?: ReactNode;
@@ -336,12 +356,23 @@ function Chip({
   active?: boolean;
   disabled?: boolean;
   primary?: boolean;
+  /** Leaves the tool or settles it (Done, Cancel, Apply): never small. */
+  act?: boolean;
   onClick: () => void;
 }) {
   const phone = useIsPhone();
   const text = phone && short !== undefined ? short : label;
   const b: ReactElement = (
-    <button type="button" className="chip" aria-label={label} data-active={primary || undefined} data-on={active || undefined} aria-pressed={active} disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      className={primary || act ? 'chip pmm-act' : 'chip'}
+      aria-label={label}
+      data-active={primary || undefined}
+      data-on={active || undefined}
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {icon}
       {text}
     </button>
@@ -427,7 +458,7 @@ function CutPanel({ layer }: { layer: Layer }) {
   const gen = useMix((s) => s.gen) && DESKTOP;
   const smartTip = ai === 'failed' ? 'Could not start on this device' : undefined;
   return (
-    <div className="pmm-panel glass rise">
+    <Panel title="Cut out">
       <Row>
         <IconSeg<CutMode>
           label="How to cut"
@@ -477,7 +508,7 @@ function CutPanel({ layer }: { layer: Layer }) {
         {pending ? (
           <>
             <Chip icon={<Check aria-hidden />} label="Apply" tip="Apply (Enter)" primary onClick={() => stageApi.applyPending()} />
-            <Chip icon={<RotateCcw aria-hidden />} label="Discard" short="" tip="Discard (Esc)" onClick={() => stageApi.discardPending()} />
+            <Chip icon={<RotateCcw aria-hidden />} label="Discard" short="" tip="Discard (Esc)" act onClick={() => stageApi.discardPending()} />
           </>
         ) : (
           <>
@@ -498,7 +529,7 @@ function CutPanel({ layer }: { layer: Layer }) {
         <span className="pmm-spacer" />
         <Done />
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -520,7 +551,7 @@ const BLEND_TIPS: Record<string, string> = {
 
 function BlendPanel({ layer }: { layer: Layer }) {
   return (
-    <div className="pmm-panel glass rise">
+    <Panel title="Blend">
       <Pager className="pmm-chips" group label="How this layer mixes with what is under it">
         {BLEND_MODES.map((m) => (
           <Tip key={m.id} label={BLEND_TIPS[m.id] ?? m.name} side="top">
@@ -554,7 +585,7 @@ function BlendPanel({ layer }: { layer: Layer }) {
         <span className="pmm-spacer" />
         <Done />
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -668,6 +699,21 @@ const ADJUST_TIPS: Record<AdjustKey, string> = {
 
 function LightPage({ layer }: { layer: Layer }) {
   const key = useMix((s) => s.adjustKey);
+  const side = useSide();
+  if (side) {
+    return (
+      <>
+        {ADJUST_KEYS.map((k) => (
+          <Tip key={k} label={ADJUST_TIPS[k]} side="right">
+            <div className="pmm-row">
+              <span className="pmm-row-label">{ADJUST_NAMES[k]}</span>
+              <Slider label={ADJUST_NAMES[k]} value={layer.adjust[k]} min={-100} max={100} onChange={(v) => editLayer({ adjust: { ...layer.adjust, [k]: v } }, { live: true })} onCommit={release} />
+            </div>
+          </Tip>
+        ))}
+      </>
+    );
+  }
   return (
     <>
       <Pager className="pmm-chips" label="What to adjust">
@@ -702,7 +748,7 @@ function AdjustPanel({ layer, page }: { layer: Layer; page: 'adjust' | 'looks' }
     if (p) editLayer({ adjust: autoAdjust(p.data) });
   };
   return (
-    <div className="pmm-panel glass rise">
+    <Panel title={page === 'looks' ? 'Looks' : 'Adjust'}>
       <Row>
         <Segmented
           label="Adjust or Looks"
@@ -732,7 +778,7 @@ function AdjustPanel({ layer, page }: { layer: Layer; page: 'adjust' | 'looks' }
         <span className="pmm-spacer" />
         <Done />
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -776,7 +822,7 @@ function FillPanel() {
   const mode = useMix((s) => s.fillMode);
   const ai = useMix((s) => s.ai);
   return (
-    <div className="pmm-panel glass rise">
+    <Panel title="Fill">
       <BrushRow
         lead={
           <IconSeg
@@ -822,7 +868,7 @@ function FillPanel() {
         <span className="pmm-spacer" />
         <Done />
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -860,14 +906,51 @@ function ShapeChips({ original }: { original: number }) {
 /** Crop: trims the picked layer. The box is on the stage; Apply makes the crop, and Reset brings back the layer as it was before any. */
 function CropPanel({ layer }: { layer: Layer }) {
   const box = useMix((s) => s.layerCrop);
+  const aspect = useMix((s) => s.cropAspect);
   const r = box ?? { x: 0, y: 0, w: layer.w, h: layer.h };
   const turned = sideways(layer);
   const cropped = wasCropped(layer);
+  const side = useSide();
   const w = Math.round((turned ? r.h : r.w) * layer.scale);
   const h = Math.round((turned ? r.w : r.h) * layer.scale);
+  /** A typed size: the box keeps its middle (as far as the layer allows) and, if a shape is chosen, that shape. */
+  const resize = (nw: number, nh: number, by: 'w' | 'h'): void => {
+    const maxW = (turned ? layer.h : layer.w) * layer.scale;
+    const maxH = (turned ? layer.w : layer.h) * layer.scale;
+    if (aspect) {
+      if (by === 'w') nh = nw / aspect;
+      else nw = nh * aspect;
+      const f = Math.min(1, maxW / nw, maxH / nh);
+      nw *= f;
+      nh *= f;
+    } else {
+      nw = Math.min(nw, maxW);
+      nh = Math.min(nh, maxH);
+    }
+    const bw = (turned ? nh : nw) / layer.scale;
+    const bh = (turned ? nw : nh) / layer.scale;
+    const x = Math.max(0, Math.min(layer.w - bw, r.x + r.w / 2 - bw / 2));
+    const y = Math.max(0, Math.min(layer.h - bh, r.y + r.h / 2 - bh / 2));
+    set({ layerCrop: { x, y, w: bw, h: bh } });
+  };
+  const size = (
+    <span className="pmm-size">
+      <PixelField label="Crop width" value={w} onSet={(v) => resize(v, h, 'w')} />
+      <span className="bar-hint" aria-hidden>
+        ×
+      </span>
+      <PixelField label="Crop height" value={h} onSet={(v) => resize(w, v, 'h')} />
+    </span>
+  );
   return (
-    <div className="pmm-panel glass rise">
+    <Panel title="Crop">
       <ShapeChips original={turned ? layer.h / layer.w : layer.w / layer.h} />
+      {side && (
+        <div className="pmm-row">
+          <span className="pmm-row-label">Size</span>
+          {size}
+        </div>
+      )}
       <div className="pmm-chips">
         <Chip
           icon={<RotateCcw aria-hidden />}
@@ -877,15 +960,13 @@ function CropPanel({ layer }: { layer: Layer }) {
           disabled={!box && !cropped}
           onClick={() => uncropLayer(layer.id)}
         />
-        <span className="bar-hint" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {w} × {h}
-        </span>
+        {!side && size}
         <span className="pmm-spacer" />
         {/* Only Apply crops. Done leaves the layer as it is. */}
-        {box ? <Chip label="Cancel" tip="Leave without cropping" onClick={() => setTool(null)} /> : <Done />}
+        {box ? <Chip label="Cancel" tip="Leave without cropping" act onClick={() => setTool(null)} /> : <Done />}
         {box && <Chip icon={<Check aria-hidden />} label="Apply" tip="Crop to the box (Enter)" primary onClick={() => void applyCropBox()} />}
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -927,7 +1008,7 @@ function CanvasPanel() {
   const w = Math.round(c.w);
   const h = Math.round(c.h);
   return (
-    <div className="pmm-panel glass rise">
+    <Panel title="Canvas size">
       <ShapeChips original={doc.w / doc.h} />
       <Row label="Size">
         <PixelField label="Width" value={w} onSet={(v) => setCanvasSize(v, h)} />
@@ -965,7 +1046,7 @@ function CanvasPanel() {
         <span className="pmm-spacer" />
         <Done />
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -1010,6 +1091,20 @@ function Folds({ items }: { items: FoldItem[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [tall, setTall] = useState(false);
   const grab = useRef<number | null>(null);
+  const side = useSide();
+  // In the column down the left nothing is folded: each setting under its name, the long lists at their longest.
+  if (side) {
+    return (
+      <>
+        {items.map((i) => (
+          <section key={i.id} className="pmm-section" aria-label={i.label}>
+            <h3 className="pmm-section-title">{i.label}</h3>
+            {i.tall ?? i.body}
+          </section>
+        ))}
+      </>
+    );
+  }
   const it = items.find((i) => i.id === open);
   if (it) {
     return (
@@ -1033,22 +1128,22 @@ function Folds({ items }: { items: FoldItem[] }) {
             onPointerCancel={() => (grab.current = null)}
           />
         )}
-        <div className="pmm-fold-row">
-          <Tip label="Back" side="top">
-            <button
-              type="button"
-              className="ib pmm-fold-back"
-              aria-label="Back"
-              onClick={() => {
-                setOpen(null);
-                setTall(false);
-              }}
-            >
-              <ChevronLeft aria-hidden />
-            </button>
-          </Tip>
-          <div className="pmm-fold-body">{tall && it.tall ? it.tall : it.body}</div>
+        {/* Back is a button with its word, on its own line: nothing like the arrows at the ends of a long row. */}
+        <div className="pmm-fold-head">
+          <button
+            type="button"
+            className="chip pmm-act pmm-fold-back"
+            onClick={() => {
+              setOpen(null);
+              setTall(false);
+            }}
+          >
+            <ArrowLeft aria-hidden />
+            Back
+          </button>
+          <span className="pmm-fold-name">{it.label}</span>
         </div>
+        <div className="pmm-fold-body">{tall && it.tall ? it.tall : it.body}</div>
       </div>
     );
   }
@@ -1112,6 +1207,7 @@ function BorderRow({
 }
 
 function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
+  const side = useSide();
   const [fonts, setFonts] = useState<FontChoice[]>([]);
   const [, bump] = useState(0);
   // The words as typed, so the box keeps up even while the picture of them is still being drawn.
@@ -1132,7 +1228,7 @@ function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
   const font = fonts.find((f) => f.id === text.font);
   const Lined = (ALIGNS.find(([a]) => a === text.align) ?? ALIGNS[1])[2];
   return (
-    <div className="pmm-panel glass rise">
+    <Panel title="Text">
       <Row>
         <textarea
           className="field pmm-words"
@@ -1237,14 +1333,16 @@ function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
           },
         ]}
       />
-    </div>
+      {side && <LayerActions layer={layer} />}
+    </Panel>
   );
 }
 
 function ShapePanel({ layer }: { layer: Layer }) {
+  const side = useSide();
   const shape = layer.shape!;
   return (
-    <div className="pmm-panel glass rise">
+    <Panel title="Shape">
       <Folds
         key={layer.id}
         items={[
@@ -1287,7 +1385,8 @@ function ShapePanel({ layer }: { layer: Layer }) {
           },
         ]}
       />
-    </div>
+      {side && <LayerActions layer={layer} />}
+    </Panel>
   );
 }
 
@@ -1480,9 +1579,10 @@ function DockGroup({
   );
 }
 
-function DockTool({ label, tip, keys, icon, active, disabled, onClick }: { label: string; tip: string; keys: string; icon: ReactNode; active: boolean; disabled?: boolean; onClick: () => void }) {
+/** A dock button. Without `active` it does a thing (adds a photo) rather than being a mode that is on or off. */
+function DockTool({ label, tip, keys, icon, active, disabled, onClick }: { label: string; tip: string; keys: string; icon: ReactNode; active?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
-    <Tip label={tip} keys={keys}>
+    <Tip label={tip} keys={keys || undefined}>
       <button type="button" className="tool" aria-label={label} aria-pressed={active} data-active={active || undefined} disabled={disabled} onClick={onClick}>
         {icon}
         <span>{label}</span>
@@ -1511,7 +1611,7 @@ const GEN_TOOL: (typeof TOOLS)[number] = { id: 'gen', label: 'Generate', tip: 'M
 /** Pick how dragging on the picture behaves, and go back to it from any tool. */
 export function setMoveMode(mode: MoveMode): void {
   if (mix().tool) setTool(null);
-  set(mode === 'pan' ? { moveMode: mode } : { moveMode: mode, lastMove: mode });
+  set(mode === 'pan' ? { moveMode: mode, moveAnywhere: false } : { moveMode: mode, lastMove: mode, moveAnywhere: false });
 }
 
 /** What can be added to a mix. The same list serves the dock, the layer strip and the first screen. */
@@ -1526,6 +1626,74 @@ export function addEntries(): Entry[] {
   ];
 }
 
+/**
+ * In the column down the left, with no tool in hand: what can be done to the picked layer, each on a
+ * button of its own (the same as its right-click menu, with room to show it all).
+ */
+function LayerActions({ layer }: { layer: Layer }) {
+  const doc = useDoc();
+  const anywhere = useMix((s) => s.moveAnywhere);
+  if (!doc) return null;
+  const at = doc.layers.findIndex((l) => l.id === layer.id);
+  const acts: { label: string; icon: ReactNode; disabled?: boolean; danger?: boolean; run: () => void }[] = [
+    { label: 'Duplicate', icon: <Copy />, run: () => copyLayer() },
+    { label: 'Merge with…', icon: <Merge />, disabled: doc.layers.length < 2, run: () => startMerge() },
+    { label: 'Flip sideways', icon: <FlipHorizontal2 />, run: () => flipLayer('x') },
+    { label: 'Flip upside down', icon: <FlipVertical2 />, run: () => flipLayer('y') },
+    { label: 'Turn right', icon: <RotateCw />, run: () => turnLayer() },
+    { label: 'Fit to picture', icon: <Expand />, run: () => fitLayer() },
+    { label: 'Move up', icon: <ArrowUp />, disabled: at === doc.layers.length - 1, run: () => reorderLayer(1) },
+    { label: 'Move down', icon: <ArrowDown />, disabled: at <= 0, run: () => reorderLayer(-1) },
+    { label: layer.hidden ? 'Show' : 'Hide', icon: layer.hidden ? <Eye /> : <EyeOff />, run: () => editLayer({ hidden: !layer.hidden }) },
+    { label: 'Delete', icon: <Trash2 />, danger: true, run: () => deleteLayer() },
+  ];
+  return (
+    <section className="pmm-section" aria-label="Layer">
+      <h3 className="pmm-section-title">Layer</h3>
+      <Chip icon={<Move aria-hidden />} label="Move from anywhere" tip="Drag anywhere to move layer" active={anywhere} onClick={() => moveFromAnywhere(layer.id)} />
+      <div className="pmm-acts">
+        {acts.map((a) => (
+          <button key={a.label} type="button" className="chip" data-tone={a.danger ? 'danger' : undefined} disabled={a.disabled} onClick={a.run}>
+            {a.icon}
+            {a.label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** A picked photo or logo, no tool in hand: its panel is what can be done to it. */
+function LayerPanel({ layer }: { layer: Layer }) {
+  return (
+    <Panel title={layer.kind === 'logo' ? 'Logo' : 'Photo'}>
+      <LayerActions layer={layer} />
+    </Panel>
+  );
+}
+
+/** The corner by the dock, on a roomy screen: which mode is in hand, and the least that says what to do. */
+function ModeCorner() {
+  const touch = useIsTouch();
+  const line = useMix((s) => {
+    const m = modeLine(s, touch);
+    return `${m.name}\t${m.text}`;
+  });
+  const anywhere = useMix((s) => s.moveAnywhere);
+  const [name, text] = line.split('\t');
+  return (
+    <div className="pmm-corner" aria-live="polite" data-testid="mode">
+      <b>{name}</b>
+      {text && <span>{text}</span>}
+      {anywhere && (
+        <button type="button" className="chip pmm-act" onClick={() => set({ moveAnywhere: false })}>
+          Stop
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Bottom() {
   const tool = useMix((s) => s.tool);
   const moveMode = useMix((s) => s.moveMode);
@@ -1534,6 +1702,8 @@ export function Bottom() {
   const dockAlways = useMix((s) => s.dockAlways);
   const stepOnly = useMix((s) => stepDiffers(s));
   const phone = useIsPhone();
+  const roomy = useRoomy();
+  const wide = useWideDock();
   const layer = useSelected();
   const doc = useDoc();
   if (!doc) return <div className="chrome-bottom pmm-bottom" />;
@@ -1545,13 +1715,39 @@ export function Bottom() {
   const shown = modes.find((m) => m.id === moveMode) ?? modes[0];
   const moving = tool === null;
   const at = layer ? doc.layers.findIndex((l) => l.id === layer.id) : -1;
+  // The panel for the tool in hand, or for the picked text or shape. A roomy screen also has one for a picked photo.
+  const panel: ReactNode =
+    tool === 'canvas' && !empty ? (
+      <CanvasPanel />
+    ) : gen && tool === 'gen' ? (
+      <GenPanel layer={layer ?? null} />
+    ) : !layer ? null : tool === 'crop' ? (
+      <CropPanel layer={layer} />
+    ) : tool === 'cut' ? (
+      <CutPanel layer={layer} />
+    ) : tool === 'combine' ? (
+      <BlendPanel layer={layer} />
+    ) : tool === 'looks' || tool === 'adjust' ? (
+      <AdjustPanel layer={layer} page={tool} />
+    ) : tool === 'fill' ? (
+      <FillPanel />
+    ) : tool !== null ? null : layer.kind === 'text' && layer.text ? (
+      <TextPanel layer={layer} text={layer.text} />
+    ) : layer.kind === 'shape' && layer.shape ? (
+      <ShapePanel layer={layer} />
+    ) : roomy ? (
+      <LayerPanel layer={layer} />
+    ) : null;
   // Short at the top level: what is about the picked layer, the view and files each fold out.
   const more: Entry[] = [
+    // A wide dock has each thing to add on its own button; pasting is here.
+    ...(wide ? [{ id: 'paste', label: 'Paste a photo', icon: <ClipboardPaste />, keys: 'Ctrl V', run: () => void pastePhoto() }] : []),
     {
       id: 'layer',
       label: 'Layer',
       icon: <Layers />,
       disabled: !layer,
+      divide: wide,
       children: [
         { id: 'dup', label: 'Duplicate', icon: <Copy />, keys: 'Ctrl D', run: () => copyLayer() },
         { id: 'up', label: 'Move up', icon: <ArrowUp />, disabled: at === doc.layers.length - 1, run: () => reorderLayer(1) },
@@ -1601,19 +1797,38 @@ export function Bottom() {
     { id: 'mixes', label: 'My mixes', icon: <LayoutGrid />, divide: true, run: () => void showLibrary() },
     { id: 'settings', label: 'Settings', icon: <Settings />, run: () => set({ sheet: 'settings' }) },
   ];
-  return (
-    <div className="chrome-bottom pmm-bottom">
-      {tool === 'canvas' && !empty && <CanvasPanel />}
-      {layer && tool === 'crop' && <CropPanel layer={layer} />}
-      {layer && tool === null && layer.kind === 'text' && layer.text && <TextPanel layer={layer} text={layer.text} />}
-      {layer && tool === null && layer.kind === 'shape' && layer.shape && <ShapePanel layer={layer} />}
-      {layer && tool === 'cut' && <CutPanel layer={layer} />}
-      {layer && tool === 'combine' && <BlendPanel layer={layer} />}
-      {layer && (tool === 'looks' || tool === 'adjust') && <AdjustPanel layer={layer} page={tool} />}
-      {layer && tool === 'fill' && <FillPanel />}
-      {gen && tool === 'gen' && <GenPanel layer={layer ?? null} />}
-      {!bare && (
-        <div className="pmm-dock glass" role="toolbar" aria-label="Tools">
+  const tools = (gen ? [...TOOLS, GEN_TOOL] : TOOLS).map((t) => (
+    <DockTool
+      key={t.id}
+      label={t.label}
+      tip={t.tip}
+      keys={t.keys}
+      icon={t.icon}
+      active={tool === t.id || (t.id === 'adjust' && tool === 'looks')}
+      disabled={t.id === 'gen' ? false : !layer}
+      onClick={() => setTool(t.id === 'adjust' && tool === 'looks' ? 'looks' : t.id)}
+    />
+  ));
+  const dock = (
+    <div className="pmm-dock glass" role="toolbar" aria-label="Tools" data-wide={wide || undefined}>
+      {wide ? (
+        // Room enough: each way of moving, and each thing to add, has its own button.
+        <>
+          {modes.map((m) => (
+            <DockTool key={m.id} label={m.label} tip={m.tip} keys={m.keys} icon={m.icon} active={moving && moveMode === m.id} onClick={() => setMoveMode(m.id)} />
+          ))}
+          <span className="pmm-dock-sep" aria-hidden />
+          {addEntries()
+            .filter((e) => e.id !== 'paste' && e.id !== 'generate')
+            .map((e) => (
+              <DockTool key={e.id} label={e.label} tip={`Add ${e.label.toLowerCase()}`} keys="" icon={e.icon} onClick={() => e.run?.()} />
+            ))}
+          <span className="pmm-dock-sep" aria-hidden />
+          {tools}
+          <span className="pmm-dock-sep" aria-hidden />
+        </>
+      ) : (
+        <>
           {!phone && (
             <DockGroup
               label={shown.label}
@@ -1622,7 +1837,6 @@ export function Bottom() {
               icon={shown.icon}
               active={moving}
               caret
-              align="start"
               // From another tool, the button goes back to moving. Already there, it flips between
               // looking around (Pan) and the way of moving used last; the list is a hover or a hold away.
               onMain={() => {
@@ -1634,21 +1848,32 @@ export function Bottom() {
             />
           )}
           <DockGroup label="Add" tip="Add photo, text, shape or logo" icon={<Plus />} entries={addEntries()} />
-          {(gen ? [...TOOLS, GEN_TOOL] : TOOLS).map((t) => (
-            <DockTool
-              key={t.id}
-              label={t.label}
-              tip={t.tip}
-              keys={t.keys}
-              icon={t.icon}
-              active={tool === t.id || (t.id === 'adjust' && tool === 'looks')}
-              disabled={t.id === 'gen' ? false : !layer}
-              onClick={() => setTool(t.id === 'adjust' && tool === 'looks' ? 'looks' : t.id)}
-            />
-          ))}
-          <DockGroup label="More" tip="Layer, view, canvas size, save, settings" icon={<Ellipsis />} align="end" entries={more} />
-        </div>
+          {tools}
+        </>
       )}
+      {/* A phone's More sits at the right edge, so its list lines up with that; elsewhere lists sit centred over their button. */}
+      <DockGroup label="More" tip="Layer, view, canvas size, save, settings" icon={<Ellipsis />} align={phone ? 'end' : undefined} entries={more} />
+    </div>
+  );
+  if (roomy) {
+    return (
+      <>
+        <SideContext.Provider value>
+          <div className="pmm-sidebar">
+            {panel}
+            <ModeCorner />
+          </div>
+        </SideContext.Provider>
+        <div className="chrome-bottom pmm-bottom" data-roomy>
+          {dock}
+        </div>
+      </>
+    );
+  }
+  return (
+    <div className="chrome-bottom pmm-bottom">
+      {panel}
+      {!bare && dock}
     </div>
   );
 }

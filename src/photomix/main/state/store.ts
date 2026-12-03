@@ -73,6 +73,8 @@ export interface MixState {
   solo: boolean;
   /** In a tool: one finger moves the view instead of working (the Pan button, on a phone). */
   toolPan: boolean;
+  /** Move: a drag anywhere on the picture moves the picked layer, so a finger need not cover it. */
+  moveAnywhere: boolean;
   /** Crop: the box drawn on the picked layer, in that layer's own pixels. Null is the whole layer. */
   layerCrop: Rect | null;
   view: View;
@@ -160,6 +162,7 @@ export const useMix = create<MixState>(() => ({
   merging: null,
   solo: false,
   toolPan: false,
+  moveAnywhere: false,
   view: { x: 0, y: 0, k: 1 },
   fitted: true,
   sheet: null,

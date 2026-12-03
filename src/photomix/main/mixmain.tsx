@@ -66,6 +66,7 @@ function useDropAndPaste(): void {
 function Messages({ hint }: { hint?: string | null }) {
   const busy = useMix((s) => s.busy);
   const notice = useMix((s) => s.notice);
+  const anywhere = useMix((s) => s.moveAnywhere);
   if (!busy && !notice && !hint) return null;
   return (
     <div className="hint-area pmm-msg" role="status">
@@ -103,6 +104,11 @@ function Messages({ hint }: { hint?: string | null }) {
             </>
           ) : (
             hint
+          )}
+          {anywhere && (
+            <button type="button" className="pmm-msg-action" onClick={() => useMix.setState({ moveAnywhere: false })}>
+              Stop
+            </button>
           )}
         </div>
       )}

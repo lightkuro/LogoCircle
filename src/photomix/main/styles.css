@@ -107,6 +107,13 @@
   fill: var(--bg);
   opacity: 0.74;
 }
+.pmm-crop-whole {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1px;
+  stroke-dasharray: 4 4;
+  opacity: 0.5;
+}
 .pmm-crop-third line {
   stroke: #fff;
   stroke-width: 1px;
@@ -979,17 +986,6 @@ html[data-layout='side'] .pmm-strip {
 .pmm-fold {
   margin: 0 -6px;
 }
-.pmm-fold-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 2px;
-  min-height: 42px;
-}
-.pmm-fold-back {
-  flex: none;
-  width: 32px;
-  height: 42px;
-}
 .pmm-fold-body {
   flex: 1;
   min-width: 0;
@@ -1245,7 +1241,13 @@ html[data-layout='side'] .pmm-swatch-grid {
 .pmm-dock .flyout {
   min-width: 190px;
   max-height: min(70dvh, 520px);
+  overflow-x: hidden;
   overflow-y: auto;
+}
+/* The strip that keeps a pointer "inside" on its way up would hang below a list that scrolls, and
+   give it scrollbars (Windows shows them). Here the list waits a moment before closing instead. */
+.pmm-dock .flyout::after {
+  content: none;
 }
 html[data-layout='phone'] .pmm-dock .tool {
   min-width: 0;
@@ -1601,4 +1603,253 @@ html[data-by='keys'] .pmm .rise-down {
 .pmm-gen-words {
   flex: 1;
   min-width: 200px;
+}
+
+/* --- Buttons that settle a tool (Done, Apply, Cancel, Back): never small ---------------------------- */
+.chip.pmm-act {
+  height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.chip.pmm-act:not([data-active='true']) {
+  background: var(--sunken);
+}
+/* An open setting: Back, in words, on its own line above the setting's controls. */
+.pmm-fold-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+}
+.pmm-fold-back svg {
+  width: 18px;
+  height: 18px;
+}
+.pmm-fold-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+/* Crop: the size, typed. */
+.pmm-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pmm-size .pmm-px {
+  width: 68px;
+}
+
+/* --- A roomy desktop window: a column down the left for the panels ------------------------------------- */
+:root {
+  --pmm-side-w: 320px;
+}
+.pmm-sidebar {
+  position: absolute;
+  top: calc(var(--safe-top) + 72px);
+  bottom: calc(var(--safe-bottom) + 12px);
+  left: calc(var(--safe-left) + 10px);
+  z-index: 11;
+  width: var(--pmm-side-w);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+.pmm-sidebar > * {
+  pointer-events: auto;
+}
+.pmm-panel.pmm-side {
+  width: 100%;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 4px 14px 0;
+  gap: 4px;
+  background: var(--surface-solid);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  animation: pmm-side-in 180ms var(--ease-out);
+}
+@keyframes pmm-side-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+.pmm-side-title {
+  margin: 10px 0 4px;
+  font-size: 16px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmm-side .pmm-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  padding: 2px 0;
+}
+.pmm-side .pmm-row-label {
+  width: 78px;
+}
+.pmm-side .pmm-row .seg,
+.pmm-side .pmm-iconseg {
+  flex: 1 1 100%;
+}
+.pmm-side .pmm-sliders {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.pmm-side .pmm-slider {
+  flex: none;
+  min-height: 40px;
+}
+.pmm-side .pmm-sliders .pmm-row-label {
+  width: 70px;
+  margin-right: 0;
+}
+/* Each way of working with its name under its symbol. */
+.pmm-iconseg[data-named] {
+  display: flex;
+}
+.pmm-iconseg[data-named] .pmm-iconseg-b {
+  flex: 1 1 0;
+  width: auto;
+  height: auto;
+  min-height: 52px;
+  padding: 6px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+/* Every choice in view: as many on a line as fit, as many lines as it takes. */
+.pmm-wrap {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 2px 0 4px;
+}
+.pmm-wrap > .chip {
+  width: 100%;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pmm-wrap:has(.pmm-shape) {
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+}
+.pmm-looks.pmm-wrap {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 4px;
+}
+.pmm-looks.pmm-wrap .pmm-look {
+  width: 100%;
+}
+.pmm-looks.pmm-wrap .pmm-look canvas {
+  width: 72px;
+  height: 72px;
+}
+.pmm-side .pmm-font-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-height: 32dvh;
+}
+.pmm-side .pmm-swatch-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 4px 2px;
+}
+/* A setting under its name. */
+.pmm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--border);
+}
+.pmm-section-title {
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.pmm-section > .chip,
+.pmm-acts > .chip {
+  width: 100%;
+  justify-content: flex-start;
+  background: var(--sunken);
+}
+.pmm-section > .chip[data-on] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.pmm-acts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.pmm-acts > .chip {
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 12.5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A lone choice on a line (Auto) reads as a button, not as text. */
+.pmm-side .pmm-row > .chip:not([data-active='true']) {
+  background: var(--sunken);
+}
+/* What settles the tool stays in view at the foot of its panel. */
+.pmm-side > .pmm-chips:last-child {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 6px -14px 0;
+  padding: 10px 14px 12px;
+  gap: 6px;
+  background: var(--surface-solid);
+  border-top: 1px solid var(--border);
+}
+/* The corner by the dock: which mode is in hand. */
+.pmm-corner {
+  margin-top: auto;
+  min-height: 62px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0 6px;
+  pointer-events: none;
+}
+.pmm-corner b {
+  font-size: 15px;
+  font-weight: 650;
+}
+.pmm-corner span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.pmm-corner .chip {
+  margin-top: 6px;
+  pointer-events: auto;
+}
+/* The dock stands under the picture, beside the column. */
+.pmm-bottom[data-roomy] {
+  left: calc(var(--safe-left) + 10px + var(--pmm-side-w) + 10px);
+}
+.pmm-dock-sep {
+  flex: none;
+  width: 1px;
+  height: 30px;
+  margin: 0 5px;
+  background: var(--border);
 }

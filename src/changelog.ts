@@ -11,6 +11,19 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.30',
+    date: '3 Dec 2026',
+    changes: [
+      'PhotoCircle Mix on a wide screen: the tool in hand has a column down the left with every setting in view (all fonts, colors and sliders at once, each under its name) instead of a cramped strip above the dock',
+      'A picked photo or logo lists what can be done to it in that column: duplicate, merge, flip, turn, order, hide, delete',
+      'The dock has a button each for Move, Pan and Select, and for Photo, Text, Shape and Logo, when there is room. The name of the mode in hand sits at the bottom left',
+      'Move from anywhere (right-click a layer, or its panel): a drag anywhere on the picture moves the picked layer, so a finger or pointer need not cover it. Escape or Stop ends it',
+      'Crop: click the size to type it, and everything outside the box is greyed out, not just the layer',
+      'Back, Done, Apply and Cancel are full-size buttons with words. Back no longer looks like the arrow that slides a row',
+      'Lists from the dock no longer show scroll bars, and a button that is on no longer flashes when pressed',
+    ],
+  },
+  {
     version: '1.29',
     date: '3 Dec 2026',
     changes: [

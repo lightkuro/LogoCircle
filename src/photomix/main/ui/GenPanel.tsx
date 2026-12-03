@@ -10,6 +10,7 @@ import { Segmented } from '@/ui/primitives';
 import { genEditLayer, genNewPicture, setTool } from '../state/actions';
 import type { Layer } from '../core/model';
 import { keep, useMix } from '../state/store';
+import { Panel } from './panel';
 
 /** Quick or High quality: which of the two models chosen in Settings a job uses. */
 export function GenQuality() {
@@ -68,7 +69,7 @@ export function GenPanel({ layer }: { layer: Layer | null }) {
     else void genNewPicture(text, SHAPES[shape]);
   };
   return (
-    <div className="pmm-panel glass rise" data-testid="gen-panel">
+    <Panel title="Generate" testid="gen-panel">
       <div className="pmm-row">
         <GenWords value={words} onChange={setWords} onEnter={go} label="What to make" placeholder={editing ? 'How should this layer change? "Make it snow"' : 'Describe the picture to make'} />
       </div>
@@ -105,6 +106,6 @@ export function GenPanel({ layer }: { layer: Layer | null }) {
           Done
         </button>
       </div>
-    </div>
+    </Panel>
   );
 }

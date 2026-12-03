@@ -155,8 +155,13 @@ try {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Add photos' }).click()]);
   await chooser.setFiles([{ name: 'sky.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') }]);
   await page.waitForFunction(() => window.__pcm.mix().screen === 'editor' && !window.__pcm.mix().busy);
-  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add', exact: true }).hover();
-  await page.getByRole('menuitem', { name: 'Logo', exact: true }).click();
+  // A wide window has a Logo button in the dock; a narrower one has it under Add.
+  const dock = page.getByRole('toolbar', { name: 'Tools' });
+  if (await dock.getByRole('button', { name: 'Logo', exact: true }).count()) await dock.getByRole('button', { name: 'Logo', exact: true }).click();
+  else {
+    await dock.getByRole('button', { name: 'Add', exact: true }).hover();
+    await page.getByRole('menuitem', { name: 'Logo', exact: true }).click();
+  }
   await page
     .locator('.pmm-logo')
     .first()

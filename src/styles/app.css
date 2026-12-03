@@ -622,7 +622,8 @@ select {
   opacity: 0.32;
   cursor: default;
 }
-.ib[data-active='true'] {
+.ib[data-active='true'],
+.ib[data-active='true']:active:not(:disabled) {
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -658,7 +659,8 @@ select {
   transform: scale(0.95);
   background: var(--pressed);
 }
-.tool[data-active='true'] {
+.tool[data-active='true'],
+.tool[data-active='true']:active:not(:disabled) {
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -697,7 +699,8 @@ select {
   opacity: 0.35;
   cursor: default;
 }
-.chip[data-active='true'] {
+.chip[data-active='true'],
+.chip[data-active='true']:active:not(:disabled) {
   background: var(--accent);
   color: var(--accent-ink);
 }

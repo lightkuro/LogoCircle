@@ -116,7 +116,7 @@ const DARK = '(prefers-color-scheme: dark)';
 
 const matches = (q: string): boolean => typeof matchMedia === 'function' && matchMedia(q).matches;
 
-function useMedia(q: string): boolean {
+export function useMedia(q: string): boolean {
   const [on, setOn] = useState(() => matches(q));
   useEffect(() => {
     const m = matchMedia(q);

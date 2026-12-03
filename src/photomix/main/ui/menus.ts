@@ -23,6 +23,7 @@ import {
   Magnet,
   Maximize,
   Merge,
+  Move,
   Pencil,
   Plus,
   Redo2,
@@ -56,6 +57,7 @@ import {
   editLayer,
   fitLayer,
   flipLayer,
+  moveFromAnywhere,
   startMerge,
   pastePhoto,
   redo,
@@ -124,8 +126,11 @@ export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[]
         },
       ]
     : [];
+  // A finger on a layer hides it: a drag anywhere can move it instead. Not while a tool is in hand.
+  const anywhere: MenuItem[] = mix().tool ? [] : [{ label: 'Move from anywhere', icon: Move, checked: mix().moveAnywhere && mix().sel === layer.id, onSelect: () => moveFromAnywhere(layer.id) }];
   return [
     ...tools,
+    ...anywhere,
     { label: 'Duplicate', icon: Copy, keys: 'Ctrl D', onSelect: () => copyLayer(layer.id) },
     {
       label: 'Flip and turn',

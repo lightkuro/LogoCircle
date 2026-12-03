@@ -1664,8 +1664,8 @@ html[data-by='keys'] .pmm .rise-down {
   width: 100%;
   flex: 0 1 auto;
   min-height: 0;
-  padding: 4px 14px 0;
-  gap: 4px;
+  padding: 0 16px 6px;
+  gap: 0;
   background: var(--surface-solid);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1679,12 +1679,72 @@ html[data-by='keys'] .pmm .rise-down {
   }
 }
 .pmm-side-title {
-  margin: 10px 0 4px;
+  margin: 14px 0 8px;
   font-size: 16px;
   font-weight: 650;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The head: a small picture of the layer, what it is and how big it shows. */
+.pmm-insp-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0 12px;
+}
+.pmm-insp-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: calc(10px * var(--g2));
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+canvas.pmm-insp-thumb {
+  background-color: var(--checker-a);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%);
+  background-size: 10px 10px;
+  background-position:
+    0 0,
+    5px 5px;
+}
+.pmm-insp-icon {
+  display: grid;
+  place-items: center;
+  background: var(--sunken);
+  color: var(--muted);
+}
+.pmm-insp-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.pmm-insp-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pmm-insp-name h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.pmm-insp-name span {
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.pmm-insp-note {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 .pmm-side .pmm-row {
   flex-wrap: wrap;
@@ -1692,42 +1752,7 @@ html[data-by='keys'] .pmm .rise-down {
   padding: 2px 0;
 }
 .pmm-side .pmm-row-label {
-  width: 78px;
-}
-.pmm-side .pmm-row .seg,
-.pmm-side .pmm-iconseg {
-  flex: 1 1 100%;
-}
-.pmm-side .pmm-sliders {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-}
-.pmm-side .pmm-slider {
-  flex: none;
-  min-height: 40px;
-}
-.pmm-side .pmm-sliders .pmm-row-label {
   width: 70px;
-  margin-right: 0;
-}
-/* Each way of working with its name under its symbol. */
-.pmm-iconseg[data-named] {
-  display: flex;
-}
-.pmm-iconseg[data-named] .pmm-iconseg-b {
-  flex: 1 1 0;
-  width: auto;
-  height: auto;
-  min-height: 52px;
-  padding: 6px 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
 }
 /* Every choice in view: as many on a line as fit, as many lines as it takes. */
 .pmm-wrap {
@@ -1747,41 +1772,31 @@ html[data-by='keys'] .pmm .rise-down {
 .pmm-wrap:has(.pmm-shape) {
   grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
 }
-.pmm-looks.pmm-wrap {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px 4px;
-}
-.pmm-looks.pmm-wrap .pmm-look {
-  width: 100%;
-}
-.pmm-looks.pmm-wrap .pmm-look canvas {
-  width: 72px;
-  height: 72px;
-}
 .pmm-side .pmm-font-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   max-height: 32dvh;
 }
 .pmm-side .pmm-swatch-grid {
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  padding: 4px 2px;
+  padding: 2px;
 }
-/* A setting under its name. */
+/* A setting under its name, parted from the next by a hairline. */
 .pmm-section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px 0 10px;
+  gap: 8px;
+  padding: 12px 0 14px;
   border-top: 1px solid var(--border);
 }
 .pmm-section-title {
-  margin: 0 0 2px;
-  font-size: 12.5px;
+  margin: 0;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--muted);
 }
 .pmm-section > .chip,
-.pmm-acts > .chip {
+.pmm-pair > .chip {
   width: 100%;
   justify-content: flex-start;
   background: var(--sunken);
@@ -1790,56 +1805,105 @@ html[data-by='keys'] .pmm .rise-down {
   background: var(--accent);
   color: var(--accent-ink);
 }
-.pmm-acts {
+/* Flips and turns: one row of symbols on a shared tray. */
+.pmm-iconrow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+}
+.pmm-iconrow .ib {
+  width: 100%;
+  height: 34px;
+  border-radius: calc(9px * var(--g2));
+}
+.pmm-iconrow .ib svg {
+  width: 18px;
+  height: 18px;
+}
+.pmm-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+  gap: 6px;
 }
-.pmm-acts > .chip {
-  min-width: 0;
-  padding: 0 8px;
-  font-size: 12.5px;
+.pmm-pair > .chip {
+  justify-content: center;
+}
+/* A short list of actions in one rounded group, each on its own line. */
+.pmm-list {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  border-radius: var(--radius-control);
+  background: var(--sunken);
 }
-/* A lone choice on a line (Auto) reads as a button, not as text. */
+.pmm-list > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+.pmm-list > button + button {
+  box-shadow: inset 0 1px 0 var(--border);
+}
+.pmm-list > button svg {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+.pmm-list > button[data-tone='danger'],
+.pmm-list > button[data-tone='danger'] svg {
+  color: var(--danger);
+}
+.pmm-list > button:disabled {
+  opacity: 0.4;
+}
+.pmm-list > button:active:not(:disabled) {
+  background: var(--pressed);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pmm-list > button:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+/* A lone choice on a line reads as a button, not as text. */
 .pmm-side .pmm-row > .chip:not([data-active='true']) {
   background: var(--sunken);
 }
-/* What settles the tool stays in view at the foot of its panel. */
-.pmm-side > .pmm-chips:last-child {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  margin: 6px -14px 0;
-  padding: 10px 14px 12px;
-  gap: 6px;
-  background: var(--surface-solid);
-  border-top: 1px solid var(--border);
-}
-/* The corner by the dock: which mode is in hand. */
-.pmm-corner {
-  margin-top: auto;
-  min-height: 62px;
+/* The mode in hand, named just above the middle of the dock. */
+.pmm-modeline {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 0 6px;
+  gap: 8px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0 8px;
+  white-space: nowrap;
   pointer-events: none;
 }
-.pmm-corner b {
-  font-size: 15px;
+.pmm-modeline b {
+  font-size: 14px;
   font-weight: 650;
 }
-.pmm-corner span {
+.pmm-modeline span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   color: var(--muted);
 }
-.pmm-corner .chip {
-  margin-top: 6px;
+.pmm-modeline .chip {
+  min-height: 28px;
   pointer-events: auto;
 }
 /* The dock stands under the picture, beside the column. */
@@ -1942,4 +2006,18 @@ html[data-layout='phone'] .pmm-size-frame {
   background-position:
     0 0,
     6px 6px;
+}
+/* In the column, Line up sits on the same kind of tray as the flips and turns. */
+.pmm-side .pmm-align {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+}
+.pmm-side .pmm-align .ib {
+  width: 100%;
+  height: 34px;
+  border-radius: calc(9px * var(--g2));
 }

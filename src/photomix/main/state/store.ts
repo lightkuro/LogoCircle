@@ -63,6 +63,8 @@ export interface MixState {
   cropAspect: number | null;
   /** On a phone the bar of tools gives its place to the tool in hand, unless this is on. Kept on this device. */
   dockAlways: boolean;
+  /** A roomy desktop window: the column down the left is shown. Hidden, a tool's settings sit above the dock. Kept on this device. */
+  sideOpen: boolean;
   /** The project as it was when the tool in hand was picked up: Undo, inside a tool, stops there. */
   toolStart: Doc | null;
   /** Each stay in a tool that changed something, from how the project was to how it was left: outside a tool, Undo and Redo cross one in a single step. */
@@ -122,7 +124,10 @@ function read(key: string): string | null {
 }
 
 /** Remember a choice for next time. */
-export function keep(key: 'pcm.rows' | 'pcm.dock' | 'pcm.mode' | 'pcm.auto' | 'pcm.fill' | 'pcm.expand' | 'pcm.gen' | 'pcm.gen.quality' | 'pcm.gen.quick' | 'pcm.gen.best', value: string): void {
+export function keep(
+  key: 'pcm.rows' | 'pcm.dock' | 'pcm.side' | 'pcm.mode' | 'pcm.auto' | 'pcm.fill' | 'pcm.expand' | 'pcm.gen' | 'pcm.gen.quality' | 'pcm.gen.quick' | 'pcm.gen.best',
+  value: string,
+): void {
   try {
     localStorage.setItem(key, value);
   } catch {
@@ -139,6 +144,7 @@ export const useMix = create<MixState>(() => ({
   advanced: read('pcm.mode') === 'advanced',
   rows: read('pcm.rows') === 'slide' ? 'slide' : 'pages',
   dockAlways: read('pcm.dock') === 'always',
+  sideOpen: read('pcm.side') !== 'closed',
   autoMethod: asMethod(read('pcm.auto')),
   fillMethod: asMethod(read('pcm.fill')),
   expandMethod: asMethod(read('pcm.expand')),

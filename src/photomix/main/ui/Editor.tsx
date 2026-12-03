@@ -1,6 +1,6 @@
 /** The editor: the canvas with its bars floating over it, and the keys that work in it. */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ImagePlus, LayoutGrid, Redo2, Share, Undo2 } from 'lucide-react';
+import { ImagePlus, LayoutGrid, PanelLeftClose, PanelLeftOpen, Redo2, Share, Undo2 } from 'lucide-react';
 import { LogoMark } from '@/ui/icons';
 import { IconButton, Segmented, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { canRedo } from '../core/history';
@@ -9,7 +9,7 @@ import { canUndoHere, keep, mix, selectedLayer, useDoc, useMix } from '../state/
 import { hintFor } from './hints';
 import { LayerStrip } from './Layers';
 import { undoStep } from './menus';
-import { Bottom, TOOL_KEYS, setMoveMode, useRoomy } from './Panels';
+import { Bottom, TOOL_KEYS, setMoveMode, toggleSide, useRoomy } from './Panels';
 import { Stage, stageApi } from './Stage';
 
 /** Standard keeps to what most pictures need; Advanced shows every control. */
@@ -35,6 +35,9 @@ export function ModeSwitch() {
 export function TopLeft({ named }: { named?: boolean }) {
   const phone = useIsPhone();
   const name = useMix((s) => s.hist?.present.name ?? '');
+  // In a mix, a roomy window's column down the left can be hidden for more room.
+  const roomy = useRoomy() && named;
+  const open = useMix((s) => s.sideOpen);
   return (
     <div className="glass bar">
       <IconButton label="Menu" onClick={() => useMix.setState({ sheet: 'menu' })}>
@@ -43,6 +46,11 @@ export function TopLeft({ named }: { named?: boolean }) {
       <IconButton label="My mixes" onClick={() => void showLibrary()}>
         <LayoutGrid />
       </IconButton>
+      {roomy && (
+        <IconButton label={open ? 'Hide side panel' : 'Show side panel'} onClick={toggleSide}>
+          {open ? <PanelLeftClose /> : <PanelLeftOpen />}
+        </IconButton>
+      )}
       {!phone && named && (
         <input className="pmm-name" value={name} aria-label="Name" spellCheck={false} onChange={(e) => renameOpen(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
       )}

@@ -11,6 +11,17 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.32',
+    date: '3 Dec 2026',
+    changes: [
+      'PhotoCircle Mix on a wide screen: the tool in hand sits above the dock again, and the column down the left is for the picked layer. It shows a small picture of the layer with its size, its own settings (text, shape, background color) all in view, and what can be done to it. With nothing picked it shows the canvas size',
+      'The column can be hidden for more room, and shown again, with the button beside My mixes. The choice is kept',
+      'The mode in hand is named just above the middle of the dock',
+      'The dock has one Add button again. Move, Pan and Select keep a button each',
+      'photos.kurolight.dev leads to PhotoCircle Mix too',
+    ],
+  },
+  {
     version: '1.31',
     date: '3 Dec 2026',
     changes: [

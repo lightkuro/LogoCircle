@@ -220,6 +220,12 @@ async function nudge(page, label, key, times) {
 
 const settle = (page, ms = 350) => page.waitForTimeout(ms);
 /** Pick a tool, and give the picture a moment to settle between the bars again. */
+/** Add something from the dock's Add list. */
+async function addFromDock(page, name) {
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add', exact: true }).hover();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
 async function tool(page, name) {
   const button = page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name });
   if (page.__tag === 'phone') {
@@ -1415,7 +1421,10 @@ async function expand(browser) {
   await context.close();
 }
 
-/** A roomy desktop window: a column down the left with every control in view, and a dock with a button for each thing. */
+/**
+ * A roomy desktop window: a column down the left for the picked layer, the tool in hand above the
+ * dock, the mode named above the middle of the dock, and the column can be hidden.
+ */
 async function roomy(browser) {
   console.log('Desktop, roomy (1440 × 900)');
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -1430,26 +1439,35 @@ async function roomy(browser) {
   await settle(page, 600);
   const dock = page.getByRole('toolbar', { name: 'Tools' });
   const side = page.locator('.pmm-sidebar');
-  const corner = page.getByTestId('mode');
+  const mode = page.getByTestId('mode');
+  const bar = page.locator('.pmm-bottom .pmm-panel');
 
   const names = await dock.locator('button.tool > span').allTextContents();
-  check(names.join(',') === 'Move,Pan,Select,Photo,Text,Shape,Logo,Background,Fill,Cut,Adjust,Blend,Crop,More', `the dock has a button for each thing: ${names.join(', ')}`);
+  check(names.join(',') === 'Move,Pan,Select,Add,Fill,Cut,Adjust,Blend,Crop,More', `the dock has Move, Pan and Select each, and one Add: ${names.join(', ')}`);
   const column = await side.boundingBox();
   const beachId = (await state(page)).doc.layers[0].id;
   const left = await layerPoint(page, beachId, 0, 0.5);
+  const head = side.locator('.pmm-insp-head');
   check(
-    (await side.getByRole('region', { name: 'Photo' }).count()) === 1 && left.x > column.x + column.width,
-    'a picked photo has its panel in the column down the left, and the picture stands clear of it',
+    (await side.getByRole('region', { name: 'Photo' }).count()) === 1 && left.x > column.x + column.width && /1600 × 1000 px/.test((await head.textContent()) ?? ''),
+    'a picked photo has its panel in the column, headed with its size, and the picture stands clear of it',
   );
-  check((await corner.locator('b').textContent()) === 'Move' && (await page.locator('.pmm-msg .hint-pill').count()) === 0, 'the mode in hand is named in the corner by the dock, not over the picture');
+  const dockBox = await dock.boundingBox();
+  const line = await mode.boundingBox();
+  check(
+    (await mode.locator('b').textContent()) === 'Move' &&
+      Math.abs(line.x + line.width / 2 - (dockBox.x + dockBox.width / 2)) < 3 &&
+      line.y + line.height <= dockBox.y &&
+      (await page.locator('.pmm-msg .hint-pill').count()) === 0,
+    'the mode in hand is named above the middle of the dock, not over the picture',
+  );
 
   // Lists from the dock fit without scroll bars.
   await dock.getByRole('button', { name: 'More', exact: true }).hover();
   const list = page.getByRole('menu', { name: 'More' });
   await list.waitFor();
   const fit = await page.locator('.pmm-dock .flyout').evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth);
-  const first = (await list.getByRole('menuitem').first().textContent()) ?? '';
-  check(fit && first.startsWith('Paste'), `More fits without scrolling, and Paste moved into it (${first})`);
+  check(fit, 'More fits without scrolling');
   await page.mouse.move(800, 400);
   await settle(page, 300);
 
@@ -1464,16 +1482,16 @@ async function roomy(browser) {
   await page.mouse.up();
   check(on === pressed, `pressing Move, which is on, keeps its color (${on} → ${pressed})`);
   await dock.getByRole('button', { name: 'Pan', exact: true }).click();
-  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pan' && (await corner.locator('b').textContent()) === 'Pan', 'Pan has its own button, and the corner says Pan');
+  check((await page.evaluate(() => window.__pcm.mix().moveMode)) === 'pan' && (await mode.locator('b').textContent()) === 'Pan', 'Pan has its own button, and the line above the dock says Pan');
   await moveButton.click();
 
-  // A second photo, from its own button.
+  // A second photo, from Add.
   const flower = await makeFlower(page, 400, 400);
-  await choose(page, () => dock.getByRole('button', { name: 'Photo', exact: true }).click(), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
+  await choose(page, () => addFromDock(page, 'Photo'), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
   await settle(page, 500);
   let s = await state(page);
   const flowerId = s.doc.layers[1].id;
-  check(s.doc.layers.length === 2 && s.sel === flowerId, 'Photo in the dock adds a photo');
+  check(s.doc.layers.length === 2 && s.sel === flowerId, 'Add › Photo adds a photo');
 
   // Move from anywhere: from the right-click menu, a drag far from the layer moves it.
   let c = await layerPoint(page, flowerId, 0.5, 0.5);
@@ -1482,8 +1500,8 @@ async function roomy(browser) {
   await page.locator('.ctx-menu').getByText('Move from anywhere').click();
   await settle(page, 200);
   check(
-    (await page.evaluate(() => window.__pcm.mix().moveAnywhere)) && (await corner.locator('b').textContent()) === 'Move from anywhere',
-    'right-click › Move from anywhere turns it on, and the corner says so',
+    (await page.evaluate(() => window.__pcm.mix().moveAnywhere)) && (await mode.locator('b').textContent()) === 'Move from anywhere',
+    'right-click › Move from anywhere turns it on, and the line above the dock says so',
   );
   const far = await layerPoint(page, beachId, 0.1, 0.85);
   let was = await state(page);
@@ -1498,48 +1516,90 @@ async function roomy(browser) {
   const button = side.getByRole('button', { name: 'Move from anywhere' });
   await button.click();
   check((await page.evaluate(() => window.__pcm.mix().moveAnywhere)) && (await button.getAttribute('aria-pressed')) === 'true', 'the photo panel has it as a button too');
-  await corner.getByRole('button', { name: 'Stop' }).click();
-  check(!(await page.evaluate(() => window.__pcm.mix().moveAnywhere)), 'and Stop by the corner ends it');
+  await mode.getByRole('button', { name: 'Stop' }).click();
+  check(!(await page.evaluate(() => window.__pcm.mix().moveAnywhere)), 'and Stop above the dock ends it');
   await page.keyboard.press('Control+z');
   await settle(page, 300);
 
-  // Crop: the size can be typed, and the whole workspace dims around the box.
+  // The column's own buttons: hide, flip, order.
+  await side.getByRole('button', { name: 'Flip sideways' }).click();
+  await side.getByRole('button', { name: 'Hide', exact: true }).click();
+  s = await state(page);
+  check(s.doc.layers[1].flipX && s.doc.layers[1].hidden, 'the column flips and hides the picked layer');
+  await side.getByRole('button', { name: 'Show', exact: true }).click();
+  await side.getByRole('button', { name: 'Move down' }).click();
+  s = await state(page);
+  check(!s.doc.layers.find((l) => l.id === flowerId).hidden && s.doc.layers[0].id === flowerId, 'shows it again, and moves it down');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await settle(page, 300);
+
+  // Crop: the tool is above the dock while the column keeps the layer. The size can be typed, and the workspace dims.
+  await page.evaluate((id) => window.__pcm.select(id), flowerId);
   await dock.getByRole('button', { name: 'Crop', exact: true }).click();
   await page.getByRole('radio', { name: 'Square' }).click();
-  const width = side.getByRole('textbox', { name: 'Crop width' });
+  const width = bar.getByRole('textbox', { name: 'Crop width' });
   await width.fill('120');
   await page.keyboard.press('Enter');
   await settle(page, 300);
   const crop = await page.evaluate(() => window.__pcm.mix().layerCrop);
-  const height = await side.getByRole('textbox', { name: 'Crop height' }).inputValue();
+  const height = await bar.getByRole('textbox', { name: 'Crop height' }).inputValue();
   const flowerScale = (await layerOf(page, 1)).scale;
   check(
-    near(crop.w * flowerScale, 120, 1) && near(crop.h, crop.w, 0.5) && height === '120',
-    `typing the width makes the box ${Math.round(crop.w * flowerScale)} wide, and Square keeps the height with it (${height})`,
+    near(crop.w * flowerScale, 120, 1) && near(crop.h, crop.w, 0.5) && height === '120' && (await side.getByRole('region', { name: 'Photo' }).count()) === 1,
+    `Crop sits above the dock with the photo still in the column; typing the width makes the box ${Math.round(crop.w * flowerScale)} wide, and Square keeps the height (${height})`,
   );
   const dim = await page.locator('.pmm-crop-dim').getAttribute('d');
   check(/^M-20000,-20000/.test(dim ?? '') && (await page.locator('.pmm-crop-whole').count()) === 1, "outside the box, the whole workspace is dimmed, with the layer's edge outlined");
   await snap(page, 'roomy-01-crop');
-  await side.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await bar.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   // Text: every setting in view under its name, none folded away.
-  await dock.getByRole('button', { name: 'Text', exact: true }).click();
+  await addFromDock(page, 'Text');
   await settle(page, 600);
   const sections = await side.locator('.pmm-section-title').allTextContents();
   check(
-    ['Font', 'Color'].every((n) => sections.includes(n)) && (await side.locator('.pmm-folds').count()) === 0 && (await side.locator('.pmm-font-grid button').count()) > 8,
+    ['Font', 'Color', 'Border', 'Arrange', 'Order'].every((n) => sections.includes(n)) && (await side.locator('.pmm-folds').count()) === 0 && (await side.locator('.pmm-font-grid button').count()) > 8,
     `Text shows its settings as sections (${sections.join(', ')}), with the fonts all in view`,
   );
   await snap(page, 'roomy-02-text');
 
-  // Cut out names each way of working.
+  // Nothing picked: the column shows the canvas.
+  await page.evaluate(() => window.__pcm.select(null));
+  await settle(page, 300);
+  check(/Canvas/.test((await side.textContent()) ?? '') && (await side.getByRole('button', { name: 'Change size' }).count()) === 1, 'with nothing picked, the column shows the canvas and its size');
+
+  // Hidden: the picture takes the room, and the picked text's settings go above the dock.
+  await page.evaluate((id) => window.__pcm.select(id), beachId);
+  const fitted = (await state(page)).view;
+  await page.getByRole('button', { name: 'Hide side panel' }).click();
+  await settle(page, 500);
+  const wider = (await state(page)).view;
+  check((await side.count()) === 0 && wider.k > fitted.k, `hiding the column gives the picture the room (${fitted.k.toFixed(3)} → ${wider.k.toFixed(3)})`);
+  const textId = (await state(page)).doc.layers.find((l) => l.kind === 'text').id;
+  await page.evaluate((id) => window.__pcm.select(id), textId);
+  await settle(page, 300);
+  check((await bar.locator('.pmm-folds').count()) === 1, "with it hidden, the text's settings sit above the dock");
+  await page.reload();
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'editor');
+  await settle(page, 600);
+  check((await side.count()) === 0 && (await page.getByRole('button', { name: 'Show side panel' }).count()) === 1, 'and it stays hidden after a reload');
+  await page.getByRole('button', { name: 'Show side panel' }).click();
+  await settle(page, 300);
+  check((await side.count()) === 1, 'Show side panel brings it back');
+
+  // Cut out sits above the dock, compact.
   await page.evaluate((id) => window.__pcm.select(id), beachId);
   await dock.getByRole('button', { name: 'Cut', exact: true }).click();
   await settle(page, 400);
-  const named = await side.locator('.pmm-iconseg[data-named] span').allTextContents();
-  check(named.includes('Smart brush') && named.includes('Brush'), `Cut out names its ways of working: ${named.join(', ')}`);
+  check(
+    (await bar.getByRole('radiogroup', { name: /./ }).count()) > 0 && (await side.getByRole('region', { name: 'Photo' }).count()) === 1,
+    'Cut out sits above the dock, the photo stays in the column',
+  );
   await snap(page, 'roomy-03-cut');
-  await side.getByRole('button', { name: 'Done', exact: true }).click();
+  await bar.getByRole('button', { name: 'Done', exact: true }).click();
 
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
   await context.close();
@@ -1589,7 +1649,7 @@ async function blank(browser) {
 
   // A photo on it is the picture: as large as fits, above the background.
   const flower = await makeFlower(page, 2160, 2700);
-  await choose(page, () => page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Photo', exact: true }).click(), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
+  await choose(page, () => addFromDock(page, 'Photo'), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
   await settle(page, 500);
   s = await state(page);
   const shown = s.doc.layers[1];
@@ -1620,7 +1680,7 @@ async function blank(browser) {
   await page.keyboard.press('0');
 
   // Add › Background puts another under everything, picked.
-  await dock.getByRole('button', { name: 'Background', exact: true }).click();
+  await addFromDock(page, 'Background');
   s = await state(page);
   check(s.doc.layers.length === 3 && s.doc.layers[0].kind === 'background' && s.sel === s.doc.layers[0].id && s.doc.layers[0].id !== bgId, 'Add › Background goes under everything, picked');
   await snap(page, 'blank-01-background');

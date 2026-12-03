@@ -248,6 +248,7 @@ export function Stage() {
   const cutOp = useMix((s) => s.cutOp);
   const pendingKind = useMix((s) => s.pending);
   const mode = useMix(paintMode);
+  const sideOpen = useMix((s) => s.sideOpen);
   const busy = useMix((s) => !!s.busy);
   const layer = doc?.layers.find((l) => l.id === sel);
 
@@ -575,7 +576,7 @@ export function Stage() {
   };
 
   // Keep the picture fitted while nothing has moved it by hand: on open, when panels change size, when the crop changes.
-  const fitKey = doc ? `${doc.id}|${doc.w}x${doc.h}|${tool === 'canvas' ? 'all' : JSON.stringify(doc.crop)}|${tool}|${mode}|${doc.layers.length === 0}` : '';
+  const fitKey = doc ? `${doc.id}|${doc.w}x${doc.h}|${tool === 'canvas' ? 'all' : JSON.stringify(doc.crop)}|${tool}|${mode}|${doc.layers.length === 0}|${sideOpen}` : '';
   useLayoutEffect(() => {
     if (!fitKey) return;
     const id = requestAnimationFrame(() => mix().fitted && fit());

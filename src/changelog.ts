@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.33',
+    date: '3 Dec 2026',
+    changes: [
+      "PhotoCircle Mix's address is now mix.kurolight.dev. photo., photos. and photocircle.kurolight.dev lead there",
+      'Mixes saved at photo.kurolight.dev are not carried over to the new address',
+    ],
+  },
+  {
     version: '1.32',
     date: '3 Dec 2026',
     changes: [

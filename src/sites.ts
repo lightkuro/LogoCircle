@@ -1,5 +1,5 @@
 /**
- * LogoCircle and PhotoCircle Mix live at two addresses of one site: logo.<base> and photo.<base>.
+ * LogoCircle and PhotoCircle Mix live at two addresses of one site: logo.<base> and mix.<base>.
  * A browser keeps each address's saved work apart, so each app has exactly one real address;
  * the other names that reach the site are sent on to it.
  *
@@ -12,9 +12,9 @@
 export type App = 'logo' | 'mix';
 
 /** The first part of each app's address, the real one first, then the other names for it. */
-const NAMES: Record<App, string[]> = { logo: ['logo', 'logocircle'], mix: ['photo', 'photos', 'mix', 'photocircle'] };
+const NAMES: Record<App, string[]> = { logo: ['logo', 'logocircle'], mix: ['mix', 'photo', 'photos', 'photocircle'] };
 
-/** The sites the split applies to. `*.localhost` is for tests: logo.kuro.localhost and photo.kuro.localhost. */
+/** The sites the split applies to. `*.localhost` is for tests: logo.kuro.localhost and mix.kuro.localhost. */
 const isBase = (base: string): boolean => base === 'kurolight.dev' || (base.endsWith('.localhost') && base !== '.localhost');
 
 export interface Site {

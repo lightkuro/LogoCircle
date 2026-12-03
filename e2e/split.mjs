@@ -1,11 +1,11 @@
-// End-to-end run of the two-address site: LogoCircle at logo.<base>, PhotoCircle Mix at photo.<base>,
+// End-to-end run of the two-address site: LogoCircle at logo.<base>, PhotoCircle Mix at mix.<base>,
 // other names sent on, Mix reading LogoCircle's logos through the hidden frame, and one look for both.
 //
 //   npm run build && node e2e/split.mjs
 //
 // Serves the build through the real Worker with `wrangler dev` (no Cloudflare account needed) on
-// port 8797, and uses logo.kuro.localhost and photo.kuro.localhost, which a browser resolves to this
-// machine and treats as two addresses of one site, like logo.kurolight.dev and photo.kurolight.dev.
+// port 8797, and uses logo.kuro.localhost and mix.kuro.localhost, which a browser resolves to this
+// machine and treats as two addresses of one site, like logo.kurolight.dev and mix.kurolight.dev.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -79,21 +79,21 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
 
   console.log('Addresses');
-  await page.goto(at('photo'));
+  await page.goto(at('mix'));
   await isMix(page);
-  check(where(page) === at('photo') && (await page.title()) === 'PhotoCircle Mix', `Mix is the page at the root of its own address (${page.url()})`);
+  check(where(page) === at('mix') && (await page.title()) === 'PhotoCircle Mix', `Mix is the page at the root of its own address (${page.url()})`);
   await page.goto(at('logo'));
   await isLogo(page);
   check(page.url() === at('logo') && /LogoCircle/.test(await page.title()), `LogoCircle is the page at the root of its own (${page.url()})`);
   // Each other way in is sent on (a temporary redirect, answered by the Worker before any page loads).
   for (const [from, to] of [
-    [at('logo', '/photo'), at('photo')],
-    [at('logo', '/photo?v=a'), at('photo', '/?v=a')],
-    [at('photo', '/photo'), at('photo')],
-    [at('mix'), at('photo')],
-    [at('photos'), at('photo')],
-    [at('mix', '/photo/'), at('photo')],
-    [at('photocircle', '/photo'), at('photo')],
+    [at('logo', '/photo'), at('mix')],
+    [at('logo', '/photo?v=a'), at('mix', '/?v=a')],
+    [at('mix', '/photo'), at('mix')],
+    [at('photo'), at('mix')],
+    [at('photos'), at('mix')],
+    [at('photo', '/photo/'), at('mix')],
+    [at('photocircle', '/photo'), at('mix')],
     [at('logocircle'), at('logo')],
   ]) {
     const r = await ask(from);
@@ -102,24 +102,24 @@ try {
   }
   await page.goto(at('logo', '/photo'));
   await isMix(page);
-  check(where(page) === at('photo'), 'and a browser following it lands on Mix');
+  check(where(page) === at('mix'), 'and a browser following it lands on Mix');
   // A path with no page of its own falls back to LogoCircle's page: on Mix's address that page sends itself home.
-  await page.goto(at('photo', '/nothing-here'));
+  await page.goto(at('mix', '/nothing-here'));
   await isMix(page);
-  check(where(page) === at('photo'), "an unknown path on Mix's address ends at Mix, not at LogoCircle");
+  check(where(page) === at('mix'), "an unknown path on Mix's address ends at Mix, not at LogoCircle");
 
   console.log('Offline worker');
   await page.goto(at('logo'));
   await isLogo(page);
   await page.waitForFunction(() => navigator.serviceWorker.getRegistrations().then((r) => r.length > 0), null, { timeout: 30000 }).catch(() => undefined);
   const onLogo = await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length));
-  await page.goto(at('photo'));
+  await page.goto(at('mix'));
   await isMix(page);
   await settle(page, 1500);
   const onMix = await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length));
   check(onLogo === 1 && onMix === 0, `LogoCircle keeps itself for offline use on its own address (${onLogo}), and never on Mix's (${onMix})`);
   // Come back a second time: Mix's root must still be Mix (an offline worker there would answer with LogoCircle).
-  await page.goto(at('photo'));
+  await page.goto(at('mix'));
   await isMix(page);
   check((await page.title()) === 'PhotoCircle Mix', "a second visit to Mix's address is still Mix");
 
@@ -132,7 +132,7 @@ try {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByText('PhotoCircle Mix (experimental)').click();
   await isMix(page);
-  check(where(page) === at('photo'), "LogoCircle's menu opens Mix at Mix's address");
+  check(where(page) === at('mix'), "LogoCircle's menu opens Mix at Mix's address");
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByText('Back to LogoCircle').click();
   await isLogo(page);
@@ -141,7 +141,7 @@ try {
   const logoStores = await page.evaluate(() => indexedDB.databases().then((d) => d.map((x) => x.name)));
 
   console.log('Logos, through the hidden frame');
-  await page.goto(at('photo'));
+  await page.goto(at('mix'));
   await isMix(page);
   const own = await page.evaluate(() => indexedDB.databases().then((d) => d.map((x) => x.name)));
   const b64 = await page.evaluate(() => {
@@ -211,16 +211,16 @@ try {
   await settle(page);
   const cookie = (await context.cookies()).find((c) => c.name === 'lc.look');
   check(cookie?.value === 'dark.auto' && cookie.domain.replace(/^\./, '') === 'kuro.localhost', `choosing Dark in LogoCircle is kept for the whole site (${cookie?.value} for ${cookie?.domain})`);
-  await page.goto(at('photo'));
+  await page.goto(at('mix'));
   await isMix(page);
   check((await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'and Mix opens dark too');
 
   // A phone, quickly: the same addresses.
   const phone = await browser.newContext({ ...devices['iPhone 13'] });
   const p2 = await phone.newPage();
-  await p2.goto(at('mix'));
+  await p2.goto(at('photo'));
   await isMix(p2);
-  check(where(p2) === at('photo'), 'on a phone, another name for Mix leads to its address');
+  check(where(p2) === at('mix'), 'on a phone, another name for Mix leads to its address');
   await phone.close();
 
   check(errors.length === 0, `no errors on the pages${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`);

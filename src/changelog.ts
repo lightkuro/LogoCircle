@@ -25,6 +25,7 @@ export const CHANGELOG: Release[] = [
     changes: [
       'Advanced: G2 smooth corner. A rounded square or polygon can ease into each corner, the way an app icon does, instead of turning into a circle at once',
       'Both apps: panels, menus and buttons have smooth corners in browsers that can draw them (Chrome and Edge today, and the desktop app). Others look as before',
+      'Menus with a mouse: moving diagonally from a heading to its side list no longer flips to the rows crossed on the way',
     ],
   },
   {

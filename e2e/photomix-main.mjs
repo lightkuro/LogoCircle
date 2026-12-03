@@ -506,6 +506,58 @@ async function desktop(browser) {
   const orderItems = await sub.locator('.menu-item').allTextContents();
   check(orderItems.join(',') === 'Move up,Move down,To the top,To the bottom', `Order folds out to ${orderItems.join(', ')}`);
   await snap(page, 'desktop-05-right-click');
+
+  // Cutting the corner from a heading to its open side list crosses other rows: they must not take over on the way,
+  // and must still wake if the pointer stops on one. The moves are made inside the page, in one go, so that slow
+  // test machines cannot turn "passing through" into "stopped".
+  const aimed = await page.evaluate(async () => {
+    const rows = [...document.querySelectorAll('.ctx-menu:not(.ctx-sub) > div > .menu-item')];
+    const rowOf = (name) => rows.find((r) => r.textContent.startsWith(name));
+    const move = (x, y) => document.elementFromPoint(x, y)?.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse', bubbles: true }));
+    const label = () => document.querySelector('.ctx-sub')?.getAttribute('aria-label') ?? null;
+    const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+    const flip = rowOf('Flip and turn').getBoundingClientRect();
+    const start = { x: flip.left + 28, y: flip.top + flip.height / 2 };
+    move(start.x, start.y);
+    move(start.x + 3, start.y);
+    await settle(80);
+    const opened = label();
+    const panel = document.querySelector('.ctx-sub').getBoundingClientRect();
+    const end = { x: panel.left + 20, y: panel.bottom - 14 };
+    // In a straight line to the far end of the list, noting the rows crossed.
+    const crossed = new Set();
+    let lastRow = rowOf('Flip and turn');
+    for (let i = 1; i <= 16; i++) {
+      const x = start.x + ((end.x - start.x) * i) / 16;
+      const y = start.y + ((end.y - start.y) * i) / 16;
+      const under = document.elementFromPoint(x, y)?.closest('.ctx-menu:not(.ctx-sub) .menu-item');
+      if (under) lastRow = under;
+      if (under && under !== rowOf('Flip and turn')) crossed.add(under.textContent.replace(/(Ctrl D|Del)$/, ''));
+      move(x, y);
+    }
+    // Arriving on the list, as a real pointer would: off the last row, onto the list.
+    const list = document.querySelector('.ctx-sub');
+    const hop = { clientX: end.x, clientY: end.y, pointerType: 'mouse', bubbles: true };
+    lastRow?.dispatchEvent(new PointerEvent('pointerout', { ...hop, relatedTarget: list }));
+    list.dispatchEvent(new PointerEvent('pointerover', { ...hop, relatedTarget: lastRow }));
+    await settle(150);
+    const arrived = label();
+    // Again, but this time stopping on the row below on the way.
+    move(start.x, start.y);
+    move(start.x + 3, start.y);
+    await settle(80);
+    const order = rowOf('Order').getBoundingClientRect();
+    const t = (order.top + order.height / 2 - start.y) / (end.y - start.y);
+    move(start.x + (end.x - start.x) * t, start.y + (end.y - start.y) * t);
+    const passing = label();
+    await settle(150);
+    return { opened, crossed: [...crossed], arrived, passing, stopped: label() };
+  });
+  check(
+    aimed.opened === 'Flip and turn' && aimed.crossed.includes('Order') && aimed.arrived === 'Flip and turn',
+    `cutting the corner to an open side list crosses ${aimed.crossed.join(', ')} and the list stays (${aimed.arrived})`,
+  );
+  check(aimed.passing === 'Flip and turn' && aimed.stopped === 'Order', `a row the pointer stops on, on the way, takes over after a moment (${aimed.passing} then ${aimed.stopped})`);
   await menu.getByText('Duplicate').click();
   check((await state(page)).doc.layers.length === 3, 'Duplicate from the right-click menu');
   await page.evaluate(() => window.__pcm.set({ notice: null }));

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { useUi, type MenuItem } from '@/store/ui';
+import { Aim } from './menuAim';
 
 /**
  * The right-click / press-and-hold menu. Opens at the pointer and stays inside
@@ -17,13 +18,15 @@ export function ContextMenu() {
   const [subPos, setSubPos] = useState<{ left: number; top: number } | null>(null);
   // The heading folded out in place (touch).
   const [unfolded, setUnfolded] = useState<number | null>(null);
-  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Rows crossed on the way to an open side panel wait their turn (see menuAim.ts).
+  const aim = useRef(new Aim()).current;
 
   const openedAt = useRef(0);
 
   useLayoutEffect(() => {
     setSub(null);
     setUnfolded(null);
+    aim.reset();
     if (menu) openedAt.current = performance.now();
   }, [menu]);
 
@@ -91,7 +94,7 @@ export function ContextMenu() {
       window.removeEventListener('blur', close);
     };
   }, [menu]);
-  useEffect(() => () => clearTimeout(closing.current), []);
+  useEffect(() => () => aim.reset(), [aim]);
 
   if (!menu) return null;
 
@@ -118,16 +121,14 @@ export function ContextMenu() {
           aria-expanded={heading ? openHere : undefined}
           aria-checked={it.checked}
           disabled={it.disabled}
-          onPointerEnter={(e) => {
+          onPointerMove={(e) => {
             if (e.pointerType !== 'mouse' || menu.touch || inner) return;
-            clearTimeout(closing.current);
-            if (heading) {
-              const anchor = e.currentTarget.getBoundingClientRect();
-              setSub({ index: i, anchor });
-            } else if (sub) {
-              // a moment's grace, for a pointer on its way across to the side panel
-              closing.current = setTimeout(() => setSub(null), 180);
-            }
+            const el = e.currentTarget;
+            // A heading opens its panel, any other row closes the one that is open: at once, unless the pointer is
+            // only crossing this row on its way to that panel.
+            aim.move({ x: e.clientX, y: e.clientY }, sub?.index === i, sub ? (subRef.current?.getBoundingClientRect() ?? null) : null, () =>
+              setSub((now) => (heading ? (now?.index === i ? now : { index: i, anchor: el.getBoundingClientRect() }) : null)),
+            );
           }}
           onClick={(e) => {
             if (!heading) return choose(it);
@@ -165,7 +166,7 @@ export function ContextMenu() {
           role="menu"
           aria-label={menu.items[sub!.index]!.label}
           style={{ left: subPos?.left ?? 0, top: subPos?.top ?? 0, visibility: subPos ? 'visible' : 'hidden' }}
-          onPointerEnter={() => clearTimeout(closing.current)}
+          onPointerEnter={() => aim.reset()}
           onContextMenu={(e) => e.preventDefault()}
         >
           {subItems.map((it, k) => (

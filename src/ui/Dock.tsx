@@ -45,6 +45,7 @@ import { resolveFill } from '@/model/doc';
 import { addOutline, addSwatch, editFrame, fitToScreen, openBackground, openPhoto, pastePhoto, pickEraser, pickInk, pickPhoto, setSticky, setTool, startMirror, zoomBy, type AddKind } from '@/actions';
 import { openSwatchMenu } from './menus';
 import { ColorPanel } from './ColorPanel';
+import { Aim } from './menuAim';
 import { Tip } from './primitives';
 import { useSlidePick } from './slidePick';
 import { CurveIcon, EraseIcon, LineIcon } from './icons';
@@ -217,9 +218,11 @@ function Group({
     const r = el.getBoundingClientRect();
     setSubSide(out === 'left' || r.right + 220 > window.innerWidth ? 'left' : 'right');
   };
+  const aim = useRef(new Aim()).current;
   useEffect(() => {
     if (!open) setUnfolded(null);
-  }, [open]);
+    aim.reset();
+  }, [open, aim]);
   // Hold and drag (a setting): press the button, slide onto a choice, let go.
   const slide = useSlidePick({
     open: () => {
@@ -257,12 +260,18 @@ function Group({
           className={inner ? 'menu-item menu-inner' : 'menu-item'}
           data-active={e.active || e.children?.some((c) => c.active) || undefined}
           data-open={(beside && unfolded === e.id) || undefined}
-          onPointerEnter={(ev) => {
-            if (ev.pointerType !== 'mouse' || sub) return;
-            if (beside) {
-              besideFrom(ev.currentTarget);
-              setUnfolded(e.id);
-            } else if (!touch && !inner && unfolded) setUnfolded(null);
+          onPointerMove={(ev) => {
+            if (ev.pointerType !== 'mouse' || sub || touch || inner) return;
+            const el = ev.currentTarget;
+            // A heading opens its tools beside the list, any other row closes them: at once, unless the pointer is
+            // only crossing this row on its way to the tools that are open (see menuAim.ts).
+            const panel = unfolded ? (list.current?.querySelector('.flyout-sub')?.getBoundingClientRect() ?? null) : null;
+            aim.move({ x: ev.clientX, y: ev.clientY }, beside && unfolded === e.id, panel, () => {
+              if (beside) {
+                besideFrom(el);
+                setUnfolded(e.id);
+              } else setUnfolded(null);
+            });
           }}
           onClick={(ev) => {
             if (beside) besideFrom(ev.currentTarget);
@@ -279,7 +288,7 @@ function Group({
         </button>
         {e.children && unfolded === e.id && !beside && e.children.map((c) => row(c, true))}
         {e.children && unfolded === e.id && beside && (
-          <div className="pop flyout-sub" data-side={subSide} role="menu" aria-label={e.label}>
+          <div className="pop flyout-sub" data-side={subSide} role="menu" aria-label={e.label} onPointerEnter={() => aim.reset()}>
             {e.children.map((c) => row(c, false, true))}
           </div>
         )}

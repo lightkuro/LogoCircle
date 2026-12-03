@@ -70,25 +70,12 @@ export async function importPhoto(file: Blob, name?: string): Promise<LayerSourc
   }
 }
 
-export interface LogoChoice {
-  id: string;
-  name: string;
-  /** A small SVG to show in the list. */
-  thumb: string;
-}
-
-/** The logos saved in LogoCircle on this device. */
-export async function listLogos(): Promise<LogoChoice[]> {
-  const { listDocs } = await import('@/store/persist');
-  return (await listDocs()).map((d) => ({ id: d.id, name: d.name || 'Untitled', thumb: d.thumb }));
-}
-
 const LOGO_SIDE = 1600;
 
 /** Draw a saved logo (no paper behind it, trimmed to its artwork) into a picture for a layer. */
 export async function importLogo(id: string): Promise<LayerSource> {
-  const [{ loadDoc }, { docToSvg }] = await Promise.all([import('@/store/persist'), import('@/export/svg')]);
-  const logo = await loadDoc(id);
+  const [{ loadLogo }, { docToSvg }] = await Promise.all([import('./logos'), import('@/export/svg')]);
+  const logo = await loadLogo(id);
   if (!logo) throw new Error('logo not found');
   const svg = docToSvg(logo, { background: false, crop: 'content', size: LOGO_SIDE });
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));

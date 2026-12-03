@@ -3,6 +3,7 @@
  * interface is laid out, how the mouse behaves, which keys do what.
  * Kept in localStorage.
  */
+import { siteOf } from '@/sites';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 
@@ -42,9 +43,29 @@ export interface Settings {
 const DEFAULTS: Settings = { layout: 'auto', theme: 'auto', dragEmpty: 'pan', haptics: true, toolLabels: true, slidePick: false, dockLevel: 0, pins: null, addDots: true, keys: {} };
 const KEY = 'lc.settings';
 
+/**
+ * LogoCircle and PhotoCircle Mix have an address each (src/sites.ts), and a browser keeps each
+ * address's settings apart. How the two look is one choice, so that part also goes in a cookie
+ * both addresses can read, and the cookie is what counts wherever there is one.
+ */
+const COOKIE = 'lc.look';
+const sharedBase = (): string | null => (typeof location === 'undefined' ? null : (siteOf(location.hostname)?.base ?? null));
+
+function readShared(): Partial<Pick<Settings, 'layout' | 'theme'>> {
+  if (!sharedBase()) return {};
+  const found = document.cookie.split('; ').find((c) => c.startsWith(`${COOKIE}=`));
+  const [theme, layout] = (found?.slice(COOKIE.length + 1) ?? '').split('.');
+  return { ...(theme === 'light' || theme === 'dark' || theme === 'auto' ? { theme } : null), ...(layout === 'desktop' || layout === 'mobile' || layout === 'auto' ? { layout } : null) };
+}
+
+function writeShared(s: Pick<Settings, 'layout' | 'theme'>): void {
+  const base = sharedBase();
+  if (base) document.cookie = `${COOKIE}=${s.theme}.${s.layout}; Domain=${base}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
+
 function load(): Settings {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
+    const raw = { ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>), ...readShared() };
     return {
       layout: raw.layout === 'desktop' || raw.layout === 'mobile' ? raw.layout : 'auto',
       theme: raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : 'auto',
@@ -79,6 +100,7 @@ useSettings.subscribe((s) => {
   try {
     const { layout, theme, dragEmpty, haptics, toolLabels, slidePick, dockLevel, pins, addDots, keys } = s;
     localStorage.setItem(KEY, JSON.stringify({ layout, theme, dragEmpty, haptics, toolLabels, slidePick, dockLevel, pins, addDots, keys }));
+    writeShared({ layout, theme });
   } catch {
     /* private mode: preferences simply do not persist */
   }

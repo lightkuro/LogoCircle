@@ -1,3 +1,4 @@
+import { logoHome } from '@/sites';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Toaster } from 'sonner';
 import { ImagePlus, LayoutGrid } from 'lucide-react';
@@ -183,7 +184,7 @@ function Empty() {
             </div>
           </div>
         )}
-        <a className="pma-back" href="/">
+        <a className="pma-back" href={logoHome()}>
           Back to LogoCircle
         </a>
       </div>

@@ -1,4 +1,5 @@
 /** The two panels that open over the editor: saving the picture, and picking a logo. */
+import { logoHome } from '@/sites';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Share } from 'lucide-react';
 import { Segmented, Sheet, Slider } from '@/ui/primitives';
@@ -175,7 +176,7 @@ export function LogoSheet() {
         <p className="pmb-note">Looking for your logos…</p>
       ) : logos.length === 0 ? (
         <p className="pmb-note">
-          No saved logos on this device yet. Make one in <a href="/">LogoCircle</a>, then come back.
+          No saved logos on this device yet. Make one in <a href={logoHome()}>LogoCircle</a>, then come back.
         </p>
       ) : (
         <div className="pmb-logos">

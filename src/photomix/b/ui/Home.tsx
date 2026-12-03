@@ -1,4 +1,5 @@
 /** The list of projects ("My mixes"), and the way to start one. */
+import { logoHome } from '@/sites';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { ChevronLeft, Ellipsis, ImagePlus, Pencil, Trash2 } from 'lucide-react';
@@ -117,7 +118,7 @@ export function Home({ switcher, messages }: { switcher: ReactNode; messages: Re
       </div>
       <div className="chrome-top pmb-top">
         <div className="glass bar">
-          <a className="pmb-home-link" href="/" aria-label="Back to LogoCircle">
+          <a className="pmb-home-link" href={logoHome()} aria-label="Back to LogoCircle">
             <ChevronLeft aria-hidden />
             <LogoMark className="pmb-mark" aria-hidden />
             LogoCircle

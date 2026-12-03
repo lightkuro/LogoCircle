@@ -1,3 +1,4 @@
+import { logoHome } from '@/sites';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Download, FilePlus2, ImagePlus, LayoutGrid, Share, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -56,7 +57,7 @@ export function MenuSheet() {
       })}
       {row(<LogoMark />, 'Add a logo', () => useMix.setState({ sheet: 'logos' }))}
       {has && row(<Share />, 'Export', () => useMix.setState({ sheet: 'export' }))}
-      {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign('/')))}
+      {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign(logoHome())))}
       <p className="pma-foot">Photos stay on this device. Mixes save in this browser as you go.</p>
     </Sheet>
   );
@@ -121,7 +122,7 @@ export function LogosSheet() {
     <Sheet open={open} onClose={close} title="Add a logo" wide>
       {list && !list.length && (
         <p className="pma-empty-note">
-          No logos yet. Make one in <a href="/">LogoCircle</a>, then come back.
+          No logos yet. Make one in <a href={logoHome()}>LogoCircle</a>, then come back.
         </p>
       )}
       <div className="pma-grid">

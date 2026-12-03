@@ -45,6 +45,9 @@ export default defineConfig({
     // Installable, and works offline after the first visit.
     VitePWA({
       registerType: 'autoUpdate',
+      // Registered by LogoCircle's own page (src/main.tsx), not by a script put into every page:
+      // PhotoCircle Mix must never register it, or on Mix's own address it would answer "/" with LogoCircle.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
         name: 'LogoCircle',
@@ -65,9 +68,21 @@ export default defineConfig({
         // Fonts are fetched when first used, then kept for offline use.
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         // Photo Mix (its page, code, workers, WebAssembly and model) is only for those who open it.
-        globIgnores: ['photomix/**', 'photo.html', 'assets/photo-*', 'assets/mixmain-*', 'assets/a-*', 'assets/b-*', 'assets/vision_bundle-*', 'assets/*.worker-*', 'assets/extras-*'],
+        globIgnores: [
+          'photomix/**',
+          'photo.html',
+          'bridge.html',
+          'assets/bridge-*',
+          'assets/photo-*',
+          'assets/mixmain-*',
+          'assets/a-*',
+          'assets/b-*',
+          'assets/vision_bundle-*',
+          'assets/*.worker-*',
+          'assets/extras-*',
+        ],
         // The privacy page and Photo Mix are pages of their own, not routes of the app.
-        navigateFallbackDenylist: [/^\/privacy/, /^\/photo/],
+        navigateFallbackDenylist: [/^\/privacy/, /^\/photo/, /^\/bridge/],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/.*\.woff$/,
@@ -88,6 +103,8 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         photo: fileURLToPath(new URL('./photo.html', import.meta.url)),
+        // Not a page to visit: Mix loads it in a hidden frame to read LogoCircle's saved logos (src/bridge.ts).
+        bridge: fileURLToPath(new URL('./bridge.html', import.meta.url)),
       },
       // Photo Mix extras (src/photomix/main/extras) get a chunk of their own, `assets/extras-*`, which the
       // offline cache leaves out (see globIgnores) however the editor imports them.

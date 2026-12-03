@@ -1,10 +1,11 @@
 /** The panels that open over the page: the menu, saving the picture, and picking a logo. */
+import { logoHome, mixHome } from '@/sites';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Download, FileDown, FileUp, FilePlus2, ImagePlus, LayoutGrid, Settings, Shapes, Share } from 'lucide-react';
 import { Segmented, Sheet, Slider, useIsPhone } from '@/ui/primitives';
 import { addLogo, choosePhotos, closeProject, notify, renameOpen, saveNow, showLibrary } from '../state/actions';
 import { canShare, download, exportSize, renderFile, share, type Format } from '../state/exporter';
-import { listLogos, type LogoChoice } from '../state/importers';
+import { listLogos, type LogoChoice } from '../state/logos';
 import { drawThumb } from '../state/render';
 import { chooseProjectFile, saveProjectFile } from '../state/extra';
 import { DESKTOP } from '../state/desktop';
@@ -165,12 +166,15 @@ export function ExportSheet() {
 export function LogoSheet() {
   const open = useMix((s) => s.sheet === 'logos');
   const [logos, setLogos] = useState<LogoChoice[] | null>(null);
+  // On Mix's own address the logos are asked for from LogoCircle's: that can fail (a browser set to keep sites apart).
+  const [unreached, setUnreached] = useState(false);
   useEffect(() => {
     if (!open) return;
     let alive = true;
+    setUnreached(false);
     listLogos().then(
       (l) => alive && setLogos(l),
-      () => alive && setLogos([]),
+      () => alive && (setLogos([]), setUnreached(true)),
     );
     return () => {
       alive = false;
@@ -180,9 +184,13 @@ export function LogoSheet() {
     <Sheet open={open} onClose={close} title="Add a logo">
       {logos === null ? (
         <p className="pmm-note">Looking for your logos…</p>
+      ) : unreached ? (
+        <p className="pmm-note">
+          The logos saved in <a href={logoHome()}>LogoCircle</a> could not be read from here. Save one there as a picture, then add it as a photo.
+        </p>
       ) : logos.length === 0 ? (
         <p className="pmm-note">
-          No saved logos on this device yet. Make one in <a href="/">LogoCircle</a>, then come back.
+          No saved logos on this device yet. Make one in <a href={logoHome()}>LogoCircle</a>, then come back.
         </p>
       ) : (
         <div className="pmm-logos">
@@ -255,7 +263,7 @@ export function MenuSheet() {
           chooseProjectFile();
         })}
       {row(<Settings />, 'Settings', () => useMix.setState({ sheet: 'settings' }))}
-      {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign('/')))}
+      {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign(logoHome())))}
       <p className="pmm-menu-foot">Photos stay on this device. Mixes save {DESKTOP ? 'on this computer' : 'in this browser'} as you go.</p>
     </Sheet>
   );
@@ -601,7 +609,7 @@ export function SettingsSheet() {
           <>
             <span className="label">Earlier versions</span>
             <p className="pmm-note">
-              The two first builds, kept to compare: <a href="/photo?v=a">version A</a> and <a href="/photo?v=b">version B</a>. Each keeps its own mixes.
+              The two first builds, kept to compare: <a href={mixHome('?v=a')}>version A</a> and <a href={mixHome('?v=b')}>version B</a>. Each keeps its own mixes.
             </p>
           </>
         )}

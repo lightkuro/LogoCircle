@@ -1,4 +1,5 @@
 /** The editor: the canvas with its bars floating over it, and the keys that work in it. */
+import { logoHome } from '@/sites';
 import { useEffect, type ReactNode } from 'react';
 import { ImagePlus, LayoutGrid, Maximize, Redo2, Share, Undo2 } from 'lucide-react';
 import { LogoMark } from '@/ui/icons';
@@ -50,7 +51,7 @@ function TopBar({ switcher }: { switcher: ReactNode }) {
     <div className="chrome-top pmb-top">
       <div className="glass bar">
         <Tip label="Back to LogoCircle" side="bottom">
-          <a className="ib" href="/" aria-label="Back to LogoCircle" onClick={leave}>
+          <a className="ib" href={logoHome()} aria-label="Back to LogoCircle" onClick={leave}>
             <LogoMark style={{ width: 24, height: 24 }} />
           </a>
         </Tip>

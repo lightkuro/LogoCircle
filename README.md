@@ -64,7 +64,9 @@ npm run build
 
 ## Deploy to Cloudflare (free)
 
-The app is a static site served by Cloudflare Workers static assets. There is no server code, and asset requests are free and unlimited.
+The app is a static site served by Cloudflare Workers static assets, with one small Worker in front (`worker/index.js`) that runs only for `/` and `/photo`: it sends each address the site answers to on to the right app. Every other file is served without it, and those requests are free and unlimited.
+
+**Two addresses.** LogoCircle is at `logo.kurolight.dev` and PhotoCircle Mix at `photo.kurolight.dev` (its page is the root there). `logocircle.`, `mix.` and `photocircle.kurolight.dev` lead to them, and so does `logo.kurolight.dev/photo`. The rules are in `src/sites.ts`, shared by the Worker and the pages. A browser keeps each address's saved work apart, so each app has exactly one real address; Mix reads the logos saved in LogoCircle through a hidden frame (`bridge.html`, `src/bridge.ts`), and the look (light or dark, layout) is shared in a cookie. On any other address (a preview, localhost, the desktop app) there is no split: Mix is at `/photo` as before. Each name has to be added to the Worker once, in the dashboard under *Settings → Domains & Routes → Add → Custom domain*; Cloudflare makes the DNS record and certificate. `npm run e2e:split` (after a build) tests all of this against the Worker run locally by `wrangler dev`, on `logo.kuro.localhost` and `photo.kuro.localhost`.
 
 **From Git (recommended).** In the Cloudflare dashboard go to *Workers & Pages → Create → Import a repository*, pick this repo, and set:
 

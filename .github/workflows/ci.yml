@@ -15,3 +15,5 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # The Worker in front of the site and its config, checked without deploying anything.
+      - run: npx wrangler deploy --dry-run

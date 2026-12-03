@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.28',
+    date: '3 Dec 2026',
+    changes: [
+      'PhotoCircle Mix has its own address: photo.kurolight.dev. LogoCircle stays at logo.kurolight.dev, and the old /photo link leads to the new one',
+      'mix., photocircle. and logocircle.kurolight.dev work too',
+      'Each address keeps its own saved work. Mix still offers the logos saved in LogoCircle, and light or dark is one choice for both',
+    ],
+  },
+  {
     version: '1.27',
     date: '2 Dec 2026',
     changes: [

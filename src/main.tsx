@@ -5,6 +5,15 @@ import { App } from './App';
 import { useDoc } from './store/doc';
 import { useUi } from './store/ui';
 import { docToSvg } from './export/svg';
+import { leaveIfMisplaced, onMixSite } from './sites';
+
+// Reached at an address that is not LogoCircle's own: go there instead of starting up here.
+const leaving = leaveIfMisplaced('logo');
+
+// Offline use. Never on PhotoCircle Mix's address: there the root is Mix's page, and this would answer it with LogoCircle.
+if (!leaving && !onMixSite() && import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true }));
+}
 
 // After a new deploy an open tab may ask for a chunk that no longer exists: reload once.
 window.addEventListener('vite:preloadError', () => {
@@ -22,8 +31,9 @@ window.addEventListener('vite:preloadError', () => {
   svg: (options?: Parameters<typeof docToSvg>[1]) => docToSvg(useDoc.getState().doc, options),
 };
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+if (!leaving)
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );

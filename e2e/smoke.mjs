@@ -47,11 +47,14 @@ async function waitForServer() {
 
 /** Screen position of a document point. */
 const toScreen = (page, x, y) =>
-  page.evaluate(([px, py]) => {
-    const v = window.__lc.ui().view;
-    const r = document.querySelector('.stage-svg').getBoundingClientRect();
-    return { x: r.left + px * v.k + v.x, y: r.top + py * v.k + v.y };
-  }, [x, y]);
+  page.evaluate(
+    ([px, py]) => {
+      const v = window.__lc.ui().view;
+      const r = document.querySelector('.stage-svg').getBoundingClientRect();
+      return { x: r.left + px * v.k + v.x, y: r.top + py * v.k + v.y };
+    },
+    [x, y],
+  );
 
 const state = (page) =>
   page.evaluate(() => {
@@ -226,7 +229,12 @@ async function geometric(browser, phone) {
     await page.getByRole('button', { name: /^Repeat, same spacing/ }).click();
     await page.waitForTimeout(phone ? 250 : 120);
   }
-  const ys = await page.evaluate(() => window.__lc.doc().guides.filter((g) => g.type === 'line').map((g) => Math.round(g.y0)));
+  const ys = await page.evaluate(() =>
+    window.__lc
+      .doc()
+      .guides.filter((g) => g.type === 'line')
+      .map((g) => Math.round(g.y0)),
+  );
   const gaps = ys.slice(1).map((y, i) => y - ys[i]);
   check(ys.length === 5 && gaps.every((g) => Math.abs(g - gaps[0]) <= 1), `Repeat made evenly spaced lines (${ys.join(', ')})`);
 
@@ -341,8 +349,14 @@ async function touch(browser) {
   // One finger lands on the circle (would color it), then a second arrives: that is a pinch, nothing gets colored.
   const k0 = await page.evaluate(() => window.__lc.ui().view.k);
   await touchEv('touchStart', [[c.x, c.y]]);
-  await touchEv('touchStart', [[c.x, c.y], [c.x + 60, c.y]]);
-  await touchEv('touchMove', [[c.x - 40, c.y], [c.x + 100, c.y]]);
+  await touchEv('touchStart', [
+    [c.x, c.y],
+    [c.x + 60, c.y],
+  ]);
+  await touchEv('touchMove', [
+    [c.x - 40, c.y],
+    [c.x + 100, c.y],
+  ]);
   await touchEv('touchEnd', []);
   await page.waitForTimeout(100);
   const k1 = await page.evaluate(() => window.__lc.ui().view.k);
@@ -431,7 +445,13 @@ async function controls(browser) {
   check(Object.keys((await doc()).groups).length === 0, 'Ctrl+Shift+G ungroups');
   await page.keyboard.press('Escape');
   await fromGroup(page, 'Select', 'Selection/Lasso');
-  await stroke([[150, 150], [900, 150], [900, 900], [150, 900], [150, 160]]);
+  await stroke([
+    [150, 150],
+    [900, 150],
+    [900, 900],
+    [150, 900],
+    [150, 160],
+  ]);
   check((await ui()).sel === 2, 'the lasso selects what it surrounds');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -527,11 +547,17 @@ async function controls(browser) {
     // the question mark in the top bar (its popover has a button of the same name)
     await page.locator('.chrome-top').getByRole('button', { name: 'Help' }).click();
     await page.getByRole('button', { name: 'Examples', exact: true }).click();
-    await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+    await page
+      .getByRole('button', { name: new RegExp(`^${name}`) })
+      .first()
+      .click();
     await page.waitForFunction((n) => window.__lc.doc().name === n, name);
     const ex = await doc();
     const used = new Set(ex.shapes.map((sh) => sh.fill));
-    check(ex.shapes.length > 0 && [...used].every((f) => Number.isInteger(f) && f < ex.palette.length) && used.size === ex.palette.length, `the ${name} example uses each of its ${ex.palette.length} colors`);
+    check(
+      ex.shapes.length > 0 && [...used].every((f) => Number.isInteger(f) && f < ex.palette.length) && used.size === ex.palette.length,
+      `the ${name} example uses each of its ${ex.palette.length} colors`,
+    );
   }
   await page.screenshot({ path: join(shots, 'controls-desktop.png') });
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
@@ -566,7 +592,10 @@ async function refinements(browser) {
   await page.mouse.click(corner.x, corner.y, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Round this corner' }).click();
   sq = (await doc()).guides.at(-1);
-  check(Array.isArray(sq.radii) && sq.radii[1] > 0 && sq.radii[0] === 0 && sq.radii[2] === 0 && sq.radii[3] === 0, `right-click → Round this corner rounds only that corner (${JSON.stringify(sq.radii)})`);
+  check(
+    Array.isArray(sq.radii) && sq.radii[1] > 0 && sq.radii[0] === 0 && sq.radii[2] === 0 && sq.radii[3] === 0,
+    `right-click → Round this corner rounds only that corner (${JSON.stringify(sq.radii)})`,
+  );
   await page.getByLabel('Corner rounding value').fill('25');
   await page.getByLabel('Corner rounding value').press('Enter');
   check((await doc()).guides.at(-1).radii[1] === 25, 'the amount of rounding can be set');
@@ -618,7 +647,10 @@ async function refinements(browser) {
   const xs0 = poly.pts.map((p) => p.x);
   const right = Math.max(...xs0);
   const midY = (Math.min(...poly.pts.map((p) => p.y)) + Math.max(...poly.pts.map((p) => p.y))) / 2;
-  check(poly.pts.length === 6 && new Set(poly.pts.map((p, i) => Math.round(Math.hypot(poly.pts[(i + 1) % 6].x - p.x, poly.pts[(i + 1) % 6].y - p.y)))).size === 1, 'a new polygon is a regular hexagon');
+  check(
+    poly.pts.length === 6 && new Set(poly.pts.map((p, i) => Math.round(Math.hypot(poly.pts[(i + 1) % 6].x - p.x, poly.pts[(i + 1) % 6].y - p.y)))).size === 1,
+    'a new polygon is a regular hexagon',
+  );
   await drag(page, [right, midY], [right + 120, midY]);
   poly = (await doc()).guides.at(-1);
   check(poly.pts.length === 6 && Math.max(...poly.pts.map((p) => p.x)) > right + 60, 'dragging its side stretches it, with no point added');
@@ -719,7 +751,10 @@ async function refinements(browser) {
   check(Math.abs((await ui()).view.x - v0.x) > 30, 'and a right drag moves the view');
   await page.evaluate(() => window.__lc.ui().set({ sheet: 'settings' }));
   await page.getByRole('switch', { name: 'Tool names' }).click();
-  check((await page.locator('.dock .tool > span').first().isVisible()) === false && (await page.locator('.dock .tool[aria-label="Text"]').count()) === 1, 'Tool names off leaves icons only, still named for screen readers');
+  check(
+    (await page.locator('.dock .tool > span').first().isVisible()) === false && (await page.locator('.dock .tool[aria-label="Text"]').count()) === 1,
+    'Tool names off leaves icons only, still named for screen readers',
+  );
   await page.getByRole('switch', { name: 'Tool names' }).click();
   await page.getByRole('radio', { name: 'Mobile' }).click();
   check((await page.evaluate(() => document.documentElement.dataset.layout)) === 'phone', 'Layout: Mobile gives the phone interface on a big screen');
@@ -769,7 +804,10 @@ async function phoneLayout(browser) {
   await btn('Menu').click();
   await page.waitForTimeout(450);
   const menuBox = await page.getByRole('dialog', { name: 'LogoCircle' }).boundingBox();
-  check(menuBox.y >= topBar.y + topBar.height && menuBox.y < topBar.y + topBar.height + 20 && menuBox.y + menuBox.height < vh * 0.85, `the menu drops down just under the top bar (top ${Math.round(menuBox.y)}, bar ends ${Math.round(topBar.y + topBar.height)})`);
+  check(
+    menuBox.y >= topBar.y + topBar.height && menuBox.y < topBar.y + topBar.height + 20 && menuBox.y + menuBox.height < vh * 0.85,
+    `the menu drops down just under the top bar (top ${Math.round(menuBox.y)}, bar ends ${Math.round(topBar.y + topBar.height)})`,
+  );
   const cdp = await ctx.newCDPSession(page);
   const sx = menuBox.x + menuBox.width / 2;
   const sy = menuBox.y + menuBox.height - 10;
@@ -800,7 +838,10 @@ async function phoneLayout(browser) {
   const sizeBox = await page.getByRole('slider', { name: 'Size' }).boundingBox();
   const spacingBox = await page.getByRole('slider', { name: 'Letter spacing' }).boundingBox();
   const panelBox = await panel.boundingBox();
-  check(sizeBox.y + sizeBox.height <= panelBox.y + panelBox.height && spacingBox.y + spacingBox.height <= panelBox.y + panelBox.height, 'Size shows both sliders without scrolling or growing the panel');
+  check(
+    sizeBox.y + sizeBox.height <= panelBox.y + panelBox.height && spacingBox.y + spacingBox.height <= panelBox.y + panelBox.height,
+    'Size shows both sliders without scrolling or growing the panel',
+  );
   // the word shows on the canvas, above the panel, and follows the size
   await page.waitForTimeout(500);
   const h0 = (await page.locator('.text-preview').boundingBox()).height;
@@ -872,7 +913,10 @@ async function phoneLayout(browser) {
   // Photo lives under More, in Import photo, with a way to paste one.
   await btn('More').click();
   await page.getByRole('menuitem', { name: 'Import photo' }).click();
-  check((await page.getByRole('menuitem', { name: 'Choose photo' }).count()) === 1 && (await page.getByRole('menuitem', { name: 'Paste photo' }).count()) === 1, 'More, Import photo offers choosing or pasting a photo');
+  check(
+    (await page.getByRole('menuitem', { name: 'Choose photo' }).count()) === 1 && (await page.getByRole('menuitem', { name: 'Paste photo' }).count()) === 1,
+    'More, Import photo offers choosing or pasting a photo',
+  );
   await page.keyboard.press('Escape');
   await btn('More options').click();
   check((await page.getByRole('button', { name: 'Redo' }).count()) === 1 && (await page.getByRole('button', { name: 'Export' }).count()) === 1, 'the three dots hold Redo, Save and Export');
@@ -958,14 +1002,23 @@ async function firstVisit(browser, phone) {
     const doc = window.__lc.doc();
     return { shapes: doc.shapes.length, words: Object.values(doc.groups).map((g) => g.text?.value), colors: doc.palette.length };
   });
-  check(d.shapes >= 3 && d.words.includes('default') && d.words.includes('Create your logo with LogoCircle') && d.colors === 2, `starts with a small example, a line on top and two colors (${d.shapes} shapes, ${JSON.stringify(d.words)}, ${d.colors} colors)`);
+  check(
+    d.shapes >= 3 && d.words.includes('default') && d.words.includes('Create your logo with LogoCircle') && d.colors === 2,
+    `starts with a small example, a line on top and two colors (${d.shapes} shapes, ${JSON.stringify(d.words)}, ${d.colors} colors)`,
+  );
 
   // Colors: a new one only exists once a color is picked for it; up to four in Classic; remove one again.
   const addBtn = page.getByRole('button', { name: 'Add color', exact: true });
   await addBtn.click();
   const newPanel = page.getByRole('dialog', { name: 'New color' });
-  check((await newPanel.locator('.basic-dot[data-active]').count()) === 0 && (await newPanel.getByLabel('Hex color').inputValue()) === '#2a9d55', 'a new color starts on green, with nothing marked as chosen');
-  check((await newPanel.getByRole('button', { name: /^Sets/ }).count()) === 1 && (await newPanel.getByRole('button', { name: 'Remove color' }).count()) === 0, 'the new color panel has Sets (and nothing to remove)');
+  check(
+    (await newPanel.locator('.basic-dot[data-active]').count()) === 0 && (await newPanel.getByLabel('Hex color').inputValue()) === '#2a9d55',
+    'a new color starts on green, with nothing marked as chosen',
+  );
+  check(
+    (await newPanel.getByRole('button', { name: /^Sets/ }).count()) === 1 && (await newPanel.getByRole('button', { name: 'Remove color' }).count()) === 0,
+    'the new color panel has Sets (and nothing to remove)',
+  );
   await page.keyboard.press('Escape');
   check((await page.evaluate(() => window.__lc.doc().palette.length)) === 2, 'opening Add and leaving adds nothing');
   await addBtn.click();
@@ -1037,7 +1090,10 @@ async function desktopBar(browser) {
   check((await has('Shapes')) && !(await has('Circle')), 'the bar starts compact');
   await btn('Expand bar').click();
   await page.mouse.move(700, 300);
-  check((await has('Circle')) && (await has('Square')) && (await has('Triangle')) && (await has('Line')) && (await has('Draw')) && (await has('Erase')), 'expanded: shapes, lines and Erase get buttons of their own');
+  check(
+    (await has('Circle')) && (await has('Square')) && (await has('Triangle')) && (await has('Line')) && (await has('Draw')) && (await has('Erase')),
+    'expanded: shapes, lines and Erase get buttons of their own',
+  );
   await btn('Shapes').hover();
   check((await page.getByRole('menuitem', { name: /^Polygon/ }).count()) === 1 && (await page.getByRole('menuitem', { name: /^Circle/ }).count()) === 0, 'Polygon and Star stay in the Shapes list');
   await btn('Cut').hover();
@@ -1124,7 +1180,10 @@ async function shapesAndMenus(browser) {
   const main = await menuItems();
   check(!main.some((t) => t.startsWith('Flip sideways')) && main.some((t) => t.startsWith('Flip')), 'the right-click menu groups the flips');
   await page.getByRole('menuitem', { name: /^Flip/ }).first().hover();
-  check((await page.locator('.ctx-sub .menu-item').allTextContents()).some((t) => t.startsWith('Flip sideways')), 'and shows them beside it on hover');
+  check(
+    (await page.locator('.ctx-sub .menu-item').allTextContents()).some((t) => t.startsWith('Flip sideways')),
+    'and shows them beside it on hover',
+  );
   await page.keyboard.press('Escape');
 
   // Move: only moving and turning, and a little room around a small thing to grab it.
@@ -1196,6 +1255,23 @@ async function shapesAndMenus(browser) {
   const a = fl.find((g) => g.id === 'fa');
   check(fl.some((g) => g.type === 'edges') && a && a.x1 < 495, `an arc joins them and the lines stop where it starts (${a && a.x1.toFixed(1)})`);
   await page.screenshot({ path: join(shots, 'fillet.png') });
+
+  // Advanced: G2 smooth corners on a rounded square.
+  await page.evaluate(() => {
+    const d = window.__lc.doc();
+    window.__lc.commit({ ...d, guides: [{ id: 'sq', type: 'rect', cx: 512, cy: 512, w: 400, h: 400, rot: 0, radius: 90 }] });
+    window.__lc.ui().set({ mode: 'advanced', panelOpen: true, selection: ['sq'] });
+  });
+  const g2 = page.getByRole('button', { name: 'G2 smooth corner' });
+  await g2.waitFor();
+  await page.screenshot({ path: join(shots, 'corners-plain.png') });
+  await g2.click();
+  const sq = (await guides()).find((g) => g.id === 'sq');
+  check(sq?.smooth === true && (await g2.getAttribute('aria-pressed')) === 'true', 'Advanced has G2 smooth corner for a rounded outline');
+  await page.screenshot({ path: join(shots, 'corners-smooth.png') });
+  await page.keyboard.press('Control+z');
+  check(!(await guides()).find((g) => g.id === 'sq')?.smooth, 'and it is one step to undo');
+
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
   await ctx.close();
 }
@@ -1223,7 +1299,7 @@ async function listsAndPhoneText(browser) {
     await page.mouse.move(700, 120);
     // (the base's dot would sit under the bottom stretch handle, so that one stays hidden)
     check((await page.locator('.handle-mid').count()) === 2, "a triangle's sides have dots that add a point");
-    const before = (await page.evaluate(() => window.__lc.doc().guides[0].pts.length));
+    const before = await page.evaluate(() => window.__lc.doc().guides[0].pts.length);
     const dot = await page.locator('.handle-mid').first().boundingBox();
     await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
     await page.mouse.down();
@@ -1246,7 +1322,10 @@ async function listsAndPhoneText(browser) {
     await page.waitForTimeout(700);
     await touchEv('touchEnd', []);
     await page.waitForTimeout(500);
-    await page.getByRole('menuitem', { name: /^Color/ }).first().click();
+    await page
+      .getByRole('menuitem', { name: /^Color/ })
+      .first()
+      .click();
     await page.waitForTimeout(150);
     const m = await page.locator('.ctx-menu').boundingBox();
     check(m && m.y >= 0 && m.y + m.height <= vh + 1, `the hold menu stays on the screen as it grows (${Math.round(m?.y ?? -1)} to ${Math.round((m?.y ?? 0) + (m?.height ?? 0))} of ${vh})`);
@@ -1261,7 +1340,10 @@ async function listsAndPhoneText(browser) {
     const word = await page.locator('.text-preview').boundingBox();
     const panel = await page.getByRole('dialog', { name: 'Add text' }).boundingBox();
     check(word && (await shapes()) === 0, 'on a phone too, the word shows on the canvas while typing');
-    check(word && panel && word.y + word.height <= panel.y + 1 && word.y >= 0, `above the panel (${Math.round(word?.y ?? 0)}–${Math.round((word?.y ?? 0) + (word?.height ?? 0))}, panel at ${Math.round(panel?.y ?? 0)})`);
+    check(
+      word && panel && word.y + word.height <= panel.y + 1 && word.y >= 0,
+      `above the panel (${Math.round(word?.y ?? 0)}–${Math.round((word?.y ?? 0) + (word?.height ?? 0))}, panel at ${Math.round(panel?.y ?? 0)})`,
+    );
     await page.getByRole('dialog', { name: 'Add text' }).getByRole('button', { name: 'Close' }).click();
     await page.waitForTimeout(500);
     check((await shapes()) === 0 && (await page.locator('.text-preview').count()) === 0, 'X cancels');
@@ -1302,7 +1384,10 @@ async function movePoints(browser) {
   const corner = await toScreen(page, sq.cx + sq.w / 2, sq.cy + sq.h / 2);
   await page.mouse.click(corner.x, corner.y, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Move corner' }).click();
-  check((await mode()) === 'points' && (await page.locator('.handle-box').count()) === 0 && (await page.locator('.handle-pt').count()) === 4, 'Move corner: corners come first, the resize handles step aside');
+  check(
+    (await mode()) === 'points' && (await page.locator('.handle-box').count()) === 0 && (await page.locator('.handle-pt').count()) === 4,
+    'Move corner: corners come first, the resize handles step aside',
+  );
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
   await page.mouse.move(corner.x + 30, corner.y + 40, { steps: 5 });
@@ -1369,7 +1454,10 @@ async function bordersAndFlips(browser) {
   // The flips share one list in the bar.
   await btn('Flip').hover();
   await page.waitForTimeout(200);
-  check((await page.getByRole('button', { name: 'Flip sideways' }).count()) === 1 && (await page.getByRole('button', { name: 'Mirror copy' }).count()) === 1, 'Flip opens on hover: sideways, upside down, mirror copy');
+  check(
+    (await page.getByRole('button', { name: 'Flip sideways' }).count()) === 1 && (await page.getByRole('button', { name: 'Mirror copy' }).count()) === 1,
+    'Flip opens on hover: sideways, upside down, mirror copy',
+  );
   await page.mouse.move(800, 120);
   await page.keyboard.press('Escape');
   // Outline, as a text color: the letters come in as outlines, to color in, cut or thicken.
@@ -1380,18 +1468,23 @@ async function bordersAndFlips(browser) {
   await page.getByRole('textbox', { name: 'Text', exact: true }).fill('Ring');
   await btn('Outline').click();
   await page.waitForTimeout(600);
-  check((await btn('Outline').getAttribute('aria-pressed')) === 'true' && (await page.getByRole('slider', { name: 'Border' }).count()) === 0, 'Outline is picked, and the border settings make way for a note');
+  check(
+    (await btn('Outline').getAttribute('aria-pressed')) === 'true' && (await page.getByRole('slider', { name: 'Border' }).count()) === 0,
+    'Outline is picked, and the border settings make way for a note',
+  );
   check((await page.locator('.text-preview-outline').count()) === 1 && (await page.locator('.tx-preview-outline').count()) === 1, 'the word shows as thin lines, on the canvas and in the preview');
   await btn('Add to canvas').click();
   await page.waitForTimeout(800);
   const word = () =>
     page.evaluate(() => {
       const d = window.__lc.doc();
-      const gid = Object.keys(d.groups).filter((k) => d.groups[k].letters).pop();
+      const gid = Object.keys(d.groups)
+        .filter((k) => d.groups[k].letters)
+        .pop();
       const box = (g) => {
         const xs = [];
         const ys = [];
-        for (const e of g.edges ?? []) for (const k of ['0', '1', '2', '3']) if (e.c['x' + k] !== undefined) xs.push(e.c['x' + k]), ys.push(e.c['y' + k]);
+        for (const e of g.edges ?? []) for (const k of ['0', '1', '2', '3']) if (e.c['x' + k] !== undefined) (xs.push(e.c['x' + k]), ys.push(e.c['y' + k]));
         return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
       };
       const guides = d.guides.filter((g) => g.group === gid);
@@ -1404,13 +1497,19 @@ async function bordersAndFlips(browser) {
       };
     });
   let w = await word();
-  check(w.name === 'Ring' && w.letters.length === 0 && w.guides.length === 7 && w.guides.every((g) => g.type === 'edges' && g.closed && g.width === 0), `Outline: the word comes in as outlines, one per line of each letter, nothing filled (${w.guides.length})`);
+  check(
+    w.name === 'Ring' && w.letters.length === 0 && w.guides.length === 7 && w.guides.every((g) => g.type === 'edges' && g.closed && g.width === 0),
+    `Outline: the word comes in as outlines, one per line of each letter, nothing filled (${w.guides.length})`,
+  );
   check(w.selected === w.guides.length, 'and lands selected as one word');
   // Coloring the whole word fills the letters and leaves their holes open (the R's, the g's).
   await btn('Color 1').click();
   await page.waitForTimeout(500);
   w = await word();
-  check(w.letters.length === 5 && w.letters.filter((l) => l.rings === 2).length === 2 && w.letters.every((l) => l.fill === 0 && l.linked), `coloring the word fills its letters with their holes open (${JSON.stringify(w.letters)})`);
+  check(
+    w.letters.length === 5 && w.letters.filter((l) => l.rings === 2).length === 2 && w.letters.every((l) => l.fill === 0 && l.linked),
+    `coloring the word fills its letters with their holes open (${JSON.stringify(w.letters)})`,
+  );
   await page.keyboard.press('Control+z');
   await page.waitForTimeout(300);
   // Or color one area at a time, as with any outlines.
@@ -1433,7 +1532,9 @@ async function bordersAndFlips(browser) {
   // Thickness: the outlines become bands to color.
   await page.evaluate(() => {
     const d = window.__lc.doc();
-    const gid = Object.keys(d.groups).filter((k) => d.groups[k].letters).pop();
+    const gid = Object.keys(d.groups)
+      .filter((k) => d.groups[k].letters)
+      .pop();
     window.__lc.ui().set({ selection: d.guides.filter((g) => g.group === gid).map((g) => g.id), tool: 'arrange', erasing: false });
   });
   await page.waitForTimeout(300);
@@ -1455,7 +1556,12 @@ async function whatMoves(browser) {
   await page.waitForFunction(() => window.__lc.doc().shapes.some((s) => s.from));
   const hovered = () => page.locator('.guide.is-hover .guide-line').count();
   const selected = () => page.locator('.guide.is-selected .guide-line').count();
-  const circles = await page.evaluate(() => window.__lc.doc().guides.filter((g) => g.type === 'ellipse').map((g) => ({ cx: g.cx, cy: g.cy, r: g.rx })));
+  const circles = await page.evaluate(() =>
+    window.__lc
+      .doc()
+      .guides.filter((g) => g.type === 'ellipse')
+      .map((g) => ({ cx: g.cx, cy: g.cy, r: g.rx })),
+  );
   const [big, small] = circles.sort((a, b) => b.r - a.r);
   // Over a colored piece: both circles it is made from light up.
   const piece = await toScreen(page, big.cx - big.r * 0.4, big.cy + big.r * 0.2);
@@ -1473,7 +1579,10 @@ async function whatMoves(browser) {
   const box = await page.locator('.sel-frame').boundingBox();
   const a = await toScreen(page, big.cx - big.r, Math.min(big.cy - big.r, small.cy - small.r));
   const b = await toScreen(page, Math.max(big.cx + big.r, small.cx + small.r), big.cy + big.r);
-  check((await selected()) === 2 && Math.abs(box.x - a.x) < 6 && Math.abs(box.x + box.width - b.x) < 6 && Math.abs(box.y - a.y) < 6 && Math.abs(box.y + box.height - b.y) < 6, `a selected piece shows both its outlines, with the box around both circles (${Math.round(box.width)}×${Math.round(box.height)})`);
+  check(
+    (await selected()) === 2 && Math.abs(box.x - a.x) < 6 && Math.abs(box.x + box.width - b.x) < 6 && Math.abs(box.y - a.y) < 6 && Math.abs(box.y + box.height - b.y) < 6,
+    `a selected piece shows both its outlines, with the box around both circles (${Math.round(box.width)}×${Math.round(box.height)})`,
+  );
   check((await hovered()) === 0, 'nothing else lights up once it is selected');
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
   await ctx.close();
@@ -1573,7 +1682,9 @@ async function statusAndPaste(browser) {
 async function recipes(browser) {
   console.log('\nLogo recipes: built by npm run logo, dropped onto the canvas');
   const out = join(shots, 'recipe');
-  const run = spawnSync(process.execPath, [join(here, '..', 'scripts', 'logo.mjs'), join(here, '..', '.claude', 'skills', 'logocircle-logo', 'examples', 'peak.json'), '--out', out, '--no-png'], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, [join(here, '..', 'scripts', 'logo.mjs'), join(here, '..', '.claude', 'skills', 'logocircle-logo', 'examples', 'peak.json'), '--out', out, '--no-png'], {
+    encoding: 'utf8',
+  });
   let built = null;
   try {
     built = JSON.parse(run.stdout);
@@ -1624,7 +1735,10 @@ async function mirrorAndPicking(browser) {
     await page.mouse.click(at.x, at.y);
     let gs = await page.evaluate(() => window.__lc.doc().guides);
     const copy = gs[1];
-    check(gs.length === 2 && Math.abs(copy.cx - (2 * cx - g0.cx)) < 0.01 && Math.abs(copy.cy - g0.cy) < 0.01, `clicking the centre line adds a copy mirrored across it (${copy?.cx?.toFixed(1)}, ${copy?.cy?.toFixed(1)})`);
+    check(
+      gs.length === 2 && Math.abs(copy.cx - (2 * cx - g0.cx)) < 0.01 && Math.abs(copy.cy - g0.cy) < 0.01,
+      `clicking the centre line adds a copy mirrored across it (${copy?.cx?.toFixed(1)}, ${copy?.cy?.toFixed(1)})`,
+    );
     check((await state(page)).selection === 2, 'the copy joins the selection');
     // across the other centre line: four
     const at2 = await toScreen(page, cx + 350, cy);
@@ -1854,7 +1968,11 @@ async function textDesktop(browser) {
   const sb = await page.getByRole('slider', { name: 'Size' }).boundingBox();
   const cb = await page.getByRole('button', { name: 'Color 1', exact: true }).boundingBox();
   check(sb.y > pb.y && sb.y + sb.height < pb.y + pb.height && cb.y + cb.height < pb.y + pb.height, 'size and color stay in view while the fonts scroll');
-  const cols = () => page.locator('.tx-desk .tx-grid').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+  const cols = () =>
+    page
+      .locator('.tx-desk .tx-grid')
+      .first()
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
   const c0 = await cols();
   const edge = await page.locator('.panel-edge').boundingBox();
   await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
@@ -1862,7 +1980,10 @@ async function textDesktop(browser) {
   await page.mouse.move(edge.x + 260, edge.y + edge.height / 2, { steps: 6 });
   await page.mouse.up();
   const pb2 = await panel.boundingBox();
-  check(pb2.width > pb.width + 200 && (await cols()) > c0, `dragging the edge widens the panel (${Math.round(pb.width)} → ${Math.round(pb2.width)}) and shows more fonts side by side (${c0} → ${await cols()})`);
+  check(
+    pb2.width > pb.width + 200 && (await cols()) > c0,
+    `dragging the edge widens the panel (${Math.round(pb.width)} → ${Math.round(pb2.width)}) and shows more fonts side by side (${c0} → ${await cols()})`,
+  );
   await page.waitForTimeout(400);
   const word = await page.locator('.text-preview').boundingBox();
   const pb3 = await panel.boundingBox();
@@ -1896,13 +2017,25 @@ async function textDesktop(browser) {
   await page.screenshot({ path: join(shots, 'text-desktop.png') });
 
   // Retyping a word: shown live in its place, put back on click-off.
-  const before = await page.evaluate(() => window.__lc.doc().shapes.map((x) => x.id).join());
+  const before = await page.evaluate(() =>
+    window.__lc
+      .doc()
+      .shapes.map((x) => x.id)
+      .join(),
+  );
   await page.evaluate(() => window.__lc.ui().set({ sheet: 'text', textTarget: Object.keys(window.__lc.doc().groups)[0] }));
   await page.waitForTimeout(400);
   await field().fill('Wider');
   await page.waitForTimeout(500);
   await off();
-  const after = await page.evaluate(() => ({ n: window.__lc.doc().shapes.length, ids: window.__lc.doc().shapes.map((x) => x.id).join(), v: Object.values(window.__lc.doc().groups).map((g) => g.text.value) }));
+  const after = await page.evaluate(() => ({
+    n: window.__lc.doc().shapes.length,
+    ids: window.__lc
+      .doc()
+      .shapes.map((x) => x.id)
+      .join(),
+    v: Object.values(window.__lc.doc().groups).map((g) => g.text.value),
+  }));
   check(after.n === 5 && after.ids !== before && after.v.length === 1 && after.v[0] === 'Wider', 'retyping replaces the word in place');
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
   await ctx.close();
@@ -1922,7 +2055,29 @@ try {
       await fn(b, false);
       await fn(b, true);
     };
-    const flows = { controls, refinements, phoneLayout, sideways, touch, mirrorAndPicking, desktopBar, help, textDesktop, shapesAndMenus, listsAndPhoneText, movePoints, bordersAndFlips, whatMoves, pasting, statusAndPaste, recipes, wordmark: both(wordmark), photoToLogo: both(photoToLogo), geometric: both(geometric), firstVisit: both(firstVisit) };
+    const flows = {
+      controls,
+      refinements,
+      phoneLayout,
+      sideways,
+      touch,
+      mirrorAndPicking,
+      desktopBar,
+      help,
+      textDesktop,
+      shapesAndMenus,
+      listsAndPhoneText,
+      movePoints,
+      bordersAndFlips,
+      whatMoves,
+      pasting,
+      statusAndPaste,
+      recipes,
+      wordmark: both(wordmark),
+      photoToLogo: both(photoToLogo),
+      geometric: both(geometric),
+      firstVisit: both(firstVisit),
+    };
     for (const name of process.env.E2E_ONLY.split(',')) await flows[name](browser);
     throw 'only';
   }

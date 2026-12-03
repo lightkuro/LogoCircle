@@ -38,8 +38,11 @@
   --checker-a: #ffffff;
   --checker-b: #e9e9ec;
   --swatch-ring: rgba(0, 0, 0, 0.14);
-  --radius-chrome: 20px;
-  --radius-control: 12px;
+  /* Corners: 1 for plain circular corners. Where a browser can draw smooth (G2) corners, see the end of this
+     file, every radius grows by this much so a corner is cut as deep as before while easing in from further back. */
+  --g2: 1;
+  --radius-chrome: calc(20px * var(--g2));
+  --radius-control: calc(12px * var(--g2));
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -502,6 +505,7 @@ select {
 .loupe {
   position: absolute;
   border-radius: 999px;
+  corner-shape: round;
   overflow: hidden;
   background: var(--bg);
   box-shadow:
@@ -639,7 +643,7 @@ select {
   height: 52px;
   padding: 0 6px;
   border: 0;
-  border-radius: 15px;
+  border-radius: calc(15px * var(--g2));
   background: transparent;
   color: var(--text);
   font-size: 10.5px;
@@ -675,7 +679,7 @@ select {
   height: 38px;
   padding: 0 12px;
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--g2));
   background: transparent;
   color: var(--text);
   font-size: 13px;
@@ -715,7 +719,7 @@ select {
   height: 40px;
   padding: 0 16px;
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--g2));
   background: var(--sunken);
   color: var(--text);
   font-size: 14px;
@@ -743,7 +747,7 @@ select {
 }
 .btn[data-size='lg'] {
   height: 48px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--g2));
   font-size: 15px;
 }
 .btn svg {
@@ -781,12 +785,13 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 15px;
+  border-radius: calc(15px * var(--g2));
 }
 .swatch-dot {
   width: 30px;
   height: 30px;
   border-radius: 999px;
+  corner-shape: round;
   box-shadow: inset 0 0 0 1px var(--swatch-ring);
   transition:
     transform 180ms var(--ease-out),
@@ -806,6 +811,7 @@ select {
   width: 22px;
   height: 22px;
   border-radius: 999px;
+  corner-shape: round;
   flex-shrink: 0;
   box-shadow: inset 0 0 0 1px var(--swatch-ring);
 }
@@ -824,7 +830,7 @@ select {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   padding: 3px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--g2));
   background: var(--sunken);
 }
 .seg button {
@@ -833,7 +839,7 @@ select {
   height: 34px;
   padding: 0 14px;
   border: 0;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--g2));
   background: transparent;
   color: var(--muted);
   font-size: 13px;
@@ -849,7 +855,7 @@ select {
   top: 3px;
   bottom: 3px;
   left: 3px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--g2));
   background: var(--surface-solid);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.12),
@@ -878,17 +884,20 @@ select {
   width: 100%;
   height: 5px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--pressed);
 }
 .slider-fill {
   height: 100%;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--accent);
 }
 .slider-thumb {
   width: 22px;
   height: 22px;
   border-radius: 999px;
+  corner-shape: round;
   background: #fff;
   box-shadow:
     0 0 0 0.5px rgba(0, 0, 0, 0.12),
@@ -903,7 +912,7 @@ select {
   height: 30px;
   padding: 0 4px;
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--g2));
   background: transparent;
   text-align: right;
   font-size: 12.5px;
@@ -929,7 +938,7 @@ select {
 .pop {
   background: var(--surface-solid);
   color: var(--text);
-  border-radius: 16px;
+  border-radius: calc(16px * var(--g2));
   box-shadow: var(--shadow-pop);
   transform-origin: var(--transform-origin);
   transition:
@@ -948,7 +957,7 @@ select {
 
 .tip {
   padding: 5px 9px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--g2));
   background: #1c1c1f;
   color: #fff;
   font-size: 12px;
@@ -999,7 +1008,7 @@ select {
   display: flex;
   flex-direction: column;
   background: var(--surface-solid);
-  border-radius: 22px;
+  border-radius: calc(22px * var(--g2));
   box-shadow: var(--shadow-pop);
   transform: translate(-50%, -50%);
   transition:
@@ -1023,7 +1032,7 @@ select {
   /* a little wider on big screens */
   width: min(clamp(380px, 25vw, 540px), calc(100vw - 20px));
   max-height: calc(100dvh - 170px);
-  border-radius: 20px;
+  border-radius: calc(20px * var(--g2));
 }
 .dialog[data-place='top-left'],
 .dialog[data-place='left'] {
@@ -1111,7 +1120,7 @@ select {
   display: flex;
   flex-direction: column;
   background: var(--surface-solid);
-  border-radius: 22px 22px 0 0;
+  border-radius: calc(22px * var(--g2)) calc(22px * var(--g2)) 0 0;
   box-shadow: var(--shadow-pop);
   padding-bottom: var(--safe-bottom);
   transform: translateY(var(--drawer-swipe-movement-y, 0px));
@@ -1134,6 +1143,7 @@ select {
   height: 5px;
   margin: 8px auto 2px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--border-strong);
   flex-shrink: 0;
 }
@@ -1145,7 +1155,7 @@ select {
 .drawer-viewport[data-drop] .drawer {
   max-width: none;
   max-height: min(70dvh, calc(100dvh - var(--drop-top, 80px) - 16px));
-  border-radius: 20px;
+  border-radius: calc(20px * var(--g2));
   padding-bottom: 0;
   transform-origin: top left;
   transition:
@@ -1193,7 +1203,7 @@ select {
   height: 44px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--g2));
   background: var(--surface-solid);
   outline: none;
   transition:
@@ -1223,7 +1233,7 @@ select {
   min-height: 48px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--g2));
   background: transparent;
   text-align: left;
   font-size: 15px;
@@ -1384,7 +1394,7 @@ select {
   min-height: 38px;
   padding: 0 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--g2));
   background: transparent;
   color: var(--text);
   font-size: 13.5px;
@@ -1499,6 +1509,7 @@ select {
   width: 100%;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   box-shadow: inset 0 0 0 1px var(--swatch-ring);
   transition: transform 160ms var(--ease-out);
 }
@@ -1513,7 +1524,7 @@ select {
 }
 .field-sm {
   height: 34px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--g2));
   font-size: 13px;
 }
 
@@ -1584,7 +1595,7 @@ html[data-layout='phone'] .tool {
   gap: 7px;
   max-width: 100%;
   padding: 8px 13px 8px 11px;
-  border-radius: 16px;
+  border-radius: calc(16px * var(--g2));
   font-size: 13px;
   font-weight: 500;
   line-height: 1.3;
@@ -1604,7 +1615,7 @@ html[data-layout='phone'] .tool {
   gap: 2px;
   max-width: 100%;
   padding: 6px 13px;
-  border-radius: 16px;
+  border-radius: calc(16px * var(--g2));
   font-size: 13px;
   line-height: 1.3;
   color: var(--muted);
@@ -1645,6 +1656,7 @@ html[data-layout='phone'] .tool {
   height: 13px;
   flex-shrink: 0;
   border-radius: 50%;
+  corner-shape: round;
   box-shadow: inset 0 0 0 1px var(--swatch-ring);
 }
 /* The mode itself: dark, so it can't be missed, and tapping it ends the mode. */
@@ -1656,7 +1668,7 @@ html[data-layout='phone'] .tool {
   padding: 0 7px 0 10px;
   margin-right: 2px;
   border: 0;
-  border-radius: 11px;
+  border-radius: calc(11px * var(--g2));
   background: var(--accent);
   color: var(--accent-ink);
   font: inherit;
@@ -1745,7 +1757,7 @@ html[data-layout='phone'] .tool {
   width: 44px;
   height: 30px;
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--g2));
   background: transparent;
   color: var(--muted);
 }
@@ -1765,6 +1777,7 @@ html[data-layout='phone'] .tool {
   height: 36px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   color: var(--text);
   transition: transform 160ms var(--ease-out);
 }
@@ -1800,6 +1813,7 @@ html[data-layout='phone'] .tool {
   height: 18px;
   margin-left: auto;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--border-strong);
   transition: background-color 160ms ease;
 }
@@ -1811,6 +1825,7 @@ html[data-layout='phone'] .tool {
   width: 14px;
   height: 14px;
   border-radius: 999px;
+  corner-shape: round;
   background: #fff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   transition: transform 160ms var(--ease-out);
@@ -1842,6 +1857,7 @@ html[data-layout='phone'] .tool {
   padding: 0;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--muted);
   vertical-align: middle;
@@ -1925,7 +1941,7 @@ html[data-layout='phone'] .tool {
   min-width: 48px;
   padding: 0 4px;
   border: 0;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--g2));
   background: transparent;
   color: var(--muted);
   font-size: 12px;
@@ -2042,7 +2058,7 @@ html[data-layout='side'] .dialog[data-place='top-right'] {
 .picker2-square {
   position: relative;
   height: 150px;
-  border-radius: 10px 10px 0 0;
+  border-radius: calc(10px * var(--g2)) calc(10px * var(--g2)) 0 0;
   background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
   cursor: crosshair;
   outline: none;
@@ -2050,7 +2066,7 @@ html[data-layout='side'] .dialog[data-place='top-right'] {
 .picker2-strip {
   position: relative;
   height: 22px;
-  border-radius: 0 0 10px 10px;
+  border-radius: 0 0 calc(10px * var(--g2)) calc(10px * var(--g2));
   cursor: ew-resize;
   outline: none;
 }
@@ -2060,6 +2076,7 @@ html[data-layout='side'] .dialog[data-place='top-right'] {
   height: 22px;
   margin: -11px 0 0 -11px;
   border-radius: 999px;
+  corner-shape: round;
   box-shadow:
     0 0 0 2.5px #fff,
     0 1px 4px rgba(0, 0, 0, 0.35);
@@ -2092,7 +2109,7 @@ html[data-layout='side'] .dialog[data-place='top-right'] {
   width: 64px;
   height: 64px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--g2));
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--swatch-ring);
 }
@@ -2230,7 +2247,7 @@ html[data-labels='off'] .dock .tool .tool-caret {
   height: 52px;
   margin-left: 1px;
   border: 0;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--g2));
   background: transparent;
   color: var(--muted);
   cursor: ew-resize;
@@ -2296,4 +2313,42 @@ html[data-input='mouse'] .swatch {
 }
 .flyout .menu-item[data-open] {
   background: var(--hover);
+}
+
+/* ------------------------------------------------------------------------
+   Smooth corners (G2)
+   A plain rounded corner is a quarter circle: where it leaves the straight
+   side the bend jumps from nothing to full at once. A smooth corner eases
+   in instead, which is the look of Apple's icons and panels. Browsers that
+   can draw one (corner-shape) get it on everything that is rounded; the
+   others keep the plain corner, with nothing else changed.
+
+   superellipse(1.5) cuts a corner less deep than a circle of the same
+   radius, so the radii grow by --g2 to keep each corner looking as round as
+   it did. Pills and dots stay true circles: wherever a radius is 999px or
+   50%, `corner-shape: round` is written right beside it.
+   ------------------------------------------------------------------------ */
+@supports (corner-shape: superellipse(1.5)) {
+  :root {
+    --g2: 1.35;
+  }
+  *,
+  ::before,
+  ::after {
+    corner-shape: superellipse(1.5);
+  }
+  /* Dots and switches whose radius is set on the element itself. */
+  [style*='border-radius: 999px'],
+  [style*='border-radius: 50%'] {
+    corner-shape: round;
+  }
+  /* The two first builds of PhotoCircle Mix, kept to compare, stay exactly as they were. */
+  html[data-pm-version='a'],
+  html[data-pm-version='b'] {
+    --g2: 1;
+  }
+  html[data-pm-version='a'] *,
+  html[data-pm-version='b'] * {
+    corner-shape: round;
+  }
 }

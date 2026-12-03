@@ -28,10 +28,10 @@ interface Thick {
 export type OutlineSpec =
   | ({ type: 'circle'; cx: number; cy: number; r: number } & Thick)
   | ({ type: 'ellipse'; cx: number; cy: number; rx: number; ry: number; rotate?: number } & Thick)
-  | ({ type: 'rect'; cx: number; cy: number; w: number; h: number; rotate?: number; radius?: number | [number, number, number, number] } & Thick)
+  | ({ type: 'rect'; cx: number; cy: number; w: number; h: number; rotate?: number; radius?: number | [number, number, number, number]; smooth?: boolean } & Thick)
   | { type: 'line'; from: XY; to: XY; width?: number; ends?: 'round' | 'flat' }
-  | ({ type: 'polygon'; points: XY[]; radius?: number | number[] } & Thick)
-  | ({ type: 'regular'; cx: number; cy: number; r: number; sides: number; rotate?: number; star?: number; radius?: number } & Thick)
+  | ({ type: 'polygon'; points: XY[]; radius?: number | number[]; smooth?: boolean } & Thick)
+  | ({ type: 'regular'; cx: number; cy: number; r: number; sides: number; rotate?: number; star?: number; radius?: number; smooth?: boolean } & Thick)
   | ({ type: 'curve'; points: XY[]; closed?: boolean } & Thick);
 
 export interface TextSpec {
@@ -137,6 +137,7 @@ function toGuide(o: OutlineSpec, i: number): Guide {
         rot: deg(o.rotate),
         radius: typeof o.radius === 'number' ? o.radius : 0,
         ...(radii ? { radii: [...radii] as [number, number, number, number] } : null),
+        ...(o.smooth ? { smooth: true } : null),
         ...thick(o),
       };
     }
@@ -146,13 +147,13 @@ function toGuide(o: OutlineSpec, i: number): Guide {
     case 'polygon': {
       check(Array.isArray(o.points) && o.points.length >= 3 && o.points.every((p) => Array.isArray(p) && finite(...p)), `${where}: needs at least three points [x, y]`);
       const radii = typeof o.radius === 'number' ? o.points.map(() => o.radius as number) : o.radius;
-      return { id, type: 'poly', pts: o.points.map(pt), ...(radii ? { radii: [...radii] } : null), ...thick(o) };
+      return { id, type: 'poly', pts: o.points.map(pt), ...(radii ? { radii: [...radii] } : null), ...(o.smooth ? { smooth: true } : null), ...thick(o) };
     }
     case 'regular': {
       check(finite(o.cx, o.cy, o.r, o.sides) && o.r > 0 && o.sides >= 3, `${where}: needs cx, cy, r > 0 and sides ≥ 3`);
       check(o.star === undefined || (o.star > 0 && o.star < 1), `${where}: star is the inner radius as a fraction of r, between 0 and 1`);
       const pts = regularPoints(o.cx, o.cy, o.r, Math.round(o.sides), deg(o.rotate), o.star ?? 1);
-      return { id, type: 'poly', pts, ...(o.radius ? { radii: pts.map(() => o.radius!) } : null), ...thick(o) };
+      return { id, type: 'poly', pts, ...(o.radius ? { radii: pts.map(() => o.radius!) } : null), ...(o.smooth ? { smooth: true } : null), ...thick(o) };
     }
     case 'curve':
       check(Array.isArray(o.points) && o.points.length >= 2 && o.points.every((p) => Array.isArray(p) && finite(...p)), `${where}: needs at least two points [x, y]`);

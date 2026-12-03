@@ -28,14 +28,15 @@ import {
   SquaresIntersect,
   SquaresSubtract,
   SquaresUnite,
+  Squircle,
   Ungroup,
 } from 'lucide-react';
 import { useDoc, getDoc, commit } from '@/store/doc';
 import { useUi } from '@/store/ui';
 import { board, resolveFill } from '@/model/doc';
 import { selectionBBox, updateGuide } from '@/model/ops';
-import { isClosedGuide, setCornerRadius } from '@/model/guides';
-import type { Doc, Fill, Guide } from '@/model/types';
+import { cornerRadius, isClosedGuide, setCornerRadius } from '@/model/guides';
+import type { Doc, Fill, Guide, PolyGuide, RectGuide } from '@/model/types';
 import { editFrame, fillSelectedOutlines, fitToScreen, setBoard } from '@/actions';
 import {
   alignSelection,
@@ -175,13 +176,7 @@ function CanvasSettings() {
             <Magnet />
             {snap ? 'Snap on' : 'Snap off'}
           </button>
-          <button
-            type="button"
-            className="chip flex-1 justify-center"
-            style={{ background: 'var(--sunken)' }}
-            data-active={grid > 0}
-            onClick={() => useUi.setState({ grid: grid > 0 ? 0 : 64 })}
-          >
+          <button type="button" className="chip flex-1 justify-center" style={{ background: 'var(--sunken)' }} data-active={grid > 0} onClick={() => useUi.setState({ grid: grid > 0 ? 0 : 64 })}>
             <Grid3x3 />
             Grid
           </button>
@@ -208,6 +203,15 @@ function Inspector() {
   const guides = doc.guides.filter((g) => selection.includes(g.id));
   const first = shapes[0];
   const rect = guides.length === 1 && guides[0]!.type === 'rect' ? guides[0] : null;
+  // Outlines with corners that can be rounded: how the rounding is drawn is a choice for all of those picked.
+  const cornered = guides.filter((g): g is RectGuide | PolyGuide => g.type === 'rect' || g.type === 'poly');
+  const smooth = cornered.length > 0 && cornered.every((g) => g.smooth);
+  const rounded = cornered.some((g) => cornerRadius(g, -1) > 0);
+  const setSmooth = (on: boolean): void => {
+    let next = getDoc();
+    for (const g of cornered) next = updateGuide(next, g.id, { ...g, smooth: on || undefined });
+    commit(next);
+  };
   const grouped = shapes.some((s) => s.group);
   const patchGuide = (g: Guide): void => commit(updateGuide(getDoc(), g.id, g));
 
@@ -231,6 +235,24 @@ function Inspector() {
             />
             {rect && <NumField label="Radius" value={rect.radius} onCommit={(v) => patchGuide(setCornerRadius(rect, -1, v))} />}
           </div>
+        </Section>
+      )}
+
+      {cornered.length > 0 && (
+        <Section title="Corners">
+          <button
+            type="button"
+            className="chip w-full justify-center"
+            style={{ background: 'var(--sunken)' }}
+            data-active={smooth}
+            aria-pressed={smooth}
+            title="Rounding eases in from the straight side, with no instant turn into a circle"
+            onClick={() => setSmooth(!smooth)}
+          >
+            <Squircle />
+            G2 smooth corner
+          </button>
+          {!rounded && <p className="m-0 pt-1.5 text-[12.5px] leading-snug text-muted">Shows once a corner is rounded.</p>}
         </Section>
       )}
 
@@ -261,32 +283,68 @@ function Inspector() {
 
       <Section title="Align">
         <div className="flex flex-wrap gap-0.5">
-          <IconButton label="Align left" onClick={() => alignSelection('left')}><AlignStartVertical /></IconButton>
-          <IconButton label="Align centre" onClick={() => alignSelection('center')}><AlignCenterVertical /></IconButton>
-          <IconButton label="Align right" onClick={() => alignSelection('right')}><AlignEndVertical /></IconButton>
-          <IconButton label="Align top" onClick={() => alignSelection('top')}><AlignStartHorizontal /></IconButton>
-          <IconButton label="Align middle" onClick={() => alignSelection('middle')}><AlignCenterHorizontal /></IconButton>
-          <IconButton label="Align bottom" onClick={() => alignSelection('bottom')}><AlignEndHorizontal /></IconButton>
-          <IconButton label="Space evenly across" disabled={selection.length < 3} onClick={() => distributeSelection('h')}><AlignHorizontalDistributeCenter /></IconButton>
-          <IconButton label="Space evenly down" disabled={selection.length < 3} onClick={() => distributeSelection('v')}><AlignVerticalDistributeCenter /></IconButton>
+          <IconButton label="Align left" onClick={() => alignSelection('left')}>
+            <AlignStartVertical />
+          </IconButton>
+          <IconButton label="Align centre" onClick={() => alignSelection('center')}>
+            <AlignCenterVertical />
+          </IconButton>
+          <IconButton label="Align right" onClick={() => alignSelection('right')}>
+            <AlignEndVertical />
+          </IconButton>
+          <IconButton label="Align top" onClick={() => alignSelection('top')}>
+            <AlignStartHorizontal />
+          </IconButton>
+          <IconButton label="Align middle" onClick={() => alignSelection('middle')}>
+            <AlignCenterHorizontal />
+          </IconButton>
+          <IconButton label="Align bottom" onClick={() => alignSelection('bottom')}>
+            <AlignEndHorizontal />
+          </IconButton>
+          <IconButton label="Space evenly across" disabled={selection.length < 3} onClick={() => distributeSelection('h')}>
+            <AlignHorizontalDistributeCenter />
+          </IconButton>
+          <IconButton label="Space evenly down" disabled={selection.length < 3} onClick={() => distributeSelection('v')}>
+            <AlignVerticalDistributeCenter />
+          </IconButton>
         </div>
       </Section>
 
       {shapes.length > 0 && (
         <Section title="Combine and arrange">
           <div className="flex flex-wrap gap-0.5">
-            <IconButton label="Unite" disabled={shapes.length < 2} onClick={() => booleanSelection('unite')}><SquaresUnite /></IconButton>
-            <IconButton label="Subtract top shapes" disabled={shapes.length < 2} onClick={() => booleanSelection('subtract')}><SquaresSubtract /></IconButton>
-            <IconButton label="Keep overlap" disabled={shapes.length < 2} onClick={() => booleanSelection('intersect')}><SquaresIntersect /></IconButton>
-            <IconButton label="Remove overlap" disabled={shapes.length < 2} onClick={() => booleanSelection('exclude')}><SquaresExclude /></IconButton>
+            <IconButton label="Unite" disabled={shapes.length < 2} onClick={() => booleanSelection('unite')}>
+              <SquaresUnite />
+            </IconButton>
+            <IconButton label="Subtract top shapes" disabled={shapes.length < 2} onClick={() => booleanSelection('subtract')}>
+              <SquaresSubtract />
+            </IconButton>
+            <IconButton label="Keep overlap" disabled={shapes.length < 2} onClick={() => booleanSelection('intersect')}>
+              <SquaresIntersect />
+            </IconButton>
+            <IconButton label="Remove overlap" disabled={shapes.length < 2} onClick={() => booleanSelection('exclude')}>
+              <SquaresExclude />
+            </IconButton>
           </div>
           <div className="flex flex-wrap gap-0.5 pt-1">
-            <IconButton label="Bring to front" onClick={() => orderSelection('front')}><ArrowUpToLine /></IconButton>
-            <IconButton label="Bring forward" onClick={() => orderSelection('forward')}><ArrowUp /></IconButton>
-            <IconButton label="Send backward" onClick={() => orderSelection('backward')}><ArrowDown /></IconButton>
-            <IconButton label="Send to back" onClick={() => orderSelection('back')}><ArrowDownToLine /></IconButton>
-            <IconButton label="Group" disabled={shapes.length < 2} onClick={groupSelection}><GroupIcon /></IconButton>
-            <IconButton label="Ungroup" disabled={!grouped} onClick={ungroupSelection}><Ungroup /></IconButton>
+            <IconButton label="Bring to front" onClick={() => orderSelection('front')}>
+              <ArrowUpToLine />
+            </IconButton>
+            <IconButton label="Bring forward" onClick={() => orderSelection('forward')}>
+              <ArrowUp />
+            </IconButton>
+            <IconButton label="Send backward" onClick={() => orderSelection('backward')}>
+              <ArrowDown />
+            </IconButton>
+            <IconButton label="Send to back" onClick={() => orderSelection('back')}>
+              <ArrowDownToLine />
+            </IconButton>
+            <IconButton label="Group" disabled={shapes.length < 2} onClick={groupSelection}>
+              <GroupIcon />
+            </IconButton>
+            <IconButton label="Ungroup" disabled={!grouped} onClick={ungroupSelection}>
+              <Ungroup />
+            </IconButton>
           </div>
           <button type="button" className="chip mt-1 w-full justify-start" style={{ background: 'var(--sunken)' }} onClick={shapesToOutlines}>
             <Spline />
@@ -309,10 +367,7 @@ function Inspector() {
 
 function LayerRow({ id, label, icon, hidden, locked, selected }: { id: string; label: string; icon: React.ReactNode; hidden?: boolean; locked?: boolean; selected: boolean }) {
   return (
-    <div
-      className="group flex h-9 items-center gap-2 rounded-[10px] pl-2 pr-0.5 text-[13px]"
-      style={{ background: selected ? 'var(--accent-soft)' : undefined, opacity: hidden ? 0.5 : 1 }}
-    >
+    <div className="group flex h-9 items-center gap-2 rounded-[10px] pl-2 pr-0.5 text-[13px]" style={{ background: selected ? 'var(--accent-soft)' : undefined, opacity: hidden ? 0.5 : 1 }}>
       <button
         type="button"
         className="flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent p-0 text-left"

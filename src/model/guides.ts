@@ -67,7 +67,7 @@ export function guideCenterline(g: Guide): Chain[] {
       out = [lineChain(g.x0, g.y0, g.x1, g.y1)];
       break;
     case 'poly':
-      out = [roundedPolygonChain(g.pts, g.radii)];
+      out = [roundedPolygonChain(g.pts, g.radii, g.smooth)];
       break;
     case 'curve':
       out = [splineChain(g.pts, g.closed)];
@@ -105,11 +105,11 @@ export function rectOutline(g: RectGuide, grow = 0): Chain {
   const w = g.w + grow * 2;
   const h = g.h + grow * 2;
   const round = (r: number): number => (r > 0 ? Math.max(0, r + grow) : 0);
-  if (!g.radii) return rectChain(g.cx, g.cy, w, h, g.rot, round(g.radius));
+  if (!g.radii) return rectChain(g.cx, g.cy, w, h, g.rot, round(g.radius), g.smooth);
   const cr = Math.cos(g.rot);
   const sr = Math.sin(g.rot);
   const P = (x: number, y: number): Pt => ({ x: g.cx + x * cr - y * sr, y: g.cy + x * sr + y * cr });
-  return roundedPolygonChain([P(-w / 2, -h / 2), P(w / 2, -h / 2), P(w / 2, h / 2), P(-w / 2, h / 2)], g.radii.map(round));
+  return roundedPolygonChain([P(-w / 2, -h / 2), P(w / 2, -h / 2), P(w / 2, h / 2), P(-w / 2, h / 2)], g.radii.map(round), g.smooth);
 }
 
 /** Rough length of a chain, for judging whether a band came out whole. */
@@ -323,7 +323,18 @@ export function transformGuide(g: Guide, m: Mat): Guide {
         const sr = Math.sin(g.rot);
         const P = (x: number, y: number): Pt => apply(m, { x: g.cx + x * cr - y * sr, y: g.cy + x * sr + y * cr });
         const rr = g.radii ?? (g.radius > 0 ? [g.radius, g.radius, g.radius, g.radius] : undefined);
-        return { id: g.id, type: 'poly', pts: [P(-hw, -hh), P(hw, -hh), P(hw, hh), P(-hw, hh)], radii: rr && [...rr], hidden: g.hidden, locked: g.locked, group: g.group, width, band: g.band };
+        return {
+          id: g.id,
+          type: 'poly',
+          pts: [P(-hw, -hh), P(hw, -hh), P(hw, hh), P(-hw, hh)],
+          radii: rr && [...rr],
+          smooth: g.smooth,
+          hidden: g.hidden,
+          locked: g.locked,
+          group: g.group,
+          width,
+          band: g.band,
+        };
       }
       const grow = Math.min(lu, lv);
       // Mirrored: the corners swap top for bottom in the rectangle's own frame.
@@ -385,7 +396,7 @@ export function rectCorners(g: RectGuide): Pt[] {
 /** A square as four free points, so one corner can move on its own (its rounding kept). */
 export function rectToPoly(g: RectGuide): PolyGuide {
   const r = g.radii ?? (g.radius > 0 ? [g.radius, g.radius, g.radius, g.radius] : undefined);
-  return { id: g.id, type: 'poly', pts: rectCorners(g), radii: r && [...r], hidden: g.hidden, locked: g.locked, group: g.group, width: g.width, band: g.band, rot: g.rot };
+  return { id: g.id, type: 'poly', pts: rectCorners(g), radii: r && [...r], smooth: g.smooth, hidden: g.hidden, locked: g.locked, group: g.group, width: g.width, band: g.band, rot: g.rot };
 }
 
 export function moveGuideHandle(g: Guide, index: number, p: Pt): Guide {

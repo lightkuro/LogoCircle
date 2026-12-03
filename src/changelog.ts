@@ -11,12 +11,20 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
-    version: '1.28',
+    version: '1.29',
     date: '3 Dec 2026',
     changes: [
       'PhotoCircle Mix has its own address: photo.kurolight.dev. LogoCircle stays at logo.kurolight.dev, and the old /photo link leads to the new one',
       'mix., photocircle. and logocircle.kurolight.dev work too',
       'Each address keeps its own saved work. Mix still offers the logos saved in LogoCircle, and light or dark is one choice for both',
+    ],
+  },
+  {
+    version: '1.28',
+    date: '3 Dec 2026',
+    changes: [
+      'Advanced: G2 smooth corner. A rounded square or polygon can ease into each corner, the way an app icon does, instead of turning into a circle at once',
+      'Both apps: panels, menus and buttons have smooth corners in browsers that can draw them (Chrome and Edge today, and the desktop app). Others look as before',
     ],
   },
   {

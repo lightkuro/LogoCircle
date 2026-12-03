@@ -37,6 +37,7 @@ import {
   Minus,
   MousePointerClick,
   Move,
+  PaintBucket,
   Palette,
   Plus,
   RotateCcw,
@@ -59,10 +60,12 @@ import {
 import { Segmented, Slider, Tip, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { LOOKS, autoAdjust, buildPipeline, renderPixels } from '../core/adjust';
 import { BLEND_MODES } from '../core/blend';
-import { ADJUST_KEYS, MAX_BORDER, MAX_CANVAS, NO_ADJUST, SHAPES, cropRect, isPlain, type AdjustKey, type BorderSpec, type Layer, type TextSpec } from '../core/model';
+import { ADJUST_KEYS, MAX_BORDER, MAX_CANVAS, NO_ADJUST, SHAPES, cropRect, isBackground, isPlain, type AdjustKey, type BorderSpec, type Layer, type TextSpec } from '../core/model';
 import {
+  addBackground,
   addShape,
   addText,
+  backgroundTool,
   applyCrop,
   applyCropBox,
   choosePhotos,
@@ -82,6 +85,7 @@ import {
   release,
   releaseText,
   reorderLayer,
+  setBackgroundColor,
   setCanvasSize,
   setCropAspect,
   setTool,
@@ -971,7 +975,7 @@ function CropPanel({ layer }: { layer: Layer }) {
 }
 
 /** A whole number of pixels that is typed: it counts when the box is left or Enter is pressed. */
-function PixelField({ label, value, onSet }: { label: string; value: number; onSet: (v: number) => void }) {
+export function PixelField({ label, value, onSet }: { label: string; value: number; onSet: (v: number) => void }) {
   const [typed, setTyped] = useState(String(value));
   useEffect(() => setTyped(String(value)), [value]);
   const commit = (): void => {
@@ -1053,14 +1057,16 @@ function CanvasPanel() {
 // --- Text and shapes: what shows while one is picked and no tool is in hand -------------------------
 
 /** Colors as a grid of large dots that fills the row (two rows of five on a phone), with one for any color. */
-function Swatches({ value, onPick, label }: { value: string; onPick: (color: string) => void; label: string }) {
+/** The colors to pick from, and any other. With `none`, the first choice is no color at all (picked as ''). */
+export function Swatches({ value, onPick, label, none }: { value: string; onPick: (color: string) => void; label: string; none?: boolean }) {
   return (
     <div className="pmm-swatch-grid" role="radiogroup" aria-label={label}>
+      {none && <button type="button" role="radio" aria-checked={value === ''} aria-label="None" className="pmm-swatch pmm-swatch-none" data-active={value === ''} onClick={() => onPick('')} />}
       {SWATCHES.map((c) => (
         <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={c} className="pmm-swatch" data-active={value === c} style={{ background: c }} onClick={() => onPick(c)} />
       ))}
       <Tip label="Any color" side="top">
-        <label className="pmm-swatch pmm-swatch-any" data-active={!SWATCHES.includes(value)} style={SWATCHES.includes(value) ? undefined : { background: value }}>
+        <label className="pmm-swatch pmm-swatch-any" data-active={!!value && !SWATCHES.includes(value)} style={!value || SWATCHES.includes(value) ? undefined : { background: value }}>
           <Palette aria-hidden />
           <input type="color" aria-label="Any color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onChange={(e) => onPick(e.target.value)} />
         </label>
@@ -1621,6 +1627,7 @@ export function addEntries(): Entry[] {
     { id: 'text', label: 'Text', icon: <Type />, run: () => void addText() },
     { id: 'shape', label: 'Shape', icon: <Square />, run: () => addShape() },
     { id: 'logo', label: 'Logo', icon: <Shapes />, run: () => set({ sheet: 'logos' }) },
+    { id: 'background', label: 'Background', icon: <PaintBucket />, run: () => addBackground() },
     ...(DESKTOP && mix().gen && mix().screen === 'editor' ? [{ id: 'generate', label: 'Generate a picture', icon: <Sparkles />, run: () => setTool('gen') }] : []),
     { id: 'paste', label: 'Paste a photo', icon: <ClipboardPaste />, keys: 'Ctrl V', divide: true, run: () => void pastePhoto() },
   ];
@@ -1635,13 +1642,19 @@ function LayerActions({ layer }: { layer: Layer }) {
   const anywhere = useMix((s) => s.moveAnywhere);
   if (!doc) return null;
   const at = doc.layers.findIndex((l) => l.id === layer.id);
+  // A background covers the canvas as it is: nothing to move, flip or turn.
+  const fixed = isBackground(layer);
   const acts: { label: string; icon: ReactNode; disabled?: boolean; danger?: boolean; run: () => void }[] = [
     { label: 'Duplicate', icon: <Copy />, run: () => copyLayer() },
     { label: 'Merge with…', icon: <Merge />, disabled: doc.layers.length < 2, run: () => startMerge() },
-    { label: 'Flip sideways', icon: <FlipHorizontal2 />, run: () => flipLayer('x') },
-    { label: 'Flip upside down', icon: <FlipVertical2 />, run: () => flipLayer('y') },
-    { label: 'Turn right', icon: <RotateCw />, run: () => turnLayer() },
-    { label: 'Fit to picture', icon: <Expand />, run: () => fitLayer() },
+    ...(fixed
+      ? []
+      : [
+          { label: 'Flip sideways', icon: <FlipHorizontal2 />, run: () => flipLayer('x') },
+          { label: 'Flip upside down', icon: <FlipVertical2 />, run: () => flipLayer('y') },
+          { label: 'Turn right', icon: <RotateCw />, run: () => turnLayer() },
+          { label: 'Fit to picture', icon: <Expand />, run: () => fitLayer() },
+        ]),
     { label: 'Move up', icon: <ArrowUp />, disabled: at === doc.layers.length - 1, run: () => reorderLayer(1) },
     { label: 'Move down', icon: <ArrowDown />, disabled: at <= 0, run: () => reorderLayer(-1) },
     { label: layer.hidden ? 'Show' : 'Hide', icon: layer.hidden ? <Eye /> : <EyeOff />, run: () => editLayer({ hidden: !layer.hidden }) },
@@ -1650,7 +1663,7 @@ function LayerActions({ layer }: { layer: Layer }) {
   return (
     <section className="pmm-section" aria-label="Layer">
       <h3 className="pmm-section-title">Layer</h3>
-      <Chip icon={<Move aria-hidden />} label="Move from anywhere" tip="Drag anywhere to move layer" active={anywhere} onClick={() => moveFromAnywhere(layer.id)} />
+      {!fixed && <Chip icon={<Move aria-hidden />} label="Move from anywhere" tip="Drag anywhere to move layer" active={anywhere} onClick={() => moveFromAnywhere(layer.id)} />}
       <div className="pmm-acts">
         {acts.map((a) => (
           <button key={a.label} type="button" className="chip" data-tone={a.danger ? 'danger' : undefined} disabled={a.disabled} onClick={a.run}>
@@ -1660,6 +1673,26 @@ function LayerActions({ layer }: { layer: Layer }) {
         ))}
       </div>
     </section>
+  );
+}
+
+/** A picked background: its color. Beside the picture there is room for the rest of what can be done to it. */
+function BackgroundPanel({ layer }: { layer: Layer }) {
+  const side = useSide();
+  const color = layer.color ?? '#ffffff';
+  const swatches = <Swatches value={color} label="Background color" onPick={(c) => setBackgroundColor(layer.id, c)} />;
+  return (
+    <Panel title="Background" testid="background-panel">
+      {side ? (
+        <section className="pmm-section" aria-label="Color">
+          <h3 className="pmm-section-title">Color</h3>
+          {swatches}
+        </section>
+      ) : (
+        swatches
+      )}
+      {side && <LayerActions layer={layer} />}
+    </Panel>
   );
 }
 
@@ -1715,6 +1748,8 @@ export function Bottom() {
   const shown = modes.find((m) => m.id === moveMode) ?? modes[0];
   const moving = tool === null;
   const at = layer ? doc.layers.findIndex((l) => l.id === layer.id) : -1;
+  // A background is one color over the whole canvas: it is not moved, cut, filled or cropped.
+  const fixed = !!layer && isBackground(layer);
   // The panel for the tool in hand, or for the picked text or shape. A roomy screen also has one for a picked photo.
   const panel: ReactNode =
     tool === 'canvas' && !empty ? (
@@ -1735,6 +1770,8 @@ export function Bottom() {
       <TextPanel layer={layer} text={layer.text} />
     ) : layer.kind === 'shape' && layer.shape ? (
       <ShapePanel layer={layer} />
+    ) : isBackground(layer) ? (
+      <BackgroundPanel layer={layer} />
     ) : roomy ? (
       <LayerPanel layer={layer} />
     ) : null;
@@ -1753,7 +1790,7 @@ export function Bottom() {
         { id: 'up', label: 'Move up', icon: <ArrowUp />, disabled: at === doc.layers.length - 1, run: () => reorderLayer(1) },
         { id: 'down', label: 'Move down', icon: <ArrowDown />, disabled: at <= 0, run: () => reorderLayer(-1) },
         { id: 'merge', label: 'Merge with…', icon: <Merge />, disabled: doc.layers.length < 2, run: () => startMerge() },
-        { id: 'fitl', label: 'Fit to picture', icon: <Expand />, run: () => fitLayer() },
+        { id: 'fitl', label: 'Fit to picture', icon: <Expand />, disabled: fixed, run: () => fitLayer() },
         { id: 'del', label: 'Delete', icon: <Trash2 />, keys: 'Del', danger: true, run: () => deleteLayer() },
       ],
     },
@@ -1761,7 +1798,7 @@ export function Bottom() {
       id: 'flip',
       label: 'Flip and turn',
       icon: <FlipHorizontal2 />,
-      disabled: !layer,
+      disabled: !layer || fixed,
       children: [
         { id: 'flipx', label: 'Flip sideways', icon: <FlipHorizontal2 />, run: () => flipLayer('x') },
         { id: 'flipy', label: 'Flip upside down', icon: <FlipVertical2 />, run: () => flipLayer('y') },
@@ -1805,7 +1842,7 @@ export function Bottom() {
       keys={t.keys}
       icon={t.icon}
       active={tool === t.id || (t.id === 'adjust' && tool === 'looks')}
-      disabled={t.id === 'gen' ? false : !layer}
+      disabled={t.id === 'gen' ? false : !layer || (fixed && !backgroundTool(t.id))}
       onClick={() => setTool(t.id === 'adjust' && tool === 'looks' ? 'looks' : t.id)}
     />
   ));
@@ -1821,7 +1858,7 @@ export function Bottom() {
           {addEntries()
             .filter((e) => e.id !== 'paste' && e.id !== 'generate')
             .map((e) => (
-              <DockTool key={e.id} label={e.label} tip={`Add ${e.label.toLowerCase()}`} keys="" icon={e.icon} onClick={() => e.run?.()} />
+              <DockTool key={e.id} label={e.label} tip={e.id === 'background' ? 'Add background color' : `Add ${e.label.toLowerCase()}`} keys="" icon={e.icon} onClick={() => e.run?.()} />
             ))}
           <span className="pmm-dock-sep" aria-hidden />
           {tools}
@@ -1847,7 +1884,7 @@ export function Bottom() {
               entries={modes.map((m) => ({ id: m.id, label: m.label, icon: m.icon, keys: m.keys, active: moving && moveMode === m.id, run: () => setMoveMode(m.id) }))}
             />
           )}
-          <DockGroup label="Add" tip="Add photo, text, shape or logo" icon={<Plus />} entries={addEntries()} />
+          <DockGroup label="Add" tip="Add photo, text, shape, logo or background" icon={<Plus />} entries={addEntries()} />
           {tools}
         </>
       )}

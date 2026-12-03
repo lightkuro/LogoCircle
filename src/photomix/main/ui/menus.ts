@@ -24,6 +24,7 @@ import {
   Maximize,
   Merge,
   Move,
+  PaintBucket,
   Pencil,
   Plus,
   Redo2,
@@ -45,8 +46,9 @@ import {
 } from 'lucide-react';
 import { useUi, type MenuItem } from '@/store/ui';
 import { canRedo } from '../core/history';
-import { getLayer, type Doc, type Layer } from '../core/model';
+import { getLayer, isBackground, type Doc, type Layer } from '../core/model';
 import {
+  addBackground,
   addShape,
   addText,
   applyCrop,
@@ -109,41 +111,40 @@ export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[]
     select(layer.id);
     if (mix().tool !== t) setTool(t);
   };
-  const tools: MenuItem[] = withTools
-    ? [
-        {
-          label: 'Edit',
-          icon: Pencil,
-          onSelect: tool('cut'),
-          children: [
-            { label: 'Cut', icon: Scissors, keys: 'C', onSelect: tool('cut') },
-            { label: 'Fill', icon: Eraser, keys: 'F', onSelect: tool('fill') },
-            { label: 'Adjust', icon: SlidersHorizontal, keys: 'A', onSelect: tool('adjust') },
-            { label: 'Looks', icon: Sparkles, keys: 'L', onSelect: tool('looks') },
-            { label: 'Blend', icon: Blend, keys: 'B', onSelect: tool('combine') },
-            { label: 'Crop', icon: Crop, keys: 'R', onSelect: tool('crop') },
-          ],
-        },
-      ]
-    : [];
+  // A background is one color over the whole canvas: nothing to cut, fill, crop, move, flip or turn.
+  const fixed = isBackground(layer);
+  const edits: MenuItem[] = [
+    { label: 'Cut', icon: Scissors, keys: 'C', onSelect: tool('cut') },
+    { label: 'Fill', icon: Eraser, keys: 'F', onSelect: tool('fill') },
+    { label: 'Adjust', icon: SlidersHorizontal, keys: 'A', onSelect: tool('adjust') },
+    { label: 'Looks', icon: Sparkles, keys: 'L', onSelect: tool('looks') },
+    { label: 'Blend', icon: Blend, keys: 'B', onSelect: tool('combine') },
+    { label: 'Crop', icon: Crop, keys: 'R', onSelect: tool('crop') },
+  ].filter((e) => !fixed || ['Adjust', 'Looks', 'Blend'].includes(e.label));
+  const tools: MenuItem[] = withTools ? [{ label: 'Edit', icon: Pencil, onSelect: edits[0].onSelect, children: edits }] : [];
   // A finger on a layer hides it: a drag anywhere can move it instead. Not while a tool is in hand.
-  const anywhere: MenuItem[] = mix().tool ? [] : [{ label: 'Move from anywhere', icon: Move, checked: mix().moveAnywhere && mix().sel === layer.id, onSelect: () => moveFromAnywhere(layer.id) }];
+  const anywhere: MenuItem[] =
+    mix().tool || fixed ? [] : [{ label: 'Move from anywhere', icon: Move, checked: mix().moveAnywhere && mix().sel === layer.id, onSelect: () => moveFromAnywhere(layer.id) }];
   return [
     ...tools,
     ...anywhere,
     { label: 'Duplicate', icon: Copy, keys: 'Ctrl D', onSelect: () => copyLayer(layer.id) },
-    {
-      label: 'Flip and turn',
-      icon: FlipHorizontal2,
-      onSelect: () => flipLayer('x', layer.id),
-      children: [
-        { label: 'Flip sideways', icon: FlipHorizontal2, onSelect: () => flipLayer('x', layer.id) },
-        { label: 'Flip upside down', icon: FlipVertical2, onSelect: () => flipLayer('y', layer.id) },
-        { label: 'Turn right', icon: RotateCw, onSelect: () => turnLayer(layer.id) },
-        { label: 'Straighten', icon: RotateCcw, disabled: layer.rot === 0, onSelect: () => editLayer({ rot: 0 }, { id: layer.id }) },
-        { label: 'Fit to picture', icon: Expand, onSelect: () => fitLayer(layer.id) },
-      ],
-    },
+    ...(fixed
+      ? []
+      : [
+          {
+            label: 'Flip and turn',
+            icon: FlipHorizontal2,
+            onSelect: () => flipLayer('x', layer.id),
+            children: [
+              { label: 'Flip sideways', icon: FlipHorizontal2, onSelect: () => flipLayer('x', layer.id) },
+              { label: 'Flip upside down', icon: FlipVertical2, onSelect: () => flipLayer('y', layer.id) },
+              { label: 'Turn right', icon: RotateCw, onSelect: () => turnLayer(layer.id) },
+              { label: 'Straighten', icon: RotateCcw, disabled: layer.rot === 0, onSelect: () => editLayer({ rot: 0 }, { id: layer.id }) },
+              { label: 'Fit to picture', icon: Expand, onSelect: () => fitLayer(layer.id) },
+            ],
+          },
+        ]),
     {
       label: 'Order',
       icon: Layers,
@@ -199,6 +200,7 @@ export function addItems(): MenuItem[] {
     { label: 'Add text', icon: Type, onSelect: () => void addText() },
     { label: 'Add a shape', icon: Square, onSelect: () => addShape() },
     { label: 'Add a logo', icon: Shapes, onSelect: () => set({ sheet: 'logos' }) },
+    { label: 'Add background color', icon: PaintBucket, onSelect: () => addBackground() },
     { label: 'Paste a photo', icon: ClipboardPaste, keys: 'Ctrl V', onSelect: () => void pastePhoto() },
   ];
 }

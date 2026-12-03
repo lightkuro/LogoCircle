@@ -7,7 +7,9 @@ import {
   cropToAspect,
   dragCrop,
   duplicateLayer,
+  fitBackgrounds,
   insideLayer,
+  isBackground,
   invert,
   isUntouched,
   layerCorners,
@@ -22,6 +24,7 @@ import {
   removeLayer,
   resizeCanvas,
   setCrop,
+  straighten,
   toLayer,
   uid,
   usedAssets,
@@ -295,5 +298,72 @@ describe('working size', () => {
     expect(workingSize(4032, 3024, 2048)).toEqual({ w: 2048, h: 1536 });
     expect(workingSize(3024, 4032, 2048)).toEqual({ w: 1536, h: 2048 });
     expect(workingSize(640, 480, 2048)).toEqual({ w: 640, h: 480 });
+  });
+});
+
+describe('a background', () => {
+  const withBack = (): Doc => {
+    let doc: Doc = { ...newDoc('p2', 'Blank', 1080, 1350, 1), sized: true };
+    doc = addLayer(doc, makeLayer(doc, { id: 'bg', name: 'Background', kind: 'background', src: 'img-bg', w: 64, h: 64, color: '#ff0000' }), 0);
+    return doc;
+  };
+  const covers = (doc: Doc, id: string): boolean => {
+    const l = doc.layers.find((x) => x.id === id)!;
+    return [
+      [0, 0],
+      [doc.w, 0],
+      [doc.w, doc.h],
+      [0, doc.h],
+    ].every(([x, y]) => insideLayer(l, x, y));
+  };
+
+  it('covers the whole canvas, past every edge', () => {
+    const doc = withBack();
+    expect(isBackground(doc.layers[0])).toBe(true);
+    expect(covers(doc, 'bg')).toBe(true);
+  });
+
+  it('cannot be moved, flipped or turned: it stays over the canvas', () => {
+    const doc = withBack();
+    expect(patchLayer(doc, 'bg', { x: 10, y: 10, rot: 1, flipX: true, scale: 0.1 })).toBe(doc);
+    const recolored = patchLayer(doc, 'bg', { color: '#00ff00', src: 'img-bg2' });
+    expect(recolored.layers[0].color).toBe('#00ff00');
+    expect(covers(recolored, 'bg')).toBe(true);
+  });
+
+  it('follows the canvas when it changes size or everything is turned', () => {
+    const doc = withBack();
+    const wide = resizeCanvas(doc, 3000, 1000);
+    expect(wide.sized).toBe(true);
+    expect(covers(wide, 'bg')).toBe(true);
+    const turned = straighten(withBack(), 20);
+    expect(turned.layers[0].rot).toBe(0);
+    expect(covers(turned, 'bg')).toBe(true);
+  });
+
+  it('goes at the bottom, and the first photo on it is the picture, as large as fits', () => {
+    let doc = withBack();
+    doc = addLayer(doc, makeLayer(doc, { id: 'ph', name: 'Photo', kind: 'photo', src: 'img-ph', w: 2160, h: 2700 }));
+    expect(doc.layers.map((l) => l.id)).toEqual(['bg', 'ph']);
+    expect(doc.layers[1].scale).toBeCloseTo(0.5);
+    // A chosen size is kept: a logo on an empty chosen canvas does not fill it.
+    const empty: Doc = { ...newDoc('p3', 'Blank', 1080, 1080, 1), sized: true };
+    const logo = makeLayer(empty, { id: 'lg', name: 'Logo', kind: 'logo', src: 'img-lg', w: 500, h: 500 });
+    expect(logo.scale).toBeLessThan(1080 / 500);
+  });
+
+  it('is not nudged by Duplicate', () => {
+    const doc = duplicateLayer(withBack(), 'bg', 'bg2');
+    expect(doc.layers[1].x).toBe(doc.layers[0].x);
+    expect(covers(doc, 'bg2')).toBe(true);
+  });
+
+  it('survives a save and a load with its color, and a canvas that was chosen stays chosen', () => {
+    const back = normalizeDoc(JSON.parse(JSON.stringify(withBack())))!;
+    expect(back.sized).toBe(true);
+    expect(back.layers[0].kind).toBe('background');
+    expect(back.layers[0].color).toBe('#ff0000');
+    expect(covers(back, 'bg')).toBe(true);
+    expect(fitBackgrounds(back)).toBe(back);
   });
 });

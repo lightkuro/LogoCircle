@@ -4,7 +4,7 @@
  * and undo whatever the first finger had begun.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { apply as applyMat, cropRect, dragCrop, insideLayer, layerCorners, layerMatrix, toLayer, uid, type CropHandle, type Doc, type Layer, type Mat, type Rect } from '../core/model';
+import { apply as applyMat, cropRect, dragCrop, insideLayer, isBackground, layerCorners, layerMatrix, toLayer, uid, type CropHandle, type Doc, type Layer, type Mat, type Rect } from '../core/model';
 import { refineMask } from '../core/filters';
 import { cutOut } from '../ai/client';
 import { fill } from '../pixels/client';
@@ -191,12 +191,12 @@ function solidAt(layer: Layer, x: number, y: number): boolean {
   return true;
 }
 
-/** Every layer with something at this point, the one on top first. */
+/** Every layer with something at this point, the one on top first. A background is never in the way: it is picked from the list. */
 function hitLayers(doc: Doc, x: number, y: number): string[] {
   const out: string[] = [];
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i];
-    if (!l.hidden && l.opacity > 0.02 && solidAt(l, x, y)) out.push(l.id);
+    if (!l.hidden && !isBackground(l) && l.opacity > 0.02 && solidAt(l, x, y)) out.push(l.id);
   }
   return out;
 }
@@ -760,8 +760,8 @@ export function Stage() {
       return;
     }
 
-    // Moving things about.
-    const movable = l && !l.hidden ? l : null;
+    // Moving things about. A background stays where it is: a drag on it looks around.
+    const movable = l && !l.hidden && !isBackground(l) ? l : null;
     if (movable) {
       const h = handlesOf(movable, s.view);
       const reach = touch ? 24 : 12;
@@ -1178,7 +1178,7 @@ export function Stage() {
 
   // --- What is drawn over the picture -----------------------------------------------------------
 
-  const showBox = layer && !layer.hidden && !mode && !boxTool(tool);
+  const showBox = layer && !layer.hidden && !isBackground(layer) && !mode && !boxTool(tool);
   const h = showBox ? handlesOf(layer, view) : null;
   const handles = moveMode === 'move';
   const lasso = mode === 'lasso';

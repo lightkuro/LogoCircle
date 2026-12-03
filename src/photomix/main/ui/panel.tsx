@@ -9,7 +9,7 @@ import { useLayoutKind, useMedia } from '@/store/settings';
 /** Wide enough for the column down the left. */
 const ROOMY = '(min-width: 1000px)';
 /** Wide enough, beside that column, for the dock to show each way of moving and each thing to add as its own button. */
-const WIDE_DOCK = '(min-width: 1180px)';
+const WIDE_DOCK = '(min-width: 1260px)';
 
 export function useRoomy(): boolean {
   const kind = useLayoutKind();

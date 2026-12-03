@@ -1,9 +1,9 @@
 /** The first screen, with nothing open, and the list of projects ("My mixes"). */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { ChevronLeft, Ellipsis, FolderOpen, ImagePlus, LayoutGrid, Pencil, Shapes, Trash2, Type } from 'lucide-react';
+import { ChevronLeft, Ellipsis, FolderOpen, ImagePlus, LayoutGrid, PaintBucket, Pencil, Shapes, Trash2 } from 'lucide-react';
 import { Tip, useIsTouch } from '@/ui/primitives';
-import { addText, choosePhotos, leaveLibrary, newMixFromPhotos, openProject, removeProject, renameListed, showLibrary } from '../state/actions';
+import { choosePhotos, closeProject, leaveLibrary, openProject, removeProject, renameListed, showLibrary } from '../state/actions';
 import type { ProjectMeta } from '../state/storage';
 import { useMix } from '../state/store';
 import { TopLeft } from './Editor';
@@ -133,13 +133,13 @@ export function Start({ messages }: { messages: ReactNode }) {
               <ImagePlus aria-hidden />
               Add photos
             </button>
-            <button type="button" className="btn" data-size="lg" onClick={() => useMix.setState({ sheet: 'logos' })}>
+            <button type="button" className="btn" data-size="lg" onClick={() => useMix.setState({ sheet: 'blank-logo' })}>
               <Shapes aria-hidden />
               Add a logo
             </button>
-            <button type="button" className="btn" data-size="lg" onClick={() => void addText()}>
-              <Type aria-hidden />
-              Add text
+            <button type="button" className="btn" data-size="lg" onClick={() => useMix.setState({ sheet: 'blank' })}>
+              <PaintBucket aria-hidden />
+              Background color
             </button>
           </div>
           {!touch && <p className="pmm-start-note">Or drop or paste photos anywhere.</p>}
@@ -178,7 +178,6 @@ export function Start({ messages }: { messages: ReactNode }) {
 export function Library({ messages }: { messages: ReactNode }) {
   const projects = useMix((s) => s.projects);
   const openName = useMix((s) => s.hist?.present.name ?? null);
-  const touch = useIsTouch();
   return (
     <>
       <div className="pmm-home">
@@ -186,10 +185,11 @@ export function Library({ messages }: { messages: ReactNode }) {
           <h1>My mixes</h1>
           <p className="pmm-sub">Saved in this browser as you work. Your photos stay on this device.</p>
           <div className="pmm-grid">
-            <button type="button" className="pmm-new" onClick={() => void newMixFromPhotos()}>
+            {/* The same choices as the first screen: a photo, a logo or a background color. */}
+            <button type="button" className="pmm-new" onClick={() => void closeProject()}>
               <ImagePlus aria-hidden />
               <b>New mix</b>
-              <span>{touch ? 'Choose a photo to start' : 'Choose a photo, or drop or paste one'}</span>
+              <span>From a photo, a logo or a color</span>
             </button>
             {projects.map((p) => (
               <Card key={p.id} p={p} />

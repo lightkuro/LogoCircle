@@ -1,6 +1,7 @@
 /** What the interface can do. Each of these reads and changes the store. */
 import * as H from '../core/history';
 import {
+  MAX_CANVAS,
   NO_ADJUST,
   addLayer,
   apply as applyMat,
@@ -8,6 +9,7 @@ import {
   cropToAspect,
   duplicateLayer,
   getLayer,
+  isBackground,
   layerCorners,
   layerMatrix,
   makeLayer,
@@ -32,7 +34,7 @@ import { warmUp } from '../ai/client';
 import { exportImage, forget, warmPixels } from '../pixels/client';
 import { assetInfo, clearAssets, createAsset, ensureAsset, getCanvas, makeCanvas, onAssetReady, persistAssets, squeeze, type AssetKind } from './assets';
 import { clipboardImage, comfortableLayers, importLogo, importPhoto, pickPhotos } from './importers';
-import { redrawShape, redrawText, shapeSource, textSource } from './drawn';
+import { backgroundSource, redrawBackground, redrawShape, redrawText, shapeSource, textSource } from './drawn';
 import { drawThumb } from './render';
 import { deleteProject, getCurrent, listProjects, loadProject, renameProject, saveProject, setCurrent } from './storage';
 import { canUndoHere, currentDoc, mix, useMix, type Tool } from './store';
@@ -190,8 +192,14 @@ export function redo(): void {
 
 // --- Layers -----------------------------------------------------------------------------------
 
-/** Pick a layer. A crop being drawn on another layer is dropped. */
-export const select = (id: string | null): void => set(id === mix().sel ? { sel: id } : { sel: id, layerCrop: null, moveAnywhere: false });
+/** Pick a layer. A crop being drawn on another layer is dropped, and so is a tool a background has no use for. */
+export function select(id: string | null): void {
+  const s = mix();
+  if (id === s.sel) return set({ sel: id });
+  const l = getLayer(currentDoc(), id);
+  if (s.tool && l && isBackground(l) && !backgroundTool(s.tool)) setTool(null);
+  set({ sel: id, layerCrop: null, moveAnywhere: false });
+}
 
 /** Change the selected layer (or the one named). `live` is for sliders and drags. */
 export function editLayer(patch: Partial<Layer>, opts: { live?: boolean; id?: string } = {}): void {
@@ -256,7 +264,13 @@ export async function mergeLayers(a: string, into: string): Promise<void> {
   if (low < 0 || low === high) return;
   const ids = [doc.layers[low].id, doc.layers[high].id];
   const pair = [doc.layers[low], doc.layers[high]].map((l) => ({ ...l, hidden: false }));
-  const pts = pair.flatMap(layerCorners);
+  // A background reaches past the canvas on every side: what is merged with it is the canvas.
+  const pts = pair.some(isBackground)
+    ? [
+        { x: 0, y: 0 },
+        { x: doc.w, y: doc.h },
+      ]
+    : pair.flatMap(layerCorners);
   const x0 = Math.floor(Math.min(...pts.map((p) => p.x)));
   const y0 = Math.floor(Math.min(...pts.map((p) => p.y)));
   const w = Math.max(1, Math.ceil(Math.max(...pts.map((p) => p.x))) - x0);
@@ -417,7 +431,7 @@ function place(sources: LayerSource[]): void {
   }
   let next = doc;
   // An emptied project takes the size of the next photo.
-  if (next.layers.length === 0) next = { ...next, w: sources[0].w, h: sources[0].h, crop: null };
+  if (next.layers.length === 0 && !next.sized) next = { ...next, w: sources[0].w, h: sources[0].h, crop: null };
   for (const src of sources) next = addLayer(next, makeLayer(next, src));
   commit(next);
   set({ sel: next.layers[next.layers.length - 1].id, sheet: null });
@@ -534,14 +548,6 @@ export async function choosePhotos(): Promise<void> {
   await addPhotos(await pickPhotos());
 }
 
-/** Start a new mix from photos, leaving the open one (saved) behind. Nothing changes if no photo is chosen. */
-export async function newMixFromPhotos(): Promise<void> {
-  const files = await pickPhotos();
-  if (files.length === 0) return;
-  if (mix().hist) await closeProject();
-  await addPhotos(files);
-}
-
 export async function pastePhoto(): Promise<void> {
   try {
     const blob = await clipboardImage();
@@ -594,6 +600,41 @@ export async function addText(): Promise<void> {
 export function addShape(type: ShapeSpec['type'] = 'rect'): void {
   placeDrawn(shapeSource({ type, color: '#ffffff' }));
 }
+
+/** A background: one color over the whole canvas, under everything else. Picked, so its color can be chosen. */
+export function addBackground(color = '#ffffff'): void {
+  ensureCanvas();
+  const doc = currentDoc();
+  if (!doc) return;
+  const layer = makeLayer(doc, backgroundSource(color));
+  const next = addLayer(doc, layer, 0);
+  commit(next);
+  set({ sel: layer.id, sheet: null, tool: null });
+  warnIfMany(doc.layers.length, next.layers.length);
+}
+
+export function setBackgroundColor(id: string, color: string): void {
+  const l = getLayer(currentDoc(), id);
+  if (l && isBackground(l) && l.color !== color) editLayer({ ...redrawBackground(color), color }, { id });
+}
+
+/**
+ * A new mix that does not start from a photo: a canvas `w` by `h`, with a background of `color`
+ * (or nothing, to see through). The open mix is saved and left.
+ */
+export async function newBlankMix(w: number, h: number, color: string | null): Promise<void> {
+  if (mix().hist) await closeProject();
+  let doc: Doc = { ...newDoc(uid('p'), 'Untitled', clampSide(w), clampSide(h)), sized: true };
+  if (color) doc = addLayer(doc, makeLayer(doc, backgroundSource(color)), 0);
+  pruneSurfaces(new Set(doc.layers.map((l) => l.id)));
+  forget(usedAssets(doc));
+  set({ screen: 'editor', hist: H.start(doc), sel: null, tool: null, fitted: true, sheet: null, pending: null, paintFx: false });
+  squeeze(usedAssets(doc));
+  void setCurrent(doc.id);
+  scheduleSave();
+}
+
+const clampSide = (v: number): number => Math.max(16, Math.min(MAX_CANVAS, Math.round(v) || 16));
 
 let drawing = 0;
 
@@ -659,17 +700,23 @@ export function prepareAi(): void {
 /** Move from anywhere, for the layer given (picked first): on, a drag anywhere moves it; again, off. */
 export function moveFromAnywhere(id: string): void {
   const s = mix();
+  const l = getLayer(currentDoc(), id);
+  if (!l || isBackground(l)) return;
   const on = !(s.moveAnywhere && s.sel === id);
   if (s.tool) setTool(null);
   select(id);
   set(on ? { moveAnywhere: true, moveMode: 'move', lastMove: 'move' } : { moveAnywhere: false });
 }
 
+/** The tools a background can be used with: one color has nothing to cut, fill or crop. */
+export const backgroundTool = (tool: Tool): boolean => tool !== 'cut' && tool !== 'fill' && tool !== 'crop';
+
 export function setTool(tool: Tool | null): void {
   const s = mix();
   // Adjust and Looks are two pages of one tool: going from one to the other is not "the same again".
   const next = tool === s.tool ? null : tool;
   if (next && next !== 'canvas' && next !== 'gen' && !s.sel) return;
+  if (next && !backgroundTool(next) && isBackground(getLayer(currentDoc(), s.sel) ?? { kind: 'photo' })) return;
   cancelLive();
   // Cut starts with the layer on its own, as it always has; the other tools start with everything in view.
   set({ tool: next, paintFx: false, pending: null, layerCrop: null, cropAspect: null, toolPan: false, moveAnywhere: false, solo: next === 'cut' });

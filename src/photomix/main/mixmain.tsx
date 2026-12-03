@@ -11,7 +11,7 @@ import { autoProvider } from './ui/Stage';
 import { ContextMenu } from '@/ui/ContextMenu';
 import { Editor } from './ui/Editor';
 import { Library, Start } from './ui/Home';
-import { ExportSheet, LogoSheet, MenuSheet, SettingsSheet } from './ui/Sheets';
+import { BlankSheet, ExportSheet, LogoSheet, MenuSheet, SettingsSheet } from './ui/Sheets';
 import './styles.css';
 
 /** Photos dropped anywhere on the page, or pasted, come in as layers (or start a project). */
@@ -170,6 +170,7 @@ export default function PhotoCircleMix(_: { switcher: ReactNode }) {
       <SettingsSheet />
       <ExportSheet />
       <LogoSheet />
+      <BlankSheet />
       <ContextMenu />
       {dropping && <div className="pmm-veil">Drop photos to add them</div>}
     </div>

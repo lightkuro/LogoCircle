@@ -1433,7 +1433,7 @@ async function roomy(browser) {
   const corner = page.getByTestId('mode');
 
   const names = await dock.locator('button.tool > span').allTextContents();
-  check(names.join(',') === 'Move,Pan,Select,Photo,Text,Shape,Logo,Fill,Cut,Adjust,Blend,Crop,More', `the dock has a button for each thing: ${names.join(', ')}`);
+  check(names.join(',') === 'Move,Pan,Select,Photo,Text,Shape,Logo,Background,Fill,Cut,Adjust,Blend,Crop,More', `the dock has a button for each thing: ${names.join(', ')}`);
   const column = await side.boundingBox();
   const beachId = (await state(page)).doc.layers[0].id;
   const left = await layerPoint(page, beachId, 0, 0.5);
@@ -1545,6 +1545,109 @@ async function roomy(browser) {
   await context.close();
 }
 
+/** A mix that does not start from a photo: a size and a background color, which is never picked by a click on the picture. */
+async function blank(browser) {
+  console.log('Blank start and backgrounds (1280 × 860)');
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await context.newPage();
+  page.__tag = 'desktop';
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${BASE}/photo`);
+  await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
+  const starts = await page.locator('.pmm-start-actions button').allTextContents();
+  check(starts.join(',') === 'Add photos,Add a logo,Background color', `the first screen offers ${starts.join(', ')}`);
+
+  // Background color: a size, then a color.
+  await page.getByRole('button', { name: 'Background color' }).click();
+  const sheet = page.getByRole('dialog', { name: 'New mix' });
+  await sheet.waitFor();
+  await sheet.getByRole('radio', { name: /Portrait/ }).click();
+  check(
+    (await sheet.getByRole('textbox', { name: 'Width' }).inputValue()) === '1080' && (await sheet.getByRole('textbox', { name: 'Height' }).inputValue()) === '1350',
+    'a size card fills in the size',
+  );
+  await sheet.getByRole('radio', { name: '#0ea5e9' }).click();
+  await sheet.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'editor');
+  await settle(page, 600);
+  let s = await state(page);
+  check(
+    s.doc.w === 1080 && s.doc.h === 1350 && s.doc.layers.length === 1 && s.doc.layers[0].kind === 'background' && s.doc.layers[0].color === '#0ea5e9',
+    `Start makes a ${s.doc.w} × ${s.doc.h} mix with a blue background`,
+  );
+  const bgId = s.doc.layers[0].id;
+  const middle = await layerPoint(page, bgId, 0.5, 0.5);
+  const px = await screenPixel(page, middle.x, middle.y);
+  check(px[2] > 200 && px[0] < 60, `the picture shows the background color (${px.slice(0, 3)})`);
+  await page.mouse.click(middle.x, middle.y);
+  check((await state(page)).sel === null, 'a click on the background picks nothing');
+  const corner = await page.evaluate(() => {
+    const d = window.__pcm.doc();
+    return { w: d.w, h: d.h };
+  });
+
+  // A photo on it is the picture: as large as fits, above the background.
+  const flower = await makeFlower(page, 2160, 2700);
+  await choose(page, () => page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Photo', exact: true }).click(), [{ name: 'flower.png', mimeType: 'image/png', buffer: flower }]);
+  await settle(page, 500);
+  s = await state(page);
+  const shown = s.doc.layers[1];
+  check(
+    s.doc.layers.map((l) => l.kind).join(',') === 'background,photo' && near(shown.w * shown.scale, s.doc.w, 2) && near(shown.h * shown.scale, s.doc.h, 2) && s.doc.w === corner.w,
+    'a photo goes on top, as large as fits, and the size stays',
+  );
+
+  // Picked from the list: its color, and no moving, cutting, filling or cropping.
+  await page.locator(`.pmm-strip-list .pmm-layer[data-layer="${bgId}"]`).click();
+  await settle(page, 300);
+  const dock = page.getByRole('toolbar', { name: 'Tools' });
+  const off = await Promise.all(['Fill', 'Cut', 'Crop'].map((n) => dock.getByRole('button', { name: n, exact: true }).isDisabled()));
+  check((await state(page)).sel === bgId && (await page.getByTestId('background-panel').count()) === 1 && off.every(Boolean), 'picked from the list, it shows its colors; Fill, Cut and Crop are off');
+  await page.getByTestId('background-panel').getByRole('radio', { name: '#ec4899' }).click();
+  s = await state(page);
+  check(s.doc.layers[0].color === '#ec4899' && s.sel === bgId, 'a swatch changes its color');
+  const before = s.doc.layers[0];
+  const edge = await layerPoint(page, s.doc.layers[1].id, 0.02, 0.5);
+  await drag(page, [
+    { x: edge.x - 4, y: edge.y },
+    { x: edge.x + 60, y: edge.y + 40 },
+  ]);
+  s = await state(page);
+  check(s.doc.layers[0].x === before.x && s.doc.layers[0].y === before.y && s.sel === bgId, 'a drag does not move it');
+  await page.keyboard.press('ArrowRight');
+  check((await state(page)).doc.layers[0].x === before.x, 'nor does an arrow key');
+  await page.keyboard.press('0');
+
+  // Add › Background puts another under everything, picked.
+  await dock.getByRole('button', { name: 'Background', exact: true }).click();
+  s = await state(page);
+  check(s.doc.layers.length === 3 && s.doc.layers[0].kind === 'background' && s.sel === s.doc.layers[0].id && s.doc.layers[0].id !== bgId, 'Add › Background goes under everything, picked');
+  await snap(page, 'blank-01-background');
+
+  // New mix from My mixes: the same choices as the first screen.
+  await page.getByRole('button', { name: 'My mixes' }).click();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'library');
+  await page.getByRole('button', { name: /New mix/ }).click();
+  await page.waitForFunction(() => window.__pcm.mix().screen === 'start');
+  check(await page.getByRole('button', { name: 'Background color' }).isVisible(), 'New mix in My mixes goes to the first screen, not straight to a file');
+
+  // A logo starts with the size remembered and nothing under it, then asks which logo.
+  await page.getByRole('button', { name: 'Add a logo' }).click();
+  await sheet.waitFor();
+  const none = await sheet.getByRole('radio', { name: 'None' }).getAttribute('aria-checked');
+  await sheet.getByRole('button', { name: 'Choose logo' }).click();
+  await page.waitForFunction(() => window.__pcm.mix().sheet === 'logos');
+  s = await state(page);
+  check(
+    none === 'true' && s.doc.w === 1080 && s.doc.h === 1350 && s.doc.layers.length === 0,
+    `a logo start keeps the size chosen last (${s.doc.w} × ${s.doc.h}), with no background, then lists the logos`,
+  );
+
+  check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+  await context.close();
+}
+
 /** The downloaded tools, end to end: install from Settings, choose them, and use them. Slow (large downloads, no GPU here), so only with E2E_ONLY=extras. */
 async function extras(browser) {
   console.log('Downloaded tools');
@@ -1617,6 +1720,7 @@ try {
   const only = process.env.E2E_ONLY;
   if (!only || only === 'desktop') await desktop(browser);
   if (!only || only === 'desktop' || only === 'roomy') await roomy(browser);
+  if (!only || only === 'desktop' || only === 'blank') await blank(browser);
   if (!only || only === 'phone') await phone(browser);
   if (!only || only === 'phone' || only === 'side') await sideways(browser);
   if (!only || only === 'expand') await expand(browser);

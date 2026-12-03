@@ -62,10 +62,12 @@ export interface ShapeSpec {
 export interface Layer {
   id: string;
   name: string;
-  kind: 'photo' | 'logo' | 'text' | 'shape';
+  kind: 'photo' | 'logo' | 'text' | 'shape' | 'background';
   /** For a text or shape layer: what its picture is made from. */
   text?: TextSpec;
   shape?: ShapeSpec;
+  /** For a background: its one color. */
+  color?: string;
   /** The picture, and its size in pixels. */
   src: string;
   w: number;
@@ -130,6 +132,8 @@ export interface Doc {
   crop: Rect | null;
   /** Straighten: how far everything has been turned as one, in degrees (so the slider remembers). */
   angle?: number;
+  /** The size was chosen (a blank start, or Canvas size) rather than taken from the first photo, so emptying the canvas keeps it. */
+  sized?: boolean;
   /** Bottom first. */
   layers: Layer[];
   createdAt: number;
@@ -204,6 +208,31 @@ export function insideLayer(l: Layer, x: number, y: number): boolean {
   return p.x >= 0 && p.y >= 0 && p.x <= l.w && p.y <= l.h;
 }
 
+// --- Backgrounds -------------------------------------------------------------------------
+
+/**
+ * A background is one color over the whole canvas. It is never picked or moved on the picture (a
+ * click goes through it), only from the list of layers; it can still go up or down the stack.
+ */
+export const isBackground = (l: Pick<Layer, 'kind'>): boolean => l.kind === 'background';
+
+/**
+ * A background's picture is a small square of its color, stretched to a little more than the
+ * canvas's longer side: past every edge, whatever the canvas's shape, so no edge ever shows.
+ */
+export function fitBackground<T extends Pick<Layer, 'kind' | 'w' | 'x' | 'y' | 'scale' | 'rot' | 'flipX' | 'flipY'>>(l: T, doc: Pick<Doc, 'w' | 'h'>): T {
+  if (!isBackground(l)) return l;
+  const scale = (Math.max(doc.w, doc.h) * 1.1) / l.w;
+  if (l.x === doc.w / 2 && l.y === doc.h / 2 && l.scale === scale && !l.rot && !l.flipX && !l.flipY) return l;
+  return { ...l, x: doc.w / 2, y: doc.h / 2, scale, rot: 0, flipX: false, flipY: false };
+}
+
+/** Every background back over the whole canvas (after the canvas changed size, or everything turned). */
+export function fitBackgrounds(doc: Doc): Doc {
+  const layers = doc.layers.map((l) => fitBackground(l, doc));
+  return layers.every((l, i) => l === doc.layers[i]) ? doc : { ...doc, layers };
+}
+
 // --- Building and changing a project ----------------------------------------------------
 
 export function newDoc(id: string, name: string, w: number, h: number, now = Date.now()): Doc {
@@ -219,6 +248,7 @@ export interface LayerSource {
   h: number;
   text?: TextSpec;
   shape?: ShapeSpec;
+  color?: string;
 }
 
 /**
@@ -227,17 +257,21 @@ export interface LayerSource {
  */
 export function makeLayer(doc: Doc, s: LayerSource): Layer {
   const box = cropRect(doc);
-  const first = doc.layers.length === 0;
+  // The canvas was made for this layer: it fills it.
+  const first = doc.layers.length === 0 && !doc.sized;
+  // The first photo on a canvas that has nothing yet (a background at most) is the picture: as large as fits.
+  const main = s.kind === 'photo' && !doc.layers.some((l) => !isBackground(l));
   const fit = Math.min(box.w / s.w, box.h / s.h);
   // Drawn things come in at a size that reads, whatever size they were drawn at.
   const drawn = s.kind === 'text' || s.kind === 'shape';
   const scale = first ? 1 : drawn ? fit * (s.kind === 'text' ? 0.6 : 0.35) : Math.min(1, fit * (s.kind === 'logo' ? 0.5 : 0.7)) || 1;
-  return {
+  const layer: Layer = {
     id: s.id,
     name: s.name,
     kind: s.kind,
     ...(s.text ? { text: s.text } : null),
     ...(s.shape ? { shape: s.shape } : null),
+    ...(s.color ? { color: s.color } : null),
     src: s.src,
     w: s.w,
     h: s.h,
@@ -246,7 +280,7 @@ export function makeLayer(doc: Doc, s: LayerSource): Layer {
     fxMask: null,
     x: box.x + box.w / 2,
     y: box.y + box.h / 2,
-    scale: first ? Math.min(doc.w / s.w, doc.h / s.h) : scale,
+    scale: first || main ? Math.min(doc.w / s.w, doc.h / s.h) : scale,
     rot: 0,
     flipX: false,
     flipY: false,
@@ -256,12 +290,16 @@ export function makeLayer(doc: Doc, s: LayerSource): Layer {
     adjust: { ...NO_ADJUST },
     look: null,
   };
+  return fitBackground(layer, doc);
 }
 
 const touch = (doc: Doc, layers: Layer[]): Doc => ({ ...doc, layers, updatedAt: Date.now() });
 
-export function addLayer(doc: Doc, layer: Layer): Doc {
-  return touch(doc, [...doc.layers, layer]);
+/** A layer on top, or at `at` in the stack (0 is the bottom). */
+export function addLayer(doc: Doc, layer: Layer, at = doc.layers.length): Doc {
+  const layers = doc.layers.slice();
+  layers.splice(Math.max(0, Math.min(layers.length, at)), 0, layer);
+  return touch(doc, layers);
 }
 
 export function getLayer(doc: Doc | null, id: string | null): Layer | undefined {
@@ -276,10 +314,12 @@ export function patchLayer(doc: Doc, id: string, patch: Partial<Layer>): Doc {
   let changed = false;
   const layers = doc.layers.map((l) => {
     if (l.id !== id) return l;
+    // A background stays over the whole canvas, whatever moved it.
+    const next = fitBackground({ ...l, ...patch }, doc);
     const fields = l as unknown as Record<string, unknown>;
-    if (Object.entries(patch).every(([k, v]) => sameValue(fields[k], v))) return l;
+    if (Object.entries(next).every(([k, v]) => sameValue(fields[k], v))) return l;
     changed = true;
-    return { ...l, ...patch };
+    return next;
   });
   return changed ? touch(doc, layers) : doc;
 }
@@ -306,7 +346,7 @@ export function duplicateLayer(doc: Doc, id: string, newId: string): Doc {
   const i = doc.layers.findIndex((l) => l.id === id);
   if (i < 0) return doc;
   const l = doc.layers[i];
-  const step = Math.max(doc.w, doc.h) * 0.03;
+  const step = isBackground(l) ? 0 : Math.max(doc.w, doc.h) * 0.03;
   const copy: Layer = { ...l, id: newId, adjust: { ...l.adjust }, look: l.look ? { ...l.look } : null, x: l.x + step, y: l.y + step };
   const layers = doc.layers.slice();
   layers.splice(i + 1, 0, copy);
@@ -351,7 +391,7 @@ export function resizeCanvas(doc: Doc, w: number, h: number): Doc {
   if (!doc.crop && nw === doc.w && nh === doc.h) return doc;
   const dx = Math.round(box.x + box.w / 2 - nw / 2);
   const dy = Math.round(box.y + box.h / 2 - nh / 2);
-  return { ...doc, w: nw, h: nh, crop: null, layers: doc.layers.map((l) => ({ ...l, x: l.x - dx, y: l.y - dy })), updatedAt: Date.now() };
+  return fitBackgrounds({ ...doc, w: nw, h: nh, crop: null, sized: true, layers: doc.layers.map((l) => ({ ...l, x: l.x - dx, y: l.y - dy })), updatedAt: Date.now() });
 }
 
 /** The largest crop of a given shape (width / height) that fits, centred on the current one. */
@@ -452,7 +492,7 @@ const BLENDS: BlendMode[] = ['normal', 'multiply', 'screen', 'overlay', 'soft-li
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const str = (v: unknown, fallback: string): string => (typeof v === 'string' ? v : fallback);
 
-function readDrawn(l: Record<string, unknown>): { text?: TextSpec; shape?: ShapeSpec } {
+function readDrawn(l: Record<string, unknown>): { text?: TextSpec; shape?: ShapeSpec; color?: string } {
   const t = l.text && typeof l.text === 'object' ? (l.text as Record<string, unknown>) : null;
   const s = l.shape && typeof l.shape === 'object' ? (l.shape as Record<string, unknown>) : null;
   const border = (from: Record<string, unknown>): { border?: BorderSpec } => {
@@ -465,6 +505,7 @@ function readDrawn(l: Record<string, unknown>): { text?: TextSpec; shape?: Shape
     return { text: { content: str(t.content, 'Text'), font: str(t.font, 'poppins'), color: str(t.color, '#ffffff'), align, ...border(t) } };
   }
   if (l.kind === 'shape' && s) return { shape: { type: SHAPES.includes(s.type as ShapeType) ? (s.type as ShapeType) : 'rect', color: str(s.color, '#ffffff'), ...border(s) } };
+  if (l.kind === 'background') return { color: str(l.color, '#ffffff') };
   return {};
 }
 
@@ -501,7 +542,7 @@ export function straighten(doc: Doc, angle: number): Doc {
   const cy = box.y + box.h / 2;
   const cos = Math.cos(by);
   const sin = Math.sin(by);
-  const layers = doc.layers.map((l) => ({ ...l, x: cx + (l.x - cx) * cos - (l.y - cy) * sin, y: cy + (l.x - cx) * sin + (l.y - cy) * cos, rot: l.rot + by }));
+  const layers = doc.layers.map((l) => (isBackground(l) ? l : { ...l, x: cx + (l.x - cx) * cos - (l.y - cy) * sin, y: cy + (l.x - cx) * sin + (l.y - cy) * cos, rot: l.rot + by }));
   return { ...doc, angle, layers, updatedAt: Date.now() };
 }
 
@@ -528,7 +569,7 @@ export function normalizeDoc(raw: unknown): Doc | null {
     layers.push({
       id: l.id,
       name: str(l.name, 'Photo'),
-      kind: l.kind === 'logo' || l.kind === 'text' || l.kind === 'shape' ? l.kind : 'photo',
+      kind: l.kind === 'logo' || l.kind === 'text' || l.kind === 'shape' || l.kind === 'background' ? l.kind : 'photo',
       ...readDrawn(l),
       src: l.src,
       w: lw,
@@ -554,7 +595,19 @@ export function normalizeDoc(raw: unknown): Doc | null {
   const crop = c ? clampCrop({ w, h }, { x: num(c.x, 0), y: num(c.y, 0), w: num(c.w, w), h: num(c.h, h) }) : null;
   const now = Date.now();
   const angle = Math.max(-45, Math.min(45, num(r.angle, 0)));
-  return { v: 1, id: r.id, name: str(r.name, 'Untitled'), w, h, crop, ...(angle ? { angle } : null), layers, createdAt: num(r.createdAt, now), updatedAt: num(r.updatedAt, now) };
+  return fitBackgrounds({
+    v: 1,
+    id: r.id,
+    name: str(r.name, 'Untitled'),
+    w,
+    h,
+    crop,
+    ...(angle ? { angle } : null),
+    ...(r.sized === true ? { sized: true } : null),
+    layers,
+    createdAt: num(r.createdAt, now),
+    updatedAt: num(r.updatedAt, now),
+  });
 }
 
 /** The size a picture is brought in at: no longer than `cap` on its long side. */

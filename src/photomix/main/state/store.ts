@@ -80,7 +80,8 @@ export interface MixState {
   view: View;
   /** True until the view is moved by hand: the picture then stays fitted as things change around it. */
   fitted: boolean;
-  sheet: 'export' | 'logos' | 'menu' | 'settings' | null;
+  /** `blank`: a new mix's size and background, for a start that is not a photo (`blank-logo`: then a logo). */
+  sheet: 'export' | 'logos' | 'menu' | 'settings' | 'blank' | 'blank-logo' | null;
   /** Advanced shows every control; Standard keeps to what most pictures need. Kept on this device. */
   advanced: boolean;
   /** Which way to do a thing, where there is a choice (the better ones are downloads: see Settings). Kept on this device. */

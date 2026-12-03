@@ -163,6 +163,25 @@ export async function redrawText(spec: TextSpec): Promise<{ src: string; w: numb
   return { src: createAsset('image', canvas), w: canvas.width, h: canvas.height, name: firstWords(spec.content) };
 }
 
+/** A background's picture: a small square of its color, which the layer stretches over the whole canvas. */
+const BACK_SIDE = 64;
+
+function drawBackground(color: string): HTMLCanvasElement {
+  const c = makeCanvas(BACK_SIDE, BACK_SIDE);
+  const g = c.getContext('2d')!;
+  g.fillStyle = color;
+  g.fillRect(0, 0, BACK_SIDE, BACK_SIDE);
+  return c;
+}
+
+export function backgroundSource(color: string): LayerSource {
+  return { id: uid('l'), name: 'Background', kind: 'background', src: createAsset('image', drawBackground(color), true), w: BACK_SIDE, h: BACK_SIDE, color };
+}
+
+export function redrawBackground(color: string): { src: string; w: number; h: number } {
+  return { src: createAsset('image', drawBackground(color), true), w: BACK_SIDE, h: BACK_SIDE };
+}
+
 export function redrawShape(spec: ShapeSpec): { src: string; w: number; h: number; name: string } {
   const canvas = drawShape(spec);
   return { src: createAsset('image', canvas), w: canvas.width, h: canvas.height, name: SHAPE_NAMES[spec.type] };

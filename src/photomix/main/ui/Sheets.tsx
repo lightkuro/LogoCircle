@@ -3,7 +3,7 @@ import { logoHome, mixHome } from '@/sites';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Download, FileDown, FileUp, FilePlus2, ImagePlus, LayoutGrid, Settings, Shapes, Share } from 'lucide-react';
 import { Segmented, Sheet, Slider, useIsPhone } from '@/ui/primitives';
-import { addLogo, choosePhotos, closeProject, notify, renameOpen, saveNow, showLibrary } from '../state/actions';
+import { addLogo, choosePhotos, closeProject, newBlankMix, notify, renameOpen, saveNow, showLibrary } from '../state/actions';
 import { canShare, download, exportSize, renderFile, share, type Format } from '../state/exporter';
 import { listLogos, type LogoChoice } from '../state/logos';
 import { drawThumb } from '../state/render';
@@ -12,6 +12,7 @@ import { DESKTOP } from '../state/desktop';
 import { keep, useDoc, useMix, type Method } from '../state/store';
 import { installed, syncTools } from '../state/tools';
 import { ModeSwitch } from './Editor';
+import { PixelField, Swatches } from './Panels';
 
 const close = (): void => useMix.setState({ sheet: null });
 
@@ -206,6 +207,88 @@ export function LogoSheet() {
   );
 }
 
+/** Sizes for a mix that does not start from a photo. */
+const SIZES = [
+  { label: 'Square', w: 1080, h: 1080 },
+  { label: 'Portrait', w: 1080, h: 1350 },
+  { label: 'Story', w: 1080, h: 1920 },
+  { label: 'Wide', w: 1920, h: 1080 },
+  { label: 'Photo', w: 1600, h: 1200 },
+];
+const BLANK = 'pcm.blank';
+
+function readSize(): { w: number; h: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(BLANK) ?? 'null') as { w?: unknown; h?: unknown } | null;
+    if (v && typeof v.w === 'number' && typeof v.h === 'number' && v.w >= 16 && v.h >= 16) return { w: v.w, h: v.h };
+  } catch {
+    /* no saved size */
+  }
+  return { w: SIZES[0].w, h: SIZES[0].h };
+}
+
+/**
+ * A new mix from nothing (a background color, or a logo): its size and what is under everything.
+ * A photo needs none of this; the photo is the size.
+ */
+export function BlankSheet() {
+  const sheet = useMix((s) => s.sheet);
+  const open = sheet === 'blank' || sheet === 'blank-logo';
+  const logo = sheet === 'blank-logo';
+  const [size, setSize] = useState(readSize);
+  const [color, setColor] = useState('#ffffff');
+  // A background is the point of one start; a logo starts on nothing, to see through.
+  useEffect(() => {
+    if (open) setColor(logo ? '' : '#ffffff');
+  }, [open, logo]);
+  const start = (): void => {
+    try {
+      localStorage.setItem(BLANK, JSON.stringify(size));
+    } catch {
+      /* private mode: the size is not remembered */
+    }
+    void newBlankMix(size.w, size.h, color || null).then(() => logo && useMix.setState({ sheet: 'logos' }));
+  };
+  const box = 30;
+  return (
+    <Sheet open={open} onClose={close} title="New mix" narrow>
+      <div className="pmm-blank">
+        <span className="label">Size</span>
+        <div className="pmm-sizes" role="radiogroup" aria-label="Size">
+          {SIZES.map((z) => {
+            const k = box / Math.max(z.w, z.h);
+            const on = z.w === size.w && z.h === size.h;
+            return (
+              <button key={z.label} type="button" role="radio" aria-checked={on} className="pmm-size-card" onClick={() => setSize({ w: z.w, h: z.h })}>
+                <span className="pmm-size-frame" aria-hidden>
+                  <span className="pmm-size-shape" style={{ width: z.w * k, height: z.h * k }} />
+                </span>
+                <b>{z.label}</b>
+                <span>
+                  {z.w} × {z.h}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="pmm-size pmm-blank-typed">
+          <PixelField label="Width" value={size.w} onSet={(w) => setSize((z) => ({ ...z, w }))} />
+          <span className="bar-hint" aria-hidden>
+            ×
+          </span>
+          <PixelField label="Height" value={size.h} onSet={(h) => setSize((z) => ({ ...z, h }))} />
+          <span className="bar-hint">px</span>
+        </div>
+        <span className="label">Background</span>
+        <Swatches value={color} label="Background" none onPick={setColor} />
+        <button type="button" className="btn" data-variant="primary" data-size="lg" onClick={start}>
+          {logo ? 'Choose logo' : 'Start'}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 /** The PhotoCircle Mix menu. LogoCircle is one deliberate row away, never a stray click. */
 export function MenuSheet() {
   const open = useMix((s) => s.sheet === 'menu');
@@ -248,7 +331,7 @@ export function MenuSheet() {
         close();
         void choosePhotos();
       })}
-      {row(<Shapes />, 'Add a logo', () => useMix.setState({ sheet: 'logos' }))}
+      {row(<Shapes />, 'Add a logo', () => useMix.setState({ sheet: editing ? 'logos' : 'blank-logo' }))}
       {editing && has && row(<Share />, 'Save picture', () => useMix.setState({ sheet: 'export' }))}
       {adv &&
         editing &&

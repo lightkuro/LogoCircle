@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.31',
+    date: '3 Dec 2026',
+    changes: [
+      'PhotoCircle Mix: Add › Background puts one color over the whole canvas, under everything. A click on the picture never picks it, so it cannot be moved by accident; pick it in the layers list to change its color or move it up or down the stack',
+      'The first screen offers Background color in place of Add text, and starting from a background or a logo asks for the size first: Square, Portrait, Story, Wide, Photo, or any size typed',
+      'New mix in My mixes shows those same choices instead of going straight to the file picker',
+    ],
+  },
+  {
     version: '1.30',
     date: '3 Dec 2026',
     changes: [

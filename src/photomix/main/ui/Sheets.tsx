@@ -262,8 +262,8 @@ export function MenuSheet() {
           close();
           chooseProjectFile();
         })}
-      {row(<Settings />, 'Settings', () => useMix.setState({ sheet: 'settings' }))}
       {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign(logoHome())))}
+      {row(<Settings />, 'Settings', () => useMix.setState({ sheet: 'settings' }))}
       <p className="pmm-menu-foot">Photos stay on this device. Mixes save {DESKTOP ? 'on this computer' : 'in this browser'} as you go.</p>
     </Sheet>
   );

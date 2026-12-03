@@ -61,7 +61,7 @@ const ask = (address) =>
   });
 
 const settle = (page, ms = 400) => page.waitForTimeout(ms);
-/** Where a page is, without the version Mix adds to its own address (?v=main). */
+/** Where a page is, without any query (an earlier Mix version adds ?v=a or ?v=b). */
 const where = (page) => {
   const u = new URL(page.url());
   return u.origin + u.pathname;

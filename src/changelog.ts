@@ -17,6 +17,7 @@ export const CHANGELOG: Release[] = [
       'PhotoCircle Mix has its own address: photo.kurolight.dev. LogoCircle stays at logo.kurolight.dev, and the old /photo link leads to the new one',
       'mix., photocircle. and logocircle.kurolight.dev work too',
       'Each address keeps its own saved work. Mix still offers the logos saved in LogoCircle, and light or dark is one choice for both',
+      "Mix's address stays clean (no ?v=main), and Settings is the last row of its menu, as in LogoCircle",
     ],
   },
   {

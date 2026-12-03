@@ -328,7 +328,10 @@ async function desktop(browser) {
   await page.getByText('PhotoCircle Mix (experimental)').click();
   await page.waitForURL(/\/photo/);
   await page.waitForFunction(() => window.__pcm?.mix().screen === 'start');
-  check(new URL(page.url()).searchParams.get('v') === 'main', 'the menu entry is there in Classic mode and opens the main version');
+  check(
+    (await page.evaluate(() => document.documentElement.dataset.pmVersion)) === 'main' && new URL(page.url()).search === '',
+    'the menu entry is there in Classic mode and opens the main version, with a clean address',
+  );
   check(await page.getByRole('heading', { name: 'PhotoCircle Mix' }).isVisible(), 'the first screen is called PhotoCircle Mix');
   const order = await page.getByRole('radiogroup', { name: 'Mode' }).getByRole('radio').allTextContents();
   check(

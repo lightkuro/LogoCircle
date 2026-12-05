@@ -3,7 +3,7 @@ import { Toaster } from 'sonner';
 import { Stage } from '@/canvas/Stage';
 import { useDoc } from '@/store/doc';
 import { loadCurrent, startAutosave } from '@/store/persist';
-import { openDoc, addPhoto, fitToScreen, pasteFromSystem } from '@/actions';
+import { openDoc, addPhoto, fitToScreen, noteStarter, pasteFromSystem } from '@/actions';
 import { remember } from '@/store/ui';
 import { useDocumentAttributes, useIsDark, useLayoutKind } from '@/store/settings';
 import { useShortcuts } from '@/shortcuts';
@@ -49,6 +49,7 @@ export function App() {
         if (!first && !seenBefore()) {
           // A first visit starts with a small example to take apart instead of a blank page.
           first = await import('@/examples/starter').then((m) => m.buildStarter()).catch(() => undefined);
+          if (first) noteStarter(first);
           remember('lc.seen', '1');
         }
         if (first) useDoc.getState().load(first);

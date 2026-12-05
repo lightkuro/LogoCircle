@@ -774,8 +774,14 @@ async function refinements(browser) {
   await page.getByRole('button', { name: 'Reset to default' }).click();
   await page.waitForFunction(() => Object.values(window.__lc.doc().groups).some((g) => g.text?.value === 'default'));
   check(true, 'Reset brings the default design back');
+  await btn('More options').click();
+  check(await page.getByRole('button', { name: 'Clear canvas' }).isVisible(), 'where Reset was, the menu now offers Clear canvas');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Control+z');
   check((await doc()).guides.length === mine && !(await doc()).shapes.length, 'and Undo returns what was there');
+  await btn('More options').click();
+  check(await page.getByRole('button', { name: 'Reset to default' }).isVisible(), 'with Reset to default back in the menu');
+  await page.keyboard.press('Escape');
   await page.screenshot({ path: join(shots, 'refinements-desktop.png') });
   check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
   await ctx.close();
@@ -1006,6 +1012,34 @@ async function firstVisit(browser, phone) {
     d.shapes >= 3 && d.words.includes('default') && d.words.includes('Create your logo with LogoCircle') && d.colors === 2,
     `starts with a small example, a line on top and two colors (${d.shapes} shapes, ${JSON.stringify(d.words)}, ${d.colors} colors)`,
   );
+
+  // On the default design, Reset to default turns into Clear canvas, also after a reload; Undo brings the design back.
+  const more = page.getByRole('button', { name: 'More options', exact: true });
+  const offersClear = () =>
+    page
+      .getByRole('button', { name: 'Clear canvas' })
+      .waitFor({ timeout: 8000 })
+      .then(
+        () => true,
+        () => false,
+      );
+  await more.click();
+  check((await offersClear()) && (await page.getByRole('button', { name: 'Reset to default' }).count()) === 0, 'on the default design the menu offers Clear canvas instead of Reset');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Saved', { exact: true }).waitFor();
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__lc && window.__lc.doc().shapes.length >= 3);
+  await more.click();
+  check(await offersClear(), 'and still does after a reload');
+  await page.getByRole('button', { name: 'Clear canvas' }).click();
+  const cleared = await page.evaluate(() => {
+    const doc = window.__lc.doc();
+    return { items: doc.guides.length + doc.shapes.length + Object.keys(doc.groups).length + doc.refs.length, colors: doc.palette.length };
+  });
+  check(cleared.items === 0 && cleared.colors === 2, 'Clear canvas empties the canvas and keeps the colors');
+  await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click();
+  await page.waitForFunction(() => window.__lc.doc().shapes.length >= 3);
+  check(true, 'and Undo on its note brings the design back');
 
   // Colors: a new one only exists once a color is picked for it; up to four in Classic; remove one again.
   const addBtn = page.getByRole('button', { name: 'Add color', exact: true });

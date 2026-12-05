@@ -19,6 +19,7 @@ import { colorsArea, letterAreas } from '@/model/link';
 import { applyPattern, defaultPattern, type PatternKind, type PatternSpec } from '@/model/pattern';
 import { applyFillet, maxFillet, type Crossing } from '@/model/fillet';
 import { uid } from '@/model/ids';
+import { designKey } from '@/model/key';
 import { chromeInsets, fitView, toDoc, zoomAt } from '@/canvas/view';
 import { regularPoints } from '@/geom';
 
@@ -680,9 +681,45 @@ export async function saveToDevice(): Promise<void> {
   }
 }
 
+let starter: Promise<string> | undefined;
+let starterNow: string | undefined;
+
+/** Remember what the default design looks like, so the menu can tell a logo that still is it. */
+export function noteStarter(doc: Doc): void {
+  starterNow = designKey(doc);
+  starter = Promise.resolve(starterNow);
+}
+
+/** Build the default design once, in the background, to compare logos with. */
+export function warmStarter(): Promise<string> {
+  starter ??= import('@/examples/starter')
+    .then((m) => m.buildStarter())
+    .then((d) => (starterNow = designKey(d)))
+    .catch((e: unknown) => {
+      starter = undefined;
+      throw e;
+    });
+  return starter;
+}
+
+/** Whether the logo is still the default design. False until that design has been built once. */
+export function isStarter(doc: Doc = getDoc()): boolean {
+  return starterNow !== undefined && designKey(doc) === starterNow;
+}
+
+/** Empty the canvas, keeping colors, background and frame. One step, so Undo brings it all back. */
+export function clearCanvas(): void {
+  const doc = getDoc();
+  commit({ ...doc, guides: [], trimmed: [], shapes: [], groups: {}, refs: [], updatedAt: Date.now() });
+  useUi.setState({ selection: [], frameEdit: false, colorPanel: null, menu: null, sheet: null, lastDup: null });
+  fitToScreen();
+  toast('Canvas cleared', { action: { label: 'Undo', onClick: () => useDoc.getState().undo() } });
+}
+
 /** Put the starting design back. One step, so Undo returns what was there. */
 export async function resetToStarter(): Promise<void> {
   const fresh = await import('@/examples/starter').then((m) => m.buildStarter());
+  noteStarter(fresh);
   const doc = getDoc();
   commit({ ...fresh, id: doc.id, name: doc.name, createdAt: doc.createdAt, updatedAt: Date.now() });
   useUi.setState({ selection: [], tool: 'arrange', erasing: false, selectMode: 'move', showGuides: true, frameEdit: false, colorPanel: null, menu: null, ink: 0, sheet: null, lastDup: null });

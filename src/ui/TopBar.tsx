@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react';
-import { BookOpen, CircleHelp, Ellipsis, FileUp, Eye, EyeOff, Layers, LayoutGrid, Redo2, RotateCcw, Save, Share, Undo2 } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { BookOpen, BrushCleaning, CircleHelp, Ellipsis, FileUp, Eye, EyeOff, Layers, LayoutGrid, Redo2, RotateCcw, Save, Share, Undo2 } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { useDoc } from '@/store/doc';
 import { useUi } from '@/store/ui';
 import { useIsPhone } from '@/store/settings';
 import { useKeys } from '@/keys';
-import { resetToStarter, saveToDevice, setMode } from '@/actions';
+import { clearCanvas, isStarter, resetToStarter, saveToDevice, setMode, warmStarter } from '@/actions';
 import { IconButton, Segmented } from './primitives';
 import { LogoMark } from './icons';
 import { HowItWorksPicture } from './HowItWorks';
@@ -65,11 +65,28 @@ function Item({ icon, label, keys, onClick, disabled, tone }: { icon: ReactNode;
   );
 }
 
+const warm = (): void => void warmStarter().catch(() => undefined);
+
+/** On the default design there is nothing to reset to, so the same place clears the canvas. */
+function ResetItem() {
+  const doc = useDoc((s) => s.doc);
+  const [, setReady] = useState(0);
+  useEffect(() => {
+    let live = true;
+    warmStarter().then(
+      () => live && setReady((n) => n + 1),
+      () => undefined,
+    );
+    return () => void (live = false);
+  }, []);
+  return isStarter(doc) ? <Item icon={<BrushCleaning />} label="Clear canvas" onClick={clearCanvas} /> : <Item icon={<RotateCcw />} label="Reset to default" onClick={() => void resetToStarter()} />;
+}
+
 /** The three dots: what is not needed at every moment. On phones that includes Redo and Export. */
 function MoreButton({ phone, canRedo }: { phone: boolean; canRedo: boolean }) {
   return (
     <Popover.Root>
-      <Popover.Trigger className="ib" aria-label="More options">
+      <Popover.Trigger className="ib" aria-label="More options" onPointerEnter={warm} onPointerDown={warm} onFocus={warm}>
         <Ellipsis />
       </Popover.Trigger>
       <Popover.Portal>
@@ -80,7 +97,7 @@ function MoreButton({ phone, canRedo }: { phone: boolean; canRedo: boolean }) {
             <Item icon={<FileUp />} label="Import SVG" onClick={() => void importSvgFile()} />
             {phone && <Item icon={<Share />} label="Export" onClick={() => useUi.setState({ sheet: 'export' })} />}
             <div className="menu-sep" />
-            <Item icon={<RotateCcw />} label="Reset to default" onClick={() => void resetToStarter()} />
+            <ResetItem />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.37',
+    date: '6 Dec 2026',
+    changes: [
+      'When LogoCircle or PhotoCircle Mix hits a problem while starting, it says so instead of showing a blank, dark page. Reload tries again; Open a blank logo, or Go to the start screen in Mix, starts without the work that was open (it stays saved)',
+      'When the page itself does not load, a note says so. In LogoCircle, Load a fresh copy throws away the offline copy and fetches the current one',
+    ],
+  },
+  {
     version: '1.36',
     date: '6 Dec 2026',
     changes: ['PhotoCircle Mix desktop app 0.3: BEN3 is a fourth way to cut out. It keeps thin parts like spokes and stray hair, and needs about 3 GB of free memory'],

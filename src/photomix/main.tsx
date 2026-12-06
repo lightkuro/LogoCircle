@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import '../styles/app.css';
 import { PhotoMixShell } from './shell';
 import { leaveIfMisplaced, onMixSite } from '../sites';
+import { CrashGuard } from '../ui/CrashGuard';
+import { FRESH_FLAG, reloadWith } from '../ui/crashFlags';
+import { reloadOnStaleChunk } from '../ui/staleChunk';
 
 // Reached at an address that is not Mix's own (LogoCircle's /photo, or another name for the site): go there.
 const leaving = leaveIfMisplaced('mix');
@@ -14,17 +17,17 @@ if (onMixSite()) {
   document.querySelector('link[rel="manifest"]')?.remove();
 }
 
-// After a new deploy an open tab may ask for a chunk that no longer exists: reload once.
-window.addEventListener('vite:preloadError', () => {
-  if (!sessionStorage.getItem('pm.reloaded')) {
-    sessionStorage.setItem('pm.reloaded', '1');
-    location.reload();
-  }
-});
+reloadOnStaleChunk('pm.reloaded');
 
 if (!leaving)
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <PhotoMixShell />
+      <CrashGuard
+        app="PhotoCircle Mix"
+        saved={`Your mixes are still saved ${location.protocol === 'app:' ? 'on this computer' : 'in this browser'}.`}
+        fresh={{ label: 'Go to the start screen', run: () => reloadWith(FRESH_FLAG) }}
+      >
+        <PhotoMixShell />
+      </CrashGuard>
     </StrictMode>,
   );

@@ -1,7 +1,7 @@
 {
   "name": "logocircle",
   "private": true,
-  "version": "1.36.0",
+  "version": "1.37.0",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
@@ -16,6 +16,7 @@
     "deploy": "npm run build && wrangler deploy",
     "e2e": "node e2e/smoke.mjs",
     "e2e:split": "node e2e/split.mjs",
+    "e2e:recovery": "node e2e/recovery.mjs",
     "logo": "node scripts/logo.mjs"
   },
   "dependencies": {

@@ -37,6 +37,7 @@ import { clipboardImage, comfortableLayers, importLogo, importPhoto, pickPhotos 
 import { backgroundSource, redrawBackground, redrawShape, redrawText, shapeSource, textSource } from './drawn';
 import { drawThumb } from './render';
 import { deleteProject, getCurrent, listProjects, loadProject, renameProject, saveProject, setCurrent } from './storage';
+import { FRESH_FLAG, takeFlag } from '@/ui/crashFlags';
 import { canUndoHere, currentDoc, mix, useMix, type Tool } from './store';
 import { onSurfaceReady, pruneSurfaces } from './surfaces';
 
@@ -855,7 +856,9 @@ export async function boot(): Promise<void> {
   try {
     const [projects, current] = await Promise.all([listProjects(), getCurrent()]);
     set({ projects });
-    if (current && projects.some((p) => p.id === current) && (await openProject(current))) return;
+    // After a crash, "Go to the start screen" starts without reopening the mix that was open.
+    if (takeFlag(FRESH_FLAG)) await setCurrent(null);
+    else if (current && projects.some((p) => p.id === current) && (await openProject(current))) return;
   } catch {
     notify('This browser is not letting the page store anything, so mixes will not be kept.');
   }

@@ -704,7 +704,12 @@ export function warmStarter(): Promise<string> {
 
 /** Whether the logo is still the default design. False until that design has been built once. */
 export function isStarter(doc: Doc = getDoc()): boolean {
-  return starterNow !== undefined && designKey(doc) === starterNow;
+  try {
+    return starterNow !== undefined && designKey(doc) === starterNow;
+  } catch {
+    // (A logo from an older version may lack a list this compares; it is not the default design.)
+    return false;
+  }
 }
 
 /** Empty the canvas, keeping colors, background and frame. One step, so Undo brings it all back. */

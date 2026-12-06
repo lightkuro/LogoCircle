@@ -20,6 +20,8 @@ import { thumbnail } from '@/export/svg';
 import { isTyping } from '@/canvas/useGestures';
 import { startBackdropNudge } from '@/ui/backdrop';
 import { isProjectFile, openProjectFromFile } from '@/advanced/files';
+import { newDoc } from '@/model/doc';
+import { BLANK_FLAG, takeFlag } from '@/ui/crashFlags';
 
 const seenBefore = (): boolean => {
   try {
@@ -42,23 +44,26 @@ export function App() {
 
   useEffect(() => {
     let stop: (() => void) | undefined;
-    void loadCurrent()
+    // After a crash, "Open a blank logo" starts without the logo that was open (it stays in My logos).
+    const blank = takeFlag(BLANK_FLAG);
+    void (blank ? Promise.resolve(newDoc()) : loadCurrent())
       .catch(() => undefined)
       .then(async (doc) => {
         let first = doc && doc.v === 1 ? doc : undefined;
-        let example = false;
+        let storeNow = blank;
         if (!first && !seenBefore()) {
           // A first visit starts with a small example to take apart instead of a blank page.
           first = await import('@/examples/starter').then((m) => m.buildStarter()).catch(() => undefined);
           if (first) noteStarter(first);
-          example = !!first;
+          storeNow = !!first;
           remember('lc.seen', '1');
         }
         if (first) useDoc.getState().load(first);
         setReady(true);
         stop = startAutosave(thumbnail);
-        // Autosave only stores changes: store the example now, or a reload before any change finds a blank page.
-        if (example) void saveNow().catch(() => undefined);
+        // Autosave only stores changes. Store the example now, or a reload before any change finds a blank
+        // page; store the blank logo now, or a reload opens the old one again.
+        if (storeNow) void saveNow().catch(() => undefined);
         if (first) requestAnimationFrame(() => openDoc(useDoc.getState().doc));
       });
     return () => stop?.();

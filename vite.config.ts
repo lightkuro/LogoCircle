@@ -37,11 +37,24 @@ function photoMix(): Plugin {
   };
 }
 
+/**
+ * The note each page shows when its own files do not load (src/boot-note.js), written into the
+ * page itself: as a file of its own it would fail along with the rest.
+ */
+function bootNote(): Plugin {
+  const code = (): string => readFileSync(fileURLToPath(new URL('./src/boot-note.js', import.meta.url)), 'utf8');
+  return {
+    name: 'boot-note',
+    transformIndexHtml: (html) => html.replace(/<script data-boot-note([^>]*)><\/script>/, (_m, attrs: string) => `<script${attrs}>\n${code()}</script>`),
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
     photoMix(),
+    bootNote(),
     // Installable, and works offline after the first visit.
     VitePWA({
       registerType: 'autoUpdate',

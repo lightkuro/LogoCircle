@@ -6,6 +6,9 @@ import { useDoc } from './store/doc';
 import { useUi } from './store/ui';
 import { docToSvg } from './export/svg';
 import { leaveIfMisplaced, onMixSite } from './sites';
+import { CrashGuard } from './ui/CrashGuard';
+import { BLANK_FLAG, reloadWith } from './ui/crashFlags';
+import { reloadOnStaleChunk } from './ui/staleChunk';
 
 // Reached at an address that is not LogoCircle's own: go there instead of starting up here.
 const leaving = leaveIfMisplaced('logo');
@@ -15,13 +18,7 @@ if (!leaving && !onMixSite() && import.meta.env.PROD && 'serviceWorker' in navig
   void import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true }));
 }
 
-// After a new deploy an open tab may ask for a chunk that no longer exists: reload once.
-window.addEventListener('vite:preloadError', () => {
-  if (!sessionStorage.getItem('lc.reloaded')) {
-    sessionStorage.setItem('lc.reloaded', '1');
-    location.reload();
-  }
-});
+reloadOnStaleChunk('lc.reloaded');
 
 // A small handle for end-to-end tests and for poking at a document from the console.
 (window as unknown as { __lc: unknown }).__lc = {
@@ -34,6 +31,8 @@ window.addEventListener('vite:preloadError', () => {
 if (!leaving)
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <CrashGuard app="LogoCircle" saved="Your logos are still saved on this device." fresh={{ label: 'Open a blank logo', run: () => reloadWith(BLANK_FLAG) }}>
+        <App />
+      </CrashGuard>
     </StrictMode>,
   );

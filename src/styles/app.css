@@ -2355,3 +2355,50 @@ html[data-input='mouse'] .swatch {
     corner-shape: round;
   }
 }
+
+/* ------------------------------------------------------------------------
+   When an app could not draw itself (src/ui/CrashGuard.tsx), and when its
+   files did not load at all (the note in index.html and photo.html)
+   ------------------------------------------------------------------------ */
+.crash {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px max(16px, var(--safe-left)) max(24px, var(--safe-bottom));
+  background: var(--bg);
+  color: var(--text);
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.crash h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+}
+.crash p {
+  margin: 0;
+  max-width: 420px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.crash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.crash .crash-detail {
+  margin-top: 12px;
+  font:
+    12px/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  overflow-wrap: anywhere;
+}

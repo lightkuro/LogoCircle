@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.40',
+    date: '6 Dec 2026',
+    changes: [
+      'Warp bends outlines and colored shapes: pick them, then Warp (next to Flip, in More on phones, or in the right-click menu). Drag any of the nine points: the corners tilt in perspective, the others bend. Fills that follow outlines bend with them. Each drag is one undo; Reset puts it back as it was',
+    ],
+  },
+  {
     version: '1.39',
     date: '6 Dec 2026',
     changes: [

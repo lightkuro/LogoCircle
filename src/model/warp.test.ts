@@ -55,12 +55,22 @@ describe('edges as cubics', () => {
 describe('warping a logo', () => {
   const box: WarpBox = warpBoxOf({ cx: 500, cy: 500, w: 400, h: 400, rot: 0 });
 
-  it('leaves things where they are while the grid is untouched', () => {
+  it('leaves things as they are while the grid is untouched (a circle stays a circle)', () => {
     const doc: Doc = { ...newDoc(), guides: [circle('c', 500, 500, 200)] };
-    const next = warpItems(doc, ['c'], box, boxGrid(box));
+    expect(warpItems(doc, ['c'], box, boxGrid(box))).toBe(doc);
+  });
+
+  it('turns a circle into a path that stays on it when the grid only slides', () => {
+    const doc: Doc = { ...newDoc(), guides: [circle('c', 500, 500, 200)] };
+    const next = warpItems(
+      doc,
+      ['c'],
+      box,
+      boxGrid(box).map((p) => ({ x: p.x + 30, y: p.y })),
+    );
     const g = next.guides[0]!;
     expect(g.type).toBe('path');
-    expect(offCircle(along(g), 500, 500, 200)).toBeLessThan(0.1);
+    expect(offCircle(along(g), 530, 500, 200)).toBeLessThan(0.1);
   });
 
   it('puts a warped circle where the grid takes it', () => {

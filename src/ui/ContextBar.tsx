@@ -15,7 +15,6 @@ import {
   FlipVertical2,
   FlipHorizontal,
   Grid2x2,
-  Grid3x3,
   FlipHorizontal2,
   Group as GroupIcon,
   Layers2,
@@ -36,6 +35,7 @@ import {
   Ungroup,
   X,
 } from 'lucide-react';
+import { Warp } from './warpIcon';
 import { Popover } from '@base-ui/react/popover';
 import { useDoc, getDoc, commit } from '@/store/doc';
 import { useUi } from '@/store/ui';
@@ -549,14 +549,14 @@ function ToolBar({ name, hint, children }: { name: string; hint: string | null; 
   );
 }
 
-/** Warp: drag the grid's points on the canvas; Reset straightens it again. */
+/** Warp: drag the grid's points on the canvas; Reset puts the selection back as it was. */
 function WarpBar({ hint }: { hint: string | null }) {
   const w = useUi((s) => s.warp)!;
   const phone = useIsPhone();
   const straight = sameGrid(w.grid, boxGrid(w.box));
   return (
     <ToolBar name="Warp" hint={hint}>
-      <Chip tip="Straighten again" label={phone ? undefined : 'Reset'} icon={<Undo2 />} disabled={straight} onClick={resetWarp} />
+      <Chip tip="Back as it was" label={phone ? undefined : 'Reset'} icon={<Undo2 />} disabled={straight} onClick={resetWarp} />
       <Done onClick={finishWarp} />
     </ToolBar>
   );
@@ -798,7 +798,7 @@ export function ContextBar() {
             <Row icon={<FlipHorizontal2 />} label="Flip upside down" onClick={() => flipSelection('v')} />
             <Row icon={<FlipHorizontal />} label="Mirror copy" onClick={startMirror} />
           </Fold>
-          {bendable && <Row icon={<Grid3x3 />} label="Warp" onClick={startWarp} />}
+          {bendable && <Row icon={<Warp />} label="Warp" onClick={startWarp} />}
           {shapes.length > 0 && (
             <Fold icon={<Layers2 />} label="Order">
               <Row icon={<ArrowUp />} label="Bring forward" keep disabled={ends.front} onClick={() => orderSelection('forward')} />
@@ -849,7 +849,7 @@ export function ContextBar() {
         <Row icon={<FlipHorizontal2 />} label="Flip upside down" onClick={() => flipSelection('v')} />
         <Row icon={<FlipHorizontal />} label="Mirror copy" onClick={startMirror} />
       </Menu>
-      {bendable && <Chip tip="Warp: drag points to bend" label="Warp" icon={<Grid3x3 />} onClick={startWarp} />}
+      {bendable && <Chip tip="Warp: drag points to bend" label="Warp" icon={<Warp />} onClick={startWarp} />}
       {selection.length > 1 && !grouped && <Chip tip="Group: move as one" keys={key('group')} label="Group" icon={<GroupIcon />} onClick={groupSelection} />}
       {grouped && !group?.text && <Chip tip="Ungroup" keys={key('ungroup')} label="Ungroup" icon={<Ungroup />} onClick={ungroupSelection} />}
       <span className="sep" />

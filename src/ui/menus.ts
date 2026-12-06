@@ -59,7 +59,6 @@ import {
   FlipHorizontal,
   FlipHorizontal2,
   Grid2x2,
-  Grid3x3,
   Group as GroupIcon,
   Layers2,
   Lock,
@@ -82,6 +81,7 @@ import {
   Unlink,
   Spline,
 } from 'lucide-react';
+import { Warp } from './warpIcon';
 
 /** The key beside a menu item; none on touch devices. */
 const key = (id: string): string | undefined => (isTouch() ? undefined : keyLabel(id));
@@ -367,7 +367,7 @@ function selectionMenu(d?: Pt, tol = 8): MenuItem[] {
   ];
   if (guides.length || shapes.length) flips.push({ label: 'Mirror copy', icon: FlipHorizontal, keys: key('mirror'), divide: true, onSelect: startMirror });
   items.push({ label: 'Flip', icon: FlipVertical2, children: flips, onSelect: () => undefined });
-  if (warpable(doc, ui().selection).length) items.push({ label: 'Warp', icon: Grid3x3, onSelect: startWarp });
+  if (warpable(doc, ui().selection).length) items.push({ label: 'Warp', icon: Warp, onSelect: startWarp });
 
   if (shapes.length) {
     const { front: atTop, back: atBottom } = orderEnds();

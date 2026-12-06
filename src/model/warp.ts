@@ -9,7 +9,7 @@
  * have their own edges warped the same way.
  */
 import { cubic, derivC, evalC, subCubic, type Chain, type CubicC, type Edge, type Pt, type Ring } from '@/geom';
-import { restGrid, warpMap, type WarpGrid } from '@/geom/warp';
+import { restGrid, sameGrid, warpMap, type WarpGrid } from '@/geom/warp';
 import type { Doc, Guide, PathGuide, PathNode, Shape } from './types';
 import { guideCenterline } from './guides';
 import { followSet, syncLinks } from './link';
@@ -176,9 +176,12 @@ export function warpRings(rings: readonly Ring[], f: (p: Pt) => Pt): Ring[] {
 
 /**
  * The document with `ids` warped: `box` is where the grid started, `grid` where its points are
- * now. Photos are left alone. Fills that follow the warped outlines are worked out again.
+ * now. Photos are left alone. Fills that follow the warped outlines are worked out again. A grid
+ * that is still straight gives back `doc` itself.
  */
 export function warpItems(doc: Doc, ids: Iterable<string>, box: WarpBox, grid: WarpGrid): Doc {
+  // A straight grid bends nothing: the items stay as they were (a circle stays a circle).
+  if (sameGrid(grid, boxGrid(box), 1e-9)) return doc;
   const set = followSet(doc, ids);
   const f = warpPoint(box, grid);
   const groups = new Set<string>();

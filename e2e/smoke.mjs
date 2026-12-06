@@ -1640,7 +1640,7 @@ async function warping(browser) {
 
   // Reset straightens it; Done leaves; one undo step per drag.
   await btn('Reset').click();
-  check((await doc()).guides[0].type === 'path' && !!(await warp()), 'Reset keeps warping');
+  check((await doc()).guides[0].type === 'ellipse' && !!(await warp()), 'Reset gives back the circle itself, still warping');
   await page.keyboard.press('Control+z');
   check((await doc()).guides[0].type === 'path' && !(await warp()), 'undo takes back Reset and leaves Warp');
   await page.keyboard.press('Control+z');

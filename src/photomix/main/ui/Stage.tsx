@@ -16,8 +16,12 @@ import { openStageMenu } from './menus';
 import { drawLayers, drawMatrix } from '../state/render';
 import { currentDoc, mix, selectedLayer, useMix, type MixState, type View } from '../state/store';
 import { drawableFor } from '../state/surfaces';
-import { patchLayer } from '../core/model';
+import { mul, patchLayer } from '../core/model';
 import { resizeCursorAt, ROTATE_CURSOR } from '@/ui/cursors';
+import { isWarpCorner, moveWarpPoint, warpLines, warpMap } from '@/geom/warp';
+import { triangleMatrix } from '../core/warp';
+import { canvasOp } from '../core/blend';
+import { warpBase, warpGridOf, type WarpBase } from '../state/actions';
 
 type Pt = { x: number; y: number };
 
@@ -30,6 +34,7 @@ type Gesture =
   | { kind: 'rotate'; layer0: Layer; c: Pt; a0: number }
   | { kind: 'crop'; handle: CropHandle; rect0: Rect; p0: Pt }
   | { kind: 'lcrop'; handle: CropHandle; layer: Layer; rect0: Rect; before: Rect | null; p0: Pt }
+  | { kind: 'warp'; index: number; grid0: Pt[]; p0: Pt; base: WarpBase }
   | { kind: 'paint'; mode: PaintMode; erase: boolean; last: Pt; pts: Pt[]; screen: Pt[]; sx: number; sy: number; moved: boolean };
 
 type PaintMode = 'brush' | 'smart' | 'lasso' | 'fill' | 'fillsmart' | 'fx';
@@ -213,7 +218,16 @@ function handlesOf(layer: Layer, view: View): { corners: Pt[]; centre: Pt; rotat
 }
 
 /** Crop and Canvas size put a box on the picture; nothing else is picked or moved while one is up. */
-const boxTool = (tool: string | null): boolean => tool === 'crop' || tool === 'canvas';
+const boxTool = (tool: string | null): boolean => tool === 'crop' || tool === 'canvas' || tool === 'warp';
+
+/** Warp: from the pixels of what is warped to the layer's own (see WarpBase), then by `m`. */
+const warpMatrix = (m: Mat, l: Layer, base: WarpBase): Mat => mul(m, mul(layerMatrix(l), [1, 0, 0, 1, base.ox, base.oy]));
+
+/** Warp's nine points on the screen. */
+function warpHandles(l: Layer, base: WarpBase, grid: Pt[], view: View): Pt[] {
+  const m = warpMatrix([view.k, 0, 0, view.k, view.x, view.y], l, base);
+  return grid.map((p) => applyMat(m, p.x, p.y));
+}
 
 /** The box Crop has on a layer, in the layer's own pixels. */
 const layerBox = (l: Layer, r: Rect | null): Rect => r ?? { x: 0, y: 0, w: l.w, h: l.h };
@@ -245,6 +259,7 @@ export function Stage() {
   const soft = useMix((s) => s.soft);
   const moveMode = useMix((s) => s.moveMode);
   const layerCrop = useMix((s) => s.layerCrop);
+  const warpGrid = useMix((s) => s.warpGrid);
   const toolPan = useMix((s) => s.toolPan);
   const cutOp = useMix((s) => s.cutOp);
   const pendingKind = useMix((s) => s.pending);
@@ -278,6 +293,62 @@ export function Stage() {
   };
 
   const setT = (ctx: CanvasRenderingContext2D, m: Mat): void => ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+
+  /**
+   * Warp, while it is changed: the picture cut into small triangles, each stretched into place
+   * (Apply then redraws it properly, pixel by pixel). Drawn on a canvas of its own first so the
+   * layer's opacity and blend apply once to the whole.
+   */
+  const drawWarped = (ctx: CanvasRenderingContext2D, l: Layer, toCanvas: Mat, cw: number, ch: number, alone: boolean): void => {
+    const base = warpBase(l);
+    const pic = drawableFor(base.layer);
+    if (!pic) return;
+    const f = warpMap(warpGridOf(l, base));
+    const m = warpMatrix(toCanvas, l, base);
+    const n = 16;
+    const dst: Pt[] = [];
+    const src: Pt[] = [];
+    for (let j = 0; j <= n; j++)
+      for (let i = 0; i <= n; i++) {
+        const p = f(i / n, j / n);
+        dst.push(applyMat(m, p.x, p.y));
+        src.push({ x: (i / n) * pic.canvas.width, y: (j / n) * pic.canvas.height });
+      }
+    const t = tempCanvas(cw, ch);
+    const piece = (a: number, b: number, c: number): void => {
+      const tm = triangleMatrix(src[a], src[b], src[c], dst[a], dst[b], dst[c]);
+      if (!tm) return;
+      // A little larger than the triangle, so neighbours overlap instead of leaving a hairline.
+      const mx = (dst[a].x + dst[b].x + dst[c].x) / 3;
+      const my = (dst[a].y + dst[b].y + dst[c].y) / 3;
+      t.save();
+      t.setTransform(1, 0, 0, 1, 0, 0);
+      t.beginPath();
+      for (const k of [a, b, c]) {
+        const dx = dst[k].x - mx;
+        const dy = dst[k].y - my;
+        const grow = 1 + 0.8 / (Math.hypot(dx, dy) || 1);
+        t.lineTo(mx + dx * grow, my + dy * grow);
+      }
+      t.closePath();
+      t.clip();
+      setT(t, tm);
+      t.drawImage(pic.canvas, 0, 0);
+      t.restore();
+    };
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const a = j * (n + 1) + i;
+        piece(a, a + 1, a + n + 2);
+        piece(a, a + n + 2, a + n + 1);
+      }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = l.opacity;
+    ctx.globalCompositeOperation = alone ? 'source-over' : canvasOp(l.blend);
+    ctx.drawImage(rt.temp!, 0, 0);
+    ctx.restore();
+  };
 
   const draw = (): void => {
     rt.raf = 0;
@@ -317,7 +388,13 @@ export function Stage() {
     const l = selectedLayer(s);
     // In a tool the picked layer can be shown on its own, on the checkerboard.
     const alone = s.solo && !!s.tool && s.tool !== 'canvas' && !!l;
-    if (s.tool === 'cut' && l && sess) {
+    if (s.tool === 'warp' && l && !l.hidden) {
+      // The layer as it will be: drawn bent, between the layers under and over it.
+      const at = d.layers.indexOf(l);
+      if (!alone) drawLayers(ctx, { ...d, layers: d.layers.slice(0, at) }, toCanvas);
+      drawWarped(ctx, l, toCanvas, cw, ch, alone);
+      if (!alone) drawLayers(ctx, { ...d, layers: d.layers.slice(at + 1) }, toCanvas);
+    } else if (s.tool === 'cut' && l && sess) {
       // With the rest in view, what is under the layer shows round it; what is over it would hide the work.
       if (!alone) drawLayers(ctx, { ...d, layers: d.layers.slice(0, d.layers.indexOf(l)) }, toCanvas);
       drawCut(ctx, l, sess, toCanvas, cw, ch, !!s.hist?.held, s.cutView);
@@ -695,6 +772,11 @@ export function Stage() {
       const handle = hitCrop(p, d, s.view, false);
       return handle ? cropHandleCursor(handle, cropRect(d), null) : '';
     }
+    if (s.tool === 'warp') {
+      if (!l || l.hidden) return '';
+      const base = warpBase(l);
+      return warpHandles(l, base, warpGridOf(l, base), s.view).some((h) => Math.hypot(p.x - h.x, p.y - h.y) < 14) ? 'move' : '';
+    }
     if (s.tool === 'crop') {
       if (!l || l.hidden) return '';
       const r = layerBox(l, s.layerCrop);
@@ -741,6 +823,26 @@ export function Stage() {
       const handle = hitCrop(p, d, s.view, touch);
       if (!handle) return pan();
       rt.gesture = { kind: 'crop', handle, rect0: cropRect(d), p0: q };
+      return;
+    }
+    if (s.tool === 'warp') {
+      if (!l || l.hidden) return pan();
+      const base = warpBase(l);
+      const grid0 = warpGridOf(l, base);
+      const reach = touch ? 26 : 14;
+      let index = -1;
+      let best = reach;
+      warpHandles(l, base, grid0, s.view).forEach((h, i) => {
+        const dist = Math.hypot(p.x - h.x, p.y - h.y);
+        // The middle points win ties: on a small layer they sit close to the corners.
+        if (dist - (isWarpCorner(i) ? 0 : 2) < best) {
+          best = dist - (isWarpCorner(i) ? 0 : 2);
+          index = i;
+        }
+      });
+      if (index < 0) return pan();
+      const own = toLayer(l, q.x, q.y);
+      rt.gesture = { kind: 'warp', index, grid0, p0: { x: own.x - base.ox, y: own.y - base.oy }, base };
       return;
     }
     if (s.tool === 'crop') {
@@ -892,6 +994,16 @@ export function Stage() {
     }
     if (g.kind === 'crop') {
       applyCrop(dragCrop(d, g.rect0, g.handle, q.x - g.p0.x, q.y - g.p0.y, g.handle === 'move' ? null : s.cropAspect), true);
+      return;
+    }
+    if (g.kind === 'warp') {
+      const l = selectedLayer(s);
+      if (!l) return;
+      const own = toLayer(l, q.x, q.y);
+      const from = g.grid0[g.index];
+      const to = { x: from.x + own.x - g.base.ox - g.p0.x, y: from.y + own.y - g.base.oy - g.p0.y };
+      useMix.setState({ warpGrid: moveWarpPoint(g.grid0, g.index, to) });
+      requestDraw();
       return;
     }
     if (g.kind === 'lcrop') {
@@ -1260,6 +1372,22 @@ export function Stage() {
     };
   })();
 
+  // Warp: the grid as it bends the layer, and its nine points.
+  const wp = (() => {
+    if (tool !== 'warp' || !layer || layer.hidden) return null;
+    const base = warpBase(layer);
+    const grid = warpGrid ?? base.grid;
+    const m = warpMatrix([view.k, 0, 0, view.k, view.x, view.y], layer, base);
+    const lines = warpLines(grid, 4, 28).map((line, i) => ({
+      edge: Math.floor(i / 2) === 0 || Math.floor(i / 2) === 4,
+      points: line
+        .map((p) => applyMat(m, p.x, p.y))
+        .map((p) => `${p.x},${p.y}`)
+        .join(' '),
+    }));
+    return { lines, handles: grid.map((p) => applyMat(m, p.x, p.y)) };
+  })();
+
   return (
     <div
       ref={root}
@@ -1333,6 +1461,26 @@ export function Stage() {
             <polygon className="pmm-line" points={lc.points} />
             {lc.handles.map((c) => (
               <circle key={c.id} className="pmm-handle" cx={c.x} cy={c.y} r={c.id.length === 2 ? 6.5 : 5} />
+            ))}
+          </g>
+        )}
+        {wp && (
+          <g className="pmm-warp">
+            {wp.lines
+              .filter((l) => !l.edge)
+              .map((l, i) => (
+                <polyline key={i} className="pmm-warp-line" points={l.points} />
+              ))}
+            {wp.lines
+              .filter((l) => l.edge)
+              .map((l, i) => (
+                <g key={i}>
+                  <polyline className="pmm-halo" points={l.points} />
+                  <polyline className="pmm-line" points={l.points} />
+                </g>
+              ))}
+            {wp.handles.map((h, i) => (
+              <circle key={i} className="pmm-handle" cx={h.x} cy={h.y} r={isWarpCorner(i) ? 6.5 : 5} />
             ))}
           </g>
         )}

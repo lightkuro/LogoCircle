@@ -10,6 +10,7 @@ import {
   duplicateLayer,
   getLayer,
   isBackground,
+  keepSeen,
   layerCorners,
   layerMatrix,
   makeLayer,
@@ -22,9 +23,12 @@ import {
   straighten,
   uid,
   usedAssets,
+  liveUnwarped,
+  warpedOf,
   type Doc,
   type Layer,
   type Uncropped,
+  type Unwarped,
   type LayerSource,
   type Rect,
   type ShapeSpec,
@@ -38,7 +42,9 @@ import { backgroundSource, redrawBackground, redrawShape, redrawText, shapeSourc
 import { drawThumb } from './render';
 import { deleteProject, getCurrent, listProjects, loadProject, renameProject, saveProject, setCurrent } from './storage';
 import { FRESH_FLAG, takeFlag } from '@/ui/crashFlags';
-import { canUndoHere, currentDoc, mix, useMix, type Tool } from './store';
+import { restGrid, sameGrid, warpBounds, warpMap } from '@/geom/warp';
+import { warpPixels } from '../core/warp';
+import { canUndoHere, currentDoc, mix, selectedLayer, useMix, type Tool } from './store';
 import { onSurfaceReady, pruneSurfaces } from './surfaces';
 
 const set = useMix.setState;
@@ -199,7 +205,7 @@ export function select(id: string | null): void {
   if (id === s.sel) return set({ sel: id });
   const l = getLayer(currentDoc(), id);
   if (s.tool && l && isBackground(l) && !backgroundTool(s.tool)) setTool(null);
-  set({ sel: id, layerCrop: null, moveAnywhere: false });
+  set({ sel: id, layerCrop: null, warpGrid: null, moveAnywhere: false });
 }
 
 /** Change the selected layer (or the one named). `live` is for sliders and drags. */
@@ -366,6 +372,134 @@ export async function applyCropBox(): Promise<void> {
   if (mix().tool !== 'crop') return;
   await cropLayer();
   if (mix().tool === 'crop') setTool(null);
+}
+
+// --- Warp -------------------------------------------------------------------------------------------
+
+/**
+ * What Warp works from. A layer warped before is warped again from how it was before (so a warp
+ * can be changed without losing sharpness): `layer` stands for that, with its own size, and
+ * (ox, oy) is where its corner sits in the layer's own pixels. `grid` is where the points start.
+ */
+export interface WarpBase {
+  layer: Layer;
+  ox: number;
+  oy: number;
+  grid: { x: number; y: number }[];
+  again: Unwarped | null;
+}
+
+export function warpBase(l: Layer): WarpBase {
+  const u = liveUnwarped(l);
+  if (u) return { layer: { ...l, id: `${l.id}~unwarped`, src: u.src, w: u.w, h: u.h, mask: u.mask, fxMask: u.fxMask }, ox: -u.x, oy: -u.y, grid: u.grid, again: u };
+  return { layer: l, ox: 0, oy: 0, grid: restGrid((u, v) => ({ x: u * l.w, y: v * l.h })), again: null };
+}
+
+/** The grid as it is now: dragged, or where it starts. */
+export const warpGridOf = (l: Layer, base = warpBase(l)): { x: number; y: number }[] => mix().warpGrid ?? base.grid;
+
+/** Is the grid flat (the layer as it was before any warp)? */
+const flat = (base: WarpBase, grid: { x: number; y: number }[]): boolean =>
+  sameGrid(
+    grid,
+    restGrid((u, v) => ({ x: u * base.layer.w, y: v * base.layer.h })),
+    1e-3,
+  );
+
+/** The most pixels a warped picture may have (a strong bulge can make it much larger than the layer). */
+const MAX_WARP_PIXELS = 40e6;
+
+/** Warp's Apply: redraw the layer through the grid. The layer before stays with it, so Warp can change it again or Reset it. */
+export async function applyWarp(): Promise<void> {
+  const s = mix();
+  const l = getLayer(currentDoc(), s.sel);
+  const grid = s.warpGrid;
+  if (grid) set({ warpGrid: null });
+  if (!l || !grid) return;
+  const base = warpBase(l);
+  if (flat(base, grid)) return base.again ? unwarpLayer(l.id) : undefined;
+  const b = base.layer;
+  const f = warpMap(grid);
+  const box = warpBounds(grid, 48);
+  if (!(box.w >= 1 && box.h >= 1)) return;
+  // Each picture (the photo and its masks) keeps its own sharpness.
+  const part = async (id: string | null, kind: AssetKind): Promise<string | null> => {
+    const from = id ? await ensureAsset(id) : undefined;
+    if (!id || !from) return null;
+    const kx = from.width / b.w;
+    const ky = from.height / b.h;
+    const fit = Math.min(1, Math.sqrt(MAX_WARP_PIXELS / Math.max(1, box.w * kx * box.h * ky)));
+    const ow = Math.max(1, Math.round(box.w * kx * fit));
+    const oh = Math.max(1, Math.round(box.h * ky * fit));
+    const sx = ow / box.w;
+    const sy = oh / box.h;
+    const img = from.getContext('2d')!.getImageData(0, 0, from.width, from.height);
+    // Let the busy note show before the work holds up the page.
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    const data = warpPixels(
+      { data: img.data, w: img.width, h: img.height },
+      (u, v) => {
+        const p = f(u, v);
+        return { x: (p.x - box.x) * sx, y: (p.y - box.y) * sy };
+      },
+      ow,
+      oh,
+    );
+    const out = makeCanvas(ow, oh);
+    out.getContext('2d')!.putImageData(new ImageData(data, ow, oh), 0, 0);
+    return createAsset(kind, out, false);
+  };
+  const made = await withBusy('Warping…', async () => ({ src: await part(b.src, 'image'), mask: await part(b.mask, 'mask'), fxMask: await part(b.fxMask, 'mask') }));
+  const now = getLayer(currentDoc(), l.id);
+  if (!made?.src || !now || warpedOf(now) !== warpedOf(l)) return;
+  // The new picture's middle, from the base's pixels to the layer's, then onto the canvas.
+  const c = applyMat(layerMatrix(now), box.x + box.w / 2 + base.ox, box.y + box.h / 2 + base.oy);
+  const from = base.again ?? { src: b.src, w: b.w, h: b.h, mask: b.mask, fxMask: b.fxMask, feather: b.feather, kind: b.kind, text: b.text, shape: b.shape };
+  const unwarped: Unwarped = { ...from, of: warpedOf({ src: made.src, mask: made.mask, fxMask: made.fxMask }), x: box.x, y: box.y, grid };
+  const drawn = now.kind === 'text' || now.kind === 'shape';
+  editLayer(
+    {
+      src: made.src,
+      w: box.w,
+      h: box.h,
+      mask: made.mask,
+      fxMask: made.fxMask,
+      x: c.x,
+      y: c.y,
+      unwarped,
+      // What Crop's Reset would bring back is gone: Warp's Reset comes first.
+      uncropped: undefined,
+      ...(drawn ? { kind: 'photo' as const, text: undefined, shape: undefined } : null),
+    },
+    { id: l.id },
+  );
+}
+
+/** Warp's Apply, and put the tool down. */
+export async function applyWarpGrid(): Promise<void> {
+  if (mix().tool !== 'warp') return;
+  await applyWarp();
+  if (mix().tool === 'warp') setTool(null);
+}
+
+/** Has this layer been warped (so Reset can bring it back flat)? */
+export const wasWarped = (l: Layer | undefined): boolean => !!l && !!liveUnwarped(l);
+
+/** Warp's Reset: the layer as it was before it was warped, where it was. */
+export function unwarpLayer(id = mix().sel): void {
+  const l = getLayer(currentDoc(), id);
+  set({ warpGrid: null });
+  const u = l && liveUnwarped(l);
+  if (!l || !u) return;
+  const c = applyMat(layerMatrix(l), u.w / 2 - u.x, u.h / 2 - u.y);
+  editLayer({ src: u.src, w: u.w, h: u.h, mask: u.mask, fxMask: u.fxMask, x: c.x, y: c.y, kind: u.kind, text: u.text, shape: u.shape, unwarped: undefined }, { id: l.id });
+}
+
+/** Load what Warp starts from, so it can be shown at once. */
+function prepareWarp(): void {
+  const l = selectedLayer(mix());
+  const u = l && liveUnwarped(l);
+  if (u) for (const id of [u.src, u.mask, u.fxMask]) if (id) void ensureAsset(id);
 }
 
 /** Can Crop's Reset bring back more of this layer than it has now? */
@@ -654,7 +788,7 @@ export const releaseText = (): void => void textWork.then(release);
 async function drawTextChange(id: string, change: Partial<TextSpec>, live: boolean): Promise<void> {
   const l = getLayer(currentDoc(), id);
   if (!l?.text) return;
-  const text = { ...l.text, ...change };
+  const text = keepSeen(l.text, { ...l.text, ...change }, l.scale);
   const turn = ++drawing;
   const drawn = await redrawText(text);
   // Typing fast: only the latest drawing counts.
@@ -666,7 +800,7 @@ async function drawTextChange(id: string, change: Partial<TextSpec>, live: boole
 export function editShape(id: string, change: Partial<ShapeSpec>, live = false): void {
   const l = getLayer(currentDoc(), id);
   if (!l?.shape) return;
-  const shape = { ...l.shape, ...change };
+  const shape = keepSeen(l.shape, { ...l.shape, ...change }, l.scale);
   const drawn = redrawShape(shape);
   const resized = drawn.w !== l.w || drawn.h !== l.h;
   editLayer({ ...drawn, shape, ...(resized ? { mask: null, fxMask: null, feather: 0 } : null) }, { id, live });
@@ -710,7 +844,7 @@ export function moveFromAnywhere(id: string): void {
 }
 
 /** The tools a background can be used with: one color has nothing to cut, fill or crop. */
-export const backgroundTool = (tool: Tool): boolean => tool !== 'cut' && tool !== 'fill' && tool !== 'crop';
+export const backgroundTool = (tool: Tool): boolean => tool !== 'cut' && tool !== 'fill' && tool !== 'crop' && tool !== 'warp';
 
 export function setTool(tool: Tool | null): void {
   const s = mix();
@@ -720,8 +854,9 @@ export function setTool(tool: Tool | null): void {
   if (next && !backgroundTool(next) && isBackground(getLayer(currentDoc(), s.sel) ?? { kind: 'photo' })) return;
   cancelLive();
   // Cut starts with the layer on its own, as it always has; the other tools start with everything in view.
-  set({ tool: next, paintFx: false, pending: null, layerCrop: null, cropAspect: null, toolPan: false, moveAnywhere: false, solo: next === 'cut' });
+  set({ tool: next, paintFx: false, pending: null, layerCrop: null, warpGrid: null, cropAspect: null, toolPan: false, moveAnywhere: false, solo: next === 'cut' });
   if (next === 'cut' && s.cutMode === 'smart') prepareAi();
+  if (next === 'warp') prepareWarp();
   if (next === 'fill' || next === 'looks' || next === 'adjust') warmPixels();
 }
 

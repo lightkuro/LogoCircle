@@ -44,6 +44,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { Warp } from '@/ui/warpIcon';
 import { useUi, type MenuItem } from '@/store/ui';
 import { canRedo } from '../core/history';
 import { getLayer, isBackground, type Doc, type Layer } from '../core/model';
@@ -53,6 +54,7 @@ import {
   addText,
   applyCrop,
   applyCropBox,
+  applyWarpGrid,
   choosePhotos,
   copyLayer,
   deleteLayer,
@@ -69,9 +71,11 @@ import {
   showLibrary,
   turnLayer,
   uncropLayer,
+  unwarpLayer,
   undo,
   undoOne,
   wasCropped,
+  wasWarped,
 } from '../state/actions';
 import { canStepBack, canUndoHere, currentDoc, mix, useMix } from '../state/store';
 import { OneToOne } from './icons';
@@ -120,6 +124,7 @@ export function layerItems(layer: Layer, doc: Doc, withTools = true): MenuItem[]
     { label: 'Looks', icon: Sparkles, keys: 'L', onSelect: tool('looks') },
     { label: 'Blend', icon: Blend, keys: 'B', onSelect: tool('combine') },
     { label: 'Crop', icon: Crop, keys: 'R', onSelect: tool('crop') },
+    { label: 'Warp', icon: Warp, keys: 'W', onSelect: tool('warp') },
   ].filter((e) => !fixed || ['Adjust', 'Looks', 'Blend'].includes(e.label));
   const tools: MenuItem[] = withTools ? [{ label: 'Edit', icon: Pencil, onSelect: edits[0].onSelect, children: edits }] : [];
   // A finger on a layer hides it: a drag anywhere can move it instead. Not while a tool is in hand.
@@ -279,6 +284,15 @@ export function openStageMenu(x: number, y: number, hit: string | null, touch = 
       ...(s.layerCrop ? [{ label: 'Apply', icon: Check, keys: 'Enter', onSelect: () => void applyCropBox() }] : []),
       ...history().map((h, i) => (i === 0 && s.layerCrop ? { ...h, divide: true } : h)),
       { label: 'Reset', icon: RotateCcw, disabled: !s.layerCrop && !wasCropped(layer), divide: true, onSelect: () => uncropLayer() },
+      ...viewItems(),
+      done,
+    ]);
+  }
+  if (s.tool === 'warp') {
+    return openMenu(x, y, [
+      ...(s.warpGrid ? [{ label: 'Apply', icon: Check, keys: 'Enter', onSelect: () => void applyWarpGrid() }] : []),
+      ...history().map((h, i) => (i === 0 && s.warpGrid ? { ...h, divide: true } : h)),
+      { label: 'Reset', icon: RotateCcw, disabled: !s.warpGrid && !wasWarped(layer), divide: true, onSelect: () => unwarpLayer() },
       ...viewItems(),
       done,
     ]);

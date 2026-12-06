@@ -374,7 +374,7 @@ async function desktop(browser) {
 
   // The dock.
   const dock = await page.getByRole('toolbar', { name: 'Tools' }).locator('button.tool > span').allTextContents();
-  check(dock.join(',') === 'Move,Add,Fill,Cut,Adjust,Blend,Crop,More', `the dock reads ${dock.join(', ')}`);
+  check(dock.join(',') === 'Move,Add,Fill,Cut,Adjust,Blend,Crop,Warp,More', `the dock reads ${dock.join(', ')}`);
 
   // Standard has all three ways of moving, and keeps Cut to the essentials.
   await page.getByRole('button', { name: 'Move', exact: true }).hover();
@@ -983,6 +983,36 @@ async function desktop(browser) {
   for (let i = 0; i < 6 && (await state(page)).undo > undoAtCrop; i++) await page.keyboard.press('Control+z');
   check((await layerOf(page, 1)).w === whole.w && (await layerOf(page, 1)).src === whole.src, 'Undo takes the crops back too');
 
+  // --- Warp bends the picked layer ------------------------------------------------------------------------
+  await tool(page, 'Warp');
+  check((await named()) === 'Warp' && (await line()) === 'WarpDrag points.', `Warp says only “${await line()}”`);
+  const flat = await layerOf(page, 1);
+  const undoAtWarp = (await state(page)).undo;
+  const foot0 = await layerSpot(page, flowerId, 0, 1);
+  const points = await page.locator('.pmm-warp .pmm-handle').evaluateAll((cs) => cs.map((c) => ((r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 }))(c.getBoundingClientRect())));
+  check(points.length === 9, `Warp lays ${points.length} points over the layer`);
+  await drag(page, [points[1], { x: points[1].x, y: points[1].y - 50 }]);
+  check((await page.evaluate(() => window.__pcm.mix().warpGrid)) !== null && (await layerOf(page, 1)).src === flat.src, 'dragging a point bends the layer on screen, not yet for real');
+  await snap(page, 'desktop-18c-warp');
+  await chip(page, 'Apply').click();
+  await page.waitForFunction((src) => window.__pcm.doc().layers[1].src !== src && window.__pcm.mix().tool === null, flat.src, { timeout: 30000 });
+  const bent = await layerOf(page, 1);
+  const foot1 = await layerSpot(page, flowerId, 0, 1);
+  check(
+    bent.unwarped && bent.h > flat.h + 5 && Math.abs(bent.w - flat.w) < 3 && Math.hypot(foot1.x - foot0.x, foot1.y - foot0.y) < 2,
+    `Apply bends the layer: it grows to ${bent.w} × ${bent.h} to hold the bulge, and its foot stays put`,
+  );
+  // Warp again starts from the same points; Reset makes the layer flat again, where it was.
+  await tool(page, 'Warp');
+  await chip(page, 'Reset').click();
+  await page.waitForFunction((src) => window.__pcm.doc().layers[1].src === src, flat.src);
+  const unbent = await layerOf(page, 1);
+  const foot2 = await layerSpot(page, flowerId, 0, 1);
+  check(unbent.w === flat.w && unbent.h === flat.h && !unbent.unwarped && Math.hypot(foot2.x - foot0.x, foot2.y - foot0.y) < 2, 'Reset in Warp makes the layer flat again, in the same place');
+  await chip(page, 'Done').click();
+  for (let i = 0; i < 6 && (await state(page)).undo > undoAtWarp; i++) await page.keyboard.press('Control+z');
+  check((await layerOf(page, 1)).src === flat.src && (await state(page)).undo === undoAtWarp, 'Undo takes the warp back too');
+
   // --- Layers: drag to reorder, merge down ------------------------------------------------------------
   const buttons = page.locator('.pmm-strip-list .pmm-layer');
   const upper = await buttons.nth(0).boundingBox();
@@ -1027,7 +1057,7 @@ async function desktop(browser) {
   await page.getByRole('radio', { name: 'Left', exact: true }).click();
   await page.waitForFunction(() => window.__pcm.doc().layers[2].text.align === 'left');
   await fold(page, 'Color');
-  await page.locator('.pmm-swatch').nth(3).click();
+  await page.getByRole('radiogroup', { name: 'Text color' }).getByRole('radio', { name: '#f59e0b' }).click();
   await page.waitForFunction(() => window.__pcm.doc().layers[2].text.color !== '#ffffff');
   const redrawn = (await state(page)).doc.layers[2];
   check(redrawn.src !== words.src && redrawn.name === 'Beach day', 'typing, a font and a color redraw the words');
@@ -1058,6 +1088,20 @@ async function desktop(browser) {
   const edgePx = await photoColour(page, star.src, 0.5, (20 + star.shape.border.width * 0.45) / star.h);
   check(edgePx[1] > edgePx[0] + 40 && edgePx[1] > edgePx[2] + 40, `and it is drawn round the shape (${edgePx})`);
   await snap(page, 'desktop-21-shape');
+  // No color: only the border is left, and what is under shows through. Undo fills it again.
+  await fold(page, 'Color');
+  await page.getByRole('radiogroup', { name: 'Shape color' }).getByRole('radio', { name: 'None' }).click();
+  const hollow = await layerOf(page, 3);
+  const clear = await page.evaluate(
+    async ([id]) => {
+      const c = await window.__pcm.ensureAsset(id);
+      return c.getContext('2d').getImageData(Math.round(c.width / 2), Math.round(c.height * 0.55), 1, 1).data[3];
+    },
+    [hollow.src],
+  );
+  check(hollow.shape.color === '' && hollow.shape.border?.color === '#22c55e' && clear === 0, `a shape can have no color: only its border shows (alpha ${clear} in the middle)`);
+  await page.keyboard.press('Control+z');
+  check((await layerOf(page, 3)).shape.color === star.shape.color, 'and Undo fills it again');
   await page.evaluate((id) => window.__pcm.select(id), words.id);
   await settle(page);
   await fold(page, 'Border');
@@ -1189,7 +1233,7 @@ async function sideways(browser) {
   };
   check((await onScreen('.pmm-dock')) && (await allReachable(page, '.pmm-dock button.tool')).bad.length === 0, 'on its side, the bar of tools is all on the screen');
   await snap(page, 'side-01-editor');
-  for (const name of ['Adjust', 'Cut', 'Fill', 'Blend', 'Crop']) {
+  for (const name of ['Adjust', 'Cut', 'Fill', 'Blend', 'Crop', 'Warp']) {
     await tool(page, name);
     await settle(page, 500);
     // Choices further along a row are a swipe away by design: the row's arrows stand for them here.
@@ -1228,7 +1272,7 @@ async function phone(browser) {
   const vp = page.viewportSize();
   const dock = await page.locator('.pmm-dock').boundingBox();
   const tools = await allReachable(page, '.pmm-dock button.tool');
-  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 7 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
+  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 8 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
   const top = await page.locator('.pmm-top').boundingBox();
   check(top.x >= 0 && top.x + top.width <= vp.width, 'the top bars fit');
   await snap(page, 'phone-02-editor');
@@ -1443,7 +1487,7 @@ async function roomy(browser) {
   const bar = page.locator('.pmm-bottom .pmm-panel');
 
   const names = await dock.locator('button.tool > span').allTextContents();
-  check(names.join(',') === 'Move,Pan,Select,Add,Fill,Cut,Adjust,Blend,Crop,More', `the dock has Move, Pan and Select each, and one Add: ${names.join(', ')}`);
+  check(names.join(',') === 'Move,Pan,Select,Add,Fill,Cut,Adjust,Blend,Crop,Warp,More', `the dock has Move, Pan and Select each, and one Add: ${names.join(', ')}`);
   const column = await side.boundingBox();
   const beachId = (await state(page)).doc.layers[0].id;
   const left = await layerPoint(page, beachId, 0, 0.5);

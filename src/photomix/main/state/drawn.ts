@@ -63,7 +63,7 @@ export function drawText(spec: TextSpec, family: string): HTMLCanvasElement {
   const c = makeCanvas(widest + pad * 2, lines.length * lineH() + pad * 2);
   const g = c.getContext('2d')!;
   g.font = font();
-  g.fillStyle = spec.color;
+  g.fillStyle = spec.color || '#000';
   g.textBaseline = 'alphabetic';
   g.textAlign = spec.align;
   const x = spec.align === 'left' ? pad : spec.align === 'right' ? c.width - pad : c.width / 2;
@@ -75,6 +75,8 @@ export function drawText(spec: TextSpec, family: string): HTMLCanvasElement {
     g.lineJoin = 'round';
     each((line, lx, ly) => g.strokeText(line, lx, ly));
   }
+  // No color: the letters clear the border's inner half instead, leaving only the outline.
+  if (!spec.color) g.globalCompositeOperation = 'destination-out';
   each((line, lx, ly) => g.fillText(line, lx, ly));
   return c;
 }
@@ -88,7 +90,7 @@ export function drawShape(spec: ShapeSpec): HTMLCanvasElement {
   const c = makeCanvas(w + edge * 2, h + edge * 2);
   const g = c.getContext('2d')!;
   g.translate(edge, edge);
-  g.fillStyle = spec.color;
+  g.fillStyle = spec.color || '#000';
   g.beginPath();
   switch (spec.type) {
     case 'rect':
@@ -140,6 +142,8 @@ export function drawShape(spec: ShapeSpec): HTMLCanvasElement {
     g.lineJoin = 'round';
     g.stroke();
   }
+  // No color: the shape clears the border's inner half instead, leaving only the outline.
+  if (!spec.color) g.globalCompositeOperation = 'destination-out';
   g.fill();
   return c;
 }

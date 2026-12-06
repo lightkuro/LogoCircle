@@ -5,7 +5,7 @@ import type { AdjustKey, Doc, Layer, Rect } from '../core/model';
 import type { ProjectMeta } from './storage';
 
 /** No tool (null) is Move. Looks sits inside Adjust, as its second page. */
-export type Tool = 'cut' | 'combine' | 'looks' | 'adjust' | 'fill' | 'crop' | 'canvas' | 'gen';
+export type Tool = 'cut' | 'combine' | 'looks' | 'adjust' | 'fill' | 'crop' | 'warp' | 'canvas' | 'gen';
 
 /** What a drag on the picture does while no other tool is in hand. */
 export type MoveMode = 'move' | 'pan' | 'pick';
@@ -79,6 +79,11 @@ export interface MixState {
   moveAnywhere: boolean;
   /** Crop: the box drawn on the picked layer, in that layer's own pixels. Null is the whole layer. */
   layerCrop: Rect | null;
+  /**
+   * Warp: the grid's nine points as dragged, in the pixels of what is being warped (the layer, or
+   * the layer before an earlier warp, which Warp starts from again). Null: not changed yet.
+   */
+  warpGrid: { x: number; y: number }[] | null;
   view: View;
   /** True until the view is moved by hand: the picture then stays fitted as things change around it. */
   fitted: boolean;
@@ -164,6 +169,7 @@ export const useMix = create<MixState>(() => ({
   adjustKey: 'exposure',
   cropAspect: null,
   layerCrop: null,
+  warpGrid: null,
   toolStart: null,
   spans: [],
   merging: null,

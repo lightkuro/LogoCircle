@@ -57,6 +57,7 @@ import {
   WandSparkles,
   ZoomIn,
 } from 'lucide-react';
+import { Warp } from '@/ui/warpIcon';
 import { Segmented, Slider, Tip, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { LOOKS, autoAdjust, buildPipeline, renderPixels } from '../core/adjust';
 import { BLEND_MODES } from '../core/blend';
@@ -68,6 +69,7 @@ import {
   backgroundTool,
   applyCrop,
   applyCropBox,
+  applyWarpGrid,
   choosePhotos,
   copyLayer,
   deleteLayer,
@@ -94,8 +96,10 @@ import {
   straightenTo,
   turnLayer,
   uncropLayer,
+  unwarpLayer,
   undoOne,
   wasCropped,
+  wasWarped,
 } from '../state/actions';
 import { SHAPE_NAMES, SWATCHES, fontChoices, type FontChoice } from '../state/drawn';
 import { chooseProjectFile, expandPicture, matchColors, saveProjectFile } from '../state/extra';
@@ -950,6 +954,31 @@ function CropPanel({ layer }: { layer: Layer }) {
   );
 }
 
+/** Warp: bends the picked layer by its grid on the stage. Apply redraws the layer; Reset brings it back flat. */
+function WarpPanel({ layer }: { layer: Layer }) {
+  const grid = useMix((s) => s.warpGrid);
+  const warped = wasWarped(layer);
+  const drawn = layer.kind === 'text' || layer.kind === 'shape';
+  return (
+    <Panel title="Warp">
+      <div className="pmm-chips">
+        <Chip
+          icon={<RotateCcw aria-hidden />}
+          label="Reset"
+          short=""
+          tip={warped ? 'Flat again, as before any warp' : 'Points back'}
+          disabled={!grid && !warped}
+          onClick={() => unwarpLayer(layer.id)}
+        />
+        <span className="pmm-spacer" />
+        {/* Only Apply warps. Done leaves the layer as it is. */}
+        {grid ? <Chip label="Cancel" tip="Leave without warping" act onClick={() => setTool(null)} /> : <Done />}
+        {grid && <Chip icon={<Check aria-hidden />} label="Apply" tip={drawn ? 'Warp; it becomes a picture (Enter)' : 'Warp layer (Enter)'} primary onClick={() => void applyWarpGrid()} />}
+      </div>
+    </Panel>
+  );
+}
+
 /** A whole number of pixels that is typed: it counts when the box is left or Enter is pressed. */
 export function PixelField({ label, value, onSet }: { label: string; value: number; onSet: (v: number) => void }) {
   const [typed, setTyped] = useState(String(value));
@@ -1037,7 +1066,11 @@ function CanvasPanel() {
 export function Swatches({ value, onPick, label, none }: { value: string; onPick: (color: string) => void; label: string; none?: boolean }) {
   return (
     <div className="pmm-swatch-grid" role="radiogroup" aria-label={label}>
-      {none && <button type="button" role="radio" aria-checked={value === ''} aria-label="None" className="pmm-swatch pmm-swatch-none" data-active={value === ''} onClick={() => onPick('')} />}
+      {none && (
+        <Tip label="No color" side="top">
+          <button type="button" role="radio" aria-checked={value === ''} aria-label="None" className="pmm-swatch pmm-swatch-none" data-active={value === ''} onClick={() => onPick('')} />
+        </Tip>
+      )}
       {SWATCHES.map((c) => (
         <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={c} className="pmm-swatch" data-active={value === c} style={{ background: c }} onClick={() => onPick(c)} />
       ))}
@@ -1174,16 +1207,25 @@ function BorderRow({
   onCommit?: () => void;
 }) {
   const max = Math.max(4, Math.round(MAX_BORDER * layer.scale));
-  const px = border ? Math.round(border.width * layer.scale) : 0;
+  const px = border ? Math.max(fill ? 0 : 1, Math.round(border.width * layer.scale)) : 0;
   const color = border?.color ?? (isDark(fill) ? '#ffffff' : '#111113');
   const width = (v: number): number => Math.min(MAX_BORDER, v / layer.scale);
   return (
     <div className="pmm-stack">
       <Row label="Width">
-        <Slider label="Border thickness" value={px} min={0} max={max} format={(v) => `${v} px`} onChange={(v) => onChange(v > 0 ? { color, width: width(v) } : undefined, true)} onCommit={onCommit} />
+        {/* With no fill the border is all there is: it thins to 1 px, not to nothing. */}
+        <Slider
+          label="Border thickness"
+          value={px}
+          min={fill ? 0 : 1}
+          max={max}
+          format={(v) => `${v} px`}
+          onChange={(v) => onChange(v > 0 ? { color, width: width(v) } : undefined, true)}
+          onCommit={onCommit}
+        />
       </Row>
-      {/* Choosing a color where there is no border yet starts one. */}
-      <Swatches label="Border color" value={color} onPick={(c) => onChange({ color: c, width: border?.width ?? width(Math.min(max, 6)) }, false)} />
+      {/* Choosing a color where there is no border yet starts one. None takes it off (with no fill, the fill comes back instead). */}
+      <Swatches label="Border color" value={border ? color : ''} none onPick={(c) => onChange(c ? { color: c, width: border?.width ?? width(Math.min(max, 6)) } : undefined, false)} />
     </div>
   );
 }
@@ -1279,8 +1321,8 @@ function TextPanel({ layer, text }: { layer: Layer; text: TextSpec }) {
           {
             id: 'color',
             label: 'Color',
-            icon: <span className="pmm-dot" style={{ background: text.color }} aria-hidden />,
-            body: <Swatches label="Text color" value={text.color} onPick={(color) => void editText(layer.id, { color })} />,
+            icon: <span className="pmm-dot" data-none={!text.color || undefined} style={text.color ? { background: text.color } : undefined} aria-hidden />,
+            body: <Swatches label="Text color" value={text.color} none onPick={(color) => void editText(layer.id, { color })} />,
           },
           {
             id: 'border',
@@ -1356,8 +1398,8 @@ function ShapePanel({ layer }: { layer: Layer }) {
           {
             id: 'color',
             label: 'Color',
-            icon: <span className="pmm-dot" style={{ background: shape.color }} aria-hidden />,
-            body: <Swatches label="Shape color" value={shape.color} onPick={(color) => editShape(layer.id, { color })} />,
+            icon: <span className="pmm-dot" data-none={!shape.color || undefined} style={shape.color ? { background: shape.color } : undefined} aria-hidden />,
+            body: <Swatches label="Shape color" value={shape.color} none onPick={(color) => editShape(layer.id, { color })} />,
           },
           {
             id: 'border',
@@ -1585,6 +1627,7 @@ const TOOLS: { id: Tool; label: string; tip: string; icon: ReactNode; keys: stri
   { id: 'adjust', label: 'Adjust', tip: 'Light, color and looks', icon: <SlidersHorizontal />, keys: 'A' },
   { id: 'combine', label: 'Blend', tip: 'Mix layer with those under it', icon: <Blend />, keys: 'B' },
   { id: 'crop', label: 'Crop', tip: 'Trim picked layer', icon: <Crop />, keys: 'R' },
+  { id: 'warp', label: 'Warp', tip: 'Bend picked layer', icon: <Warp />, keys: 'W' },
 ];
 export const TOOL_KEYS: Record<string, Tool> = { ...Object.fromEntries(TOOLS.map((t) => [t.keys.toLowerCase(), t.id])), l: 'looks' };
 /** The extra tool of the desktop app while generative tools are on (Settings › Generative). */
@@ -1822,6 +1865,8 @@ export function Bottom() {
       <GenPanel layer={layer ?? null} />
     ) : !layer ? null : tool === 'crop' ? (
       <CropPanel layer={layer} />
+    ) : tool === 'warp' ? (
+      <WarpPanel layer={layer} />
     ) : tool === 'cut' ? (
       <CutPanel layer={layer} />
     ) : tool === 'combine' ? (

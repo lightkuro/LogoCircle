@@ -4,7 +4,7 @@ import { ImagePlus, LayoutGrid, PanelLeftClose, PanelLeftOpen, Redo2, Share, Und
 import { LogoMark } from '@/ui/icons';
 import { IconButton, Segmented, useIsPhone, useIsTouch } from '@/ui/primitives';
 import { canRedo } from '../core/history';
-import { applyCropBox, choosePhotos, copyLayer, deleteLayer, editLayer, mergeWith, redo, renameOpen, select, setTool, showLibrary } from '../state/actions';
+import { applyCropBox, applyWarpGrid, choosePhotos, copyLayer, deleteLayer, editLayer, mergeWith, redo, renameOpen, select, setTool, showLibrary } from '../state/actions';
 import { canUndoHere, keep, mix, selectedLayer, useDoc, useMix } from '../state/store';
 import { hintFor } from './hints';
 import { LayerStrip } from './Layers';
@@ -115,6 +115,9 @@ function useKeys(): void {
       // Crop: Enter makes the crop (as Apply does), Escape drops the box first.
       if (key === 'enter' && s.tool === 'crop' && s.layerCrop) return (done(), void applyCropBox());
       if (key === 'escape' && s.tool === 'crop' && s.layerCrop) return useMix.setState({ layerCrop: null });
+      // Warp: the same with its grid.
+      if (key === 'enter' && s.tool === 'warp' && s.warpGrid) return (done(), void applyWarpGrid());
+      if (key === 'escape' && s.tool === 'warp' && s.warpGrid) return useMix.setState({ warpGrid: null });
       if (key === 'escape' && s.moveAnywhere) return useMix.setState({ moveAnywhere: false });
       if (key === 'escape') return s.pending ? stageApi.discardPending() : s.tool ? setTool(null) : select(null);
       if (key === 'v') return setMoveMode('move');
@@ -128,8 +131,8 @@ function useKeys(): void {
       if (key === ']') return useMix.setState({ brush: Math.min(160, Math.round(s.brush * 1.18) + 1) });
       if (TOOL_KEYS[key]) return void (s.tool !== TOOL_KEYS[key] && setTool(TOOL_KEYS[key]));
       if (!layer || onSlider) return;
-      if ((key === 'delete' || key === 'backspace') && !painting && s.tool !== 'canvas' && s.tool !== 'crop') return (done(), deleteLayer());
-      if (key.startsWith('arrow') && !painting && s.tool !== 'canvas' && s.tool !== 'crop') {
+      if ((key === 'delete' || key === 'backspace') && !painting && s.tool !== 'canvas' && s.tool !== 'crop' && s.tool !== 'warp') return (done(), deleteLayer());
+      if (key.startsWith('arrow') && !painting && s.tool !== 'canvas' && s.tool !== 'crop' && s.tool !== 'warp') {
         done();
         const step = (e.shiftKey ? 10 : 1) / s.view.k;
         const dx = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0;

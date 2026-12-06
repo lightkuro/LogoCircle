@@ -39,11 +39,24 @@ export interface BorderSpec {
 /** The widest border, in the pixels of the layer's own picture. */
 export const MAX_BORDER = 60;
 
+/**
+ * Text and shapes always show something. With no color ('') only the border shows, so picking no
+ * color for something without a border keeps its old color as the border (an outline), and taking
+ * the border off something with no color fills it with the border's color again. `scale` is the
+ * layer's, so a new border is about 6 px on the canvas.
+ */
+export function keepSeen<T extends { color: string; border?: BorderSpec }>(was: T, now: T, scale: number): T {
+  if (now.color || now.border) return now;
+  if (was.color) return { ...now, border: { color: was.color, width: Math.min(MAX_BORDER, 6 / (scale || 1)) } };
+  return { ...now, color: was.border?.color ?? '#111113' };
+}
+
 /** Words set in a font. The layer's picture is drawn from this, and drawn again when it changes. */
 export interface TextSpec {
   content: string;
   /** A LogoCircle font id. */
   font: string;
+  /** '' for none: only the border shows. */
   color: string;
   align: 'left' | 'center' | 'right';
   border?: BorderSpec;
@@ -55,6 +68,7 @@ export type ShapeType = (typeof SHAPES)[number];
 /** A plain shape in one color. */
 export interface ShapeSpec {
   type: ShapeType;
+  /** '' for none: only the border shows. */
   color: string;
   border?: BorderSpec;
 }
@@ -92,6 +106,8 @@ export interface Layer {
   look: LookRef | null;
   /** Set by Crop: what the layer was before, so Crop's Reset can bring all of it back. */
   uncropped?: Uncropped;
+  /** Set by Warp: the layer before it was warped and how, so Warp can be changed again or undone with Reset. */
+  unwarped?: Unwarped;
 }
 
 /**
@@ -113,6 +129,23 @@ export interface Uncropped {
   text?: TextSpec;
   shape?: ShapeSpec;
 }
+
+/**
+ * A layer as it was before Warp bent it, and the grid it was bent with (in its own pixels). `of`
+ * says which pictures the warp made (see warpedOf): once any of them is something else (cut,
+ * filled, cropped), the warp is part of the picture and a new one starts from there. `x` and `y`
+ * say where the warped picture's corner sits in the unwarped one's pixels.
+ */
+export interface Unwarped extends Omit<Uncropped, 'of'> {
+  of: string;
+  grid: { x: number; y: number }[];
+}
+
+/** What a warp's record is tied to: the pictures it made. */
+export const warpedOf = (l: Pick<Layer, 'src' | 'mask' | 'fxMask'>): string => [l.src, l.mask ?? '', l.fxMask ?? ''].join('|');
+
+/** The layer's warp record, while it still describes the layer. */
+export const liveUnwarped = (l: Layer): Unwarped | undefined => (l.unwarped && l.unwarped.of === warpedOf(l) ? l.unwarped : undefined);
 
 export interface Rect {
   x: number;
@@ -466,6 +499,13 @@ export function usedAssets(doc: Doc): Set<string> {
       if (u.mask) ids.add(u.mask);
       if (u.fxMask) ids.add(u.fxMask);
     }
+    // What Warp starts from again, and what its Reset brings back.
+    const w = liveUnwarped(l);
+    if (w) {
+      ids.add(w.src);
+      if (w.mask) ids.add(w.mask);
+      if (w.fxMask) ids.add(w.fxMask);
+    }
   }
   return ids;
 }
@@ -530,6 +570,31 @@ function readUncropped(l: Record<string, unknown>): { uncropped?: Uncropped } {
   };
 }
 
+function readUnwarped(l: Record<string, unknown>): { unwarped?: Unwarped } {
+  const u = l.unwarped && typeof l.unwarped === 'object' ? (l.unwarped as Record<string, unknown>) : null;
+  const of = warpedOf({ src: l.src as string, mask: typeof l.mask === 'string' ? l.mask : null, fxMask: typeof l.fxMask === 'string' ? l.fxMask : null });
+  if (!u || u.of !== of || typeof u.src !== 'string' || !(num(u.w, 0) >= 1 && num(u.h, 0) >= 1) || !Array.isArray(u.grid) || u.grid.length !== 9) return {};
+  const grid = (u.grid as unknown[]).map((p) => (p && typeof p === 'object' ? { x: num((p as Record<string, unknown>).x, NaN), y: num((p as Record<string, unknown>).y, NaN) } : { x: NaN, y: NaN }));
+  if (grid.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return {};
+  const kind = u.kind === 'logo' || u.kind === 'text' || u.kind === 'shape' ? u.kind : 'photo';
+  return {
+    unwarped: {
+      of,
+      src: u.src,
+      w: num(u.w, 1),
+      h: num(u.h, 1),
+      mask: typeof u.mask === 'string' ? u.mask : null,
+      fxMask: typeof u.fxMask === 'string' ? u.fxMask : null,
+      feather: Math.max(0, num(u.feather, 0)),
+      x: num(u.x, 0),
+      y: num(u.y, 0),
+      kind,
+      ...readDrawn({ ...u, kind }),
+      grid,
+    },
+  };
+}
+
 /**
  * Turn everything as one about the middle of what is kept, to `angle` degrees from where the
  * picture started (Straighten). The angle is remembered so a slider can show it.
@@ -589,6 +654,7 @@ export function normalizeDoc(raw: unknown): Doc | null {
       adjust,
       look: look && typeof look.id === 'string' ? { id: look.id, amount: Math.max(0, Math.min(1, num(look.amount, 1))) } : null,
       ...readUncropped(l),
+      ...readUnwarped(l),
     });
   }
   const c = r.crop && typeof r.crop === 'object' ? (r.crop as Record<string, unknown>) : null;

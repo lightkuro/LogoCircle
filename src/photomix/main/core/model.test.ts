@@ -10,6 +10,7 @@ import {
   fitBackgrounds,
   insideLayer,
   isBackground,
+  keepSeen,
   invert,
   isUntouched,
   layerCorners,
@@ -30,6 +31,7 @@ import {
   usedAssets,
   workingSize,
   type Doc,
+  type ShapeSpec,
 } from './model';
 
 function sample(): Doc {
@@ -201,6 +203,27 @@ describe('a cropped layer', () => {
   });
 });
 
+describe('a warped layer', () => {
+  const grid = [0, 1, 2].flatMap((j) => [0, 1, 2].map((i) => ({ x: i * 200, y: j * 150 + (i === 1 ? -30 : 0) })));
+  const before = { src: 'img-flat', w: 400, h: 300, mask: null, fxMask: null, feather: 0, x: 0, y: -30, kind: 'photo' as const, grid };
+
+  it('keeps what it was, and the pictures that needs, while its pictures are the warped ones', () => {
+    const doc = sample();
+    const bent = { ...doc.layers[1], src: 'img-bent', mask: null, fxMask: null, unwarped: { ...before, of: 'img-bent||' } };
+    const d = { ...doc, layers: [doc.layers[0], bent] };
+    expect([...usedAssets(d)].sort()).toEqual(['img-a', 'img-bent', 'img-flat']);
+    expect(normalizeDoc(JSON.parse(JSON.stringify(d)))!.layers[1].unwarped).toEqual({ ...before, of: 'img-bent||' });
+  });
+
+  it('forgets it once the layer is cut afterwards', () => {
+    const doc = sample();
+    const cut = { ...doc.layers[1], src: 'img-bent', mask: 'm-new', fxMask: null, unwarped: { ...before, of: 'img-bent||' } };
+    const d = { ...doc, layers: [doc.layers[0], cut] };
+    expect(usedAssets(d).has('img-flat')).toBe(false);
+    expect(normalizeDoc(JSON.parse(JSON.stringify(d)))!.layers[1].unwarped).toBeUndefined();
+  });
+});
+
 describe('borders', () => {
   it('survive a save and a load, and nonsense is dropped', () => {
     const doc = sample();
@@ -365,5 +388,28 @@ describe('a background', () => {
     expect(back.layers[0].color).toBe('#ff0000');
     expect(covers(back, 'bg')).toBe(true);
     expect(fitBackgrounds(back)).toBe(back);
+  });
+});
+
+describe('no color on text and shapes', () => {
+  const red: ShapeSpec = { type: 'rect', color: '#e5484d' };
+  it('keeps the old color as an outline when no color is picked', () => {
+    const now = keepSeen(red, { ...red, color: '' }, 0.5);
+    expect(now.color).toBe('');
+    expect(now.border).toEqual({ color: '#e5484d', width: 12 });
+  });
+  it('keeps a border that is already there', () => {
+    const framed: ShapeSpec = { ...red, border: { color: '#111113', width: 4 } };
+    expect(keepSeen(framed, { ...framed, color: '' }, 1)).toEqual({ ...framed, color: '' });
+  });
+  it('fills with the border color when the border of an outline comes off', () => {
+    const outline: ShapeSpec = { type: 'rect', color: '', border: { color: '#22c55e', width: 6 } };
+    const now = keepSeen(outline, { ...outline, border: undefined }, 1);
+    expect(now.color).toBe('#22c55e');
+    expect(now.border).toBeUndefined();
+  });
+  it('leaves ordinary changes alone', () => {
+    const next = { ...red, color: '#111113' };
+    expect(keepSeen(red, next, 1)).toBe(next);
   });
 });

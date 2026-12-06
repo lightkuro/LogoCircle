@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.39',
+    date: '6 Dec 2026',
+    changes: [
+      'PhotoCircle Mix: Warp (W) bends the picked layer. Drag any of the nine points: the corners tilt it in perspective, the others bend it. Apply makes the bend; Warp again picks up where it left off, and Reset makes the layer flat again. Text and shapes become pictures once warped',
+      'PhotoCircle Mix: text, shapes and borders can have no color. A shape or text with no color shows only its border (it keeps its old color as the border if it had none), and taking the border off fills it again',
+    ],
+  },
+  {
     version: '1.38',
     date: '6 Dec 2026',
     changes: [

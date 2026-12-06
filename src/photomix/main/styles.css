@@ -119,6 +119,14 @@
   stroke-width: 1px;
   opacity: 0.45;
 }
+/* Warp: the grid inside the bent layer, light over any picture. */
+.pmm-warp-line {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1px;
+  opacity: 0.55;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.6));
+}
 .pmm-trail .pmm-halo {
   stroke-width: 7px;
 }
@@ -1997,7 +2005,8 @@ html[data-layout='phone'] .pmm-size-frame {
   height: 32px;
 }
 /* No color: what is under shows through. */
-.pmm-swatch-none {
+.pmm-swatch-none,
+.pmm-dot[data-none] {
   background-color: var(--checker-a);
   background-image:
     linear-gradient(45deg, var(--checker-b) 25%, transparent 25%, transparent 75%, var(--checker-b) 75%),
@@ -2006,6 +2015,12 @@ html[data-layout='phone'] .pmm-size-frame {
   background-position:
     0 0,
     6px 6px;
+}
+.pmm-dot[data-none] {
+  background-size: 8px 8px;
+  background-position:
+    0 0,
+    4px 4px;
 }
 /* In the column, Line up sits on the same kind of tray as the flips and turns. */
 .pmm-side .pmm-align {

@@ -28,6 +28,8 @@ export function hintFor(s: MixState, touch: boolean): string | null {
     }
     case 'crop':
       return named('Crop', 'Drag corners.');
+    case 'warp':
+      return named('Warp', 'Drag points.');
     case 'canvas':
       return named('Canvas size', 'Drag corners.');
     case 'looks':

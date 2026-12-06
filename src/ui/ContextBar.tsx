@@ -15,6 +15,7 @@ import {
   FlipVertical2,
   FlipHorizontal,
   Grid2x2,
+  Grid3x3,
   FlipHorizontal2,
   Group as GroupIcon,
   Layers2,
@@ -49,11 +50,14 @@ import {
   fitBoardToArtwork,
   finishFillet,
   finishPattern,
+  finishWarp,
   flipSelection,
+  resetWarp,
   setFillet,
   setPattern,
   startPattern,
   startMirror,
+  startWarp,
   groupSelection,
   orderEnds,
   orderSelection,
@@ -67,6 +71,8 @@ import {
 import { board } from '@/model/doc';
 import { cornerRadius, guideBand, guideWidth, isClosedOutline, maxCornerRadius, setCornerRadius } from '@/model/guides';
 import { selectionBBox, updateRef } from '@/model/ops';
+import { sameGrid } from '@/geom/warp';
+import { boxGrid, warpable } from '@/model/warp';
 import { defaultPattern, type PatternKind, type PatternSpec } from '@/model/pattern';
 import type { Band, Fill, Guide, Shape } from '@/model/types';
 import { borderStroke } from '@/model/border';
@@ -213,6 +219,7 @@ export function useHint(): string | null {
   const tool = useUi((s) => s.tool);
   const erasing = useUi((s) => s.erasing);
   const frameEdit = useUi((s) => s.frameEdit);
+  const warping = useUi((s) => !!s.warp);
   const selectMode = useUi((s) => s.selectMode);
   const count = useUi((s) => s.selection.length);
   const none = count === 0;
@@ -222,6 +229,7 @@ export function useHint(): string | null {
   const marks = useUi((s) => s.showCuts);
   const tap = touch ? 'Tap' : 'Click';
   if (frameEdit) return 'Drag frame or handles to set export area';
+  if (warping) return 'Drag points to bend';
   if (tool === 'color') return erasing ? `${tap} areas to clear` : `${tap} areas to color`;
   if (tool === 'pen') return points === 0 ? `${tap} to add points. Drag to bend.` : `${points} point${points === 1 ? '' : 's'}`;
   if (tool === 'brush') return 'Paint with chosen color';
@@ -541,6 +549,19 @@ function ToolBar({ name, hint, children }: { name: string; hint: string | null; 
   );
 }
 
+/** Warp: drag the grid's points on the canvas; Reset straightens it again. */
+function WarpBar({ hint }: { hint: string | null }) {
+  const w = useUi((s) => s.warp)!;
+  const phone = useIsPhone();
+  const straight = sameGrid(w.grid, boxGrid(w.box));
+  return (
+    <ToolBar name="Warp" hint={hint}>
+      <Chip tip="Straighten again" label={phone ? undefined : 'Reset'} icon={<Undo2 />} disabled={straight} onClick={resetWarp} />
+      <Done onClick={finishWarp} />
+    </ToolBar>
+  );
+}
+
 function ColorBar({ hint }: { hint: string | null }) {
   return (
     <ToolBar name="Color" hint={hint}>
@@ -695,6 +716,7 @@ export function ContextBar() {
   const selectMode = useUi((s) => s.selectMode);
   const pattern = useUi((s) => !!s.pattern);
   const fillet = useUi((s) => !!s.fillet);
+  const warping = useUi((s) => !!s.warp);
   const doc = useDoc((s) => s.doc);
   // re-render when Repeat becomes available
   useUi((s) => s.lastDup);
@@ -702,6 +724,7 @@ export function ContextBar() {
   if (frameEdit) return <FrameBar />;
   if (pattern) return <PatternBar />;
   if (fillet) return <FilletBar />;
+  if (warping) return <WarpBar hint={hint} />;
   if (tool === 'color') return <ColorBar hint={hint} />;
   if (tool === 'pen') return <PenBar hint={hint} />;
   if (tool === 'brush') return <BrushBar />;
@@ -735,6 +758,7 @@ export function ContextBar() {
   if (refs.length === 1 && selection.length === 1) return <PhotoBar id={refs[0]!.id} />;
 
   const onlyOutlines = guides.length > 0 && shapes.length === 0;
+  const bendable = warpable(doc, selection).length > 0;
   const one = guides.length === 1 && shapes.length === 0 ? guides[0]! : null;
   const cornered = one && (one.type === 'poly' || one.type === 'rect') ? one : null;
   if (corner && cornered && cornered.id === corner.id) return <CornerBar guide={cornered} index={corner.index} />;
@@ -774,6 +798,7 @@ export function ContextBar() {
             <Row icon={<FlipHorizontal2 />} label="Flip upside down" onClick={() => flipSelection('v')} />
             <Row icon={<FlipHorizontal />} label="Mirror copy" onClick={startMirror} />
           </Fold>
+          {bendable && <Row icon={<Grid3x3 />} label="Warp" onClick={startWarp} />}
           {shapes.length > 0 && (
             <Fold icon={<Layers2 />} label="Order">
               <Row icon={<ArrowUp />} label="Bring forward" keep disabled={ends.front} onClick={() => orderSelection('forward')} />
@@ -824,6 +849,7 @@ export function ContextBar() {
         <Row icon={<FlipHorizontal2 />} label="Flip upside down" onClick={() => flipSelection('v')} />
         <Row icon={<FlipHorizontal />} label="Mirror copy" onClick={startMirror} />
       </Menu>
+      {bendable && <Chip tip="Warp: drag points to bend" label="Warp" icon={<Grid3x3 />} onClick={startWarp} />}
       {selection.length > 1 && !grouped && <Chip tip="Group: move as one" keys={key('group')} label="Group" icon={<GroupIcon />} onClick={groupSelection} />}
       {grouped && !group?.text && <Chip tip="Ungroup" keys={key('ungroup')} label="Ungroup" icon={<Ungroup />} onClick={ungroupSelection} />}
       <span className="sep" />

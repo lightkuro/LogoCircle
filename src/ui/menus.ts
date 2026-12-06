@@ -11,6 +11,7 @@ import { cornerRadius, guideArea, guideCenterline, guideHandles, insertGuidePoin
 import { updateGuide } from '@/model/ops';
 import { crossingAt, maxFillet } from '@/model/fillet';
 import { visibleGuides } from '@/model/paint';
+import { warpable } from '@/model/warp';
 import type { Guide } from '@/model/types';
 import {
   openBackground,
@@ -28,6 +29,7 @@ import {
   startFillet,
   startPattern,
   startMirror,
+  startWarp,
   groupSelection,
   orderEnds,
   orderSelection,
@@ -57,6 +59,7 @@ import {
   FlipHorizontal,
   FlipHorizontal2,
   Grid2x2,
+  Grid3x3,
   Group as GroupIcon,
   Layers2,
   Lock,
@@ -364,6 +367,7 @@ function selectionMenu(d?: Pt, tol = 8): MenuItem[] {
   ];
   if (guides.length || shapes.length) flips.push({ label: 'Mirror copy', icon: FlipHorizontal, keys: key('mirror'), divide: true, onSelect: startMirror });
   items.push({ label: 'Flip', icon: FlipVertical2, children: flips, onSelect: () => undefined });
+  if (warpable(doc, ui().selection).length) items.push({ label: 'Warp', icon: Grid3x3, onSelect: startWarp });
 
   if (shapes.length) {
     const { front: atTop, back: atBottom } = orderEnds();

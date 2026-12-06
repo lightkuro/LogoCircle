@@ -416,6 +416,19 @@ select {
   stroke-dasharray: 3 3;
   opacity: 0.75;
 }
+/* Warp's grid, bent with what it bends */
+.warp-halo {
+  fill: none;
+  stroke: var(--select-halo);
+  stroke-width: 2.6px;
+  opacity: 0.7;
+}
+.warp-line {
+  fill: none;
+  stroke: var(--select);
+  stroke-width: 1px;
+  opacity: 0.8;
+}
 .sel-stem {
   stroke: var(--select);
   stroke-width: 1px;

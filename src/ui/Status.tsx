@@ -48,7 +48,7 @@ function useMode(): ModeBadge | null {
  */
 function useStatus(): { what: Described; mode: ModeBadge | null } | null {
   const selection = useUi((s) => s.selection);
-  const busy = useUi((s) => s.tool !== 'arrange' || s.frameEdit || !!s.pattern || !!s.fillet || !!s.corner || s.sheet !== null);
+  const busy = useUi((s) => s.tool !== 'arrange' || s.frameEdit || !!s.pattern || !!s.fillet || !!s.warp || !!s.corner || s.sheet !== null);
   const doc = useDoc((s) => s.doc);
   const mode = useMode();
   if (busy || !selection.length) return null;

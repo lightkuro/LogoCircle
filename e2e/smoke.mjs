@@ -1592,6 +1592,70 @@ async function bordersAndFlips(browser) {
   await ctx.close();
 }
 
+async function warping(browser) {
+  console.log('\nWarp (desktop)');
+  const { ctx, page, errors } = await fresh(browser, false);
+  const btn = (name) => page.getByRole('button', { name, exact: true });
+  const doc = () => page.evaluate(() => window.__lc.doc());
+  const warp = () => page.evaluate(() => window.__lc.ui().warp);
+  const svg = () => page.evaluate(() => window.__lc.svg());
+  const width = (s) => {
+    const xs = s.rings
+      .flat()
+      .flatMap((e) => (e.c.k === 'E' ? [e.c.cx - e.c.rx, e.c.cx + e.c.rx] : [e.c.x0, e.c.x1, e.c.x2, e.c.x3]))
+      .filter(Number.isFinite);
+    return Math.max(...xs) - Math.min(...xs);
+  };
+
+  // A colored circle, the circle selected.
+  await add(page, false, 'Circle');
+  await btn('Color 2').click();
+  let d = await doc();
+  const id = d.guides[0].id;
+  const w0 = d.guides[0].rx * 2;
+  await page.evaluate((g) => window.__lc.ui().select([g]), id);
+  const before = await svg();
+
+  // The right-click menu offers it; the bar opens it.
+  const c = await toScreen(page, d.guides[0].cx + d.guides[0].rx, d.guides[0].cy);
+  await page.mouse.click(c.x, c.y, { button: 'right' });
+  check((await page.getByRole('menuitem', { name: 'Warp' }).count()) === 1, 'right-click offers Warp');
+  await page.keyboard.press('Escape');
+  await page.evaluate((g) => window.__lc.ui().select([g]), id);
+  await btn('Warp').click();
+  let w = await warp();
+  check(w?.grid.length === 9 && (await page.locator('.warp-line').count()) > 0, 'Warp lays a 3 × 3 grid over the selection');
+  check((await page.getByRole('toolbar', { name: 'Warp' }).count()) === 1, 'the bar shows Reset and Done');
+
+  // Drag the right side's middle point outward.
+  const p5 = w.grid[5];
+  await drag(page, [p5.x, p5.y], [p5.x + 120, p5.y]);
+  d = await doc();
+  const g = d.guides.find((q) => q.id === id);
+  check(g.type === 'path' && g.closed, `the circle became a bent path (${g.type})`);
+  check((await svg()) !== before, 'the export changed');
+  check(Boolean(d.shapes[0]?.from) && width(d.shapes[0]) > w0 + 40, `the color follows the bent outline (${width(d.shapes[0]).toFixed(0)} wide, was ${w0.toFixed(0)})`);
+  w = await warp();
+  check(!!w && Math.abs(w.grid[5].x - p5.x - 120) < 3, 'the grid stays open after the drag, its point where it was dropped');
+
+  // Reset straightens it; Done leaves; one undo step per drag.
+  await btn('Reset').click();
+  check((await doc()).guides[0].type === 'path' && !!(await warp()), 'Reset keeps warping');
+  await page.keyboard.press('Control+z');
+  check((await doc()).guides[0].type === 'path' && !(await warp()), 'undo takes back Reset and leaves Warp');
+  await page.keyboard.press('Control+z');
+  check((await doc()).guides[0].type === 'ellipse', 'undo again: the circle is back, one step per drag');
+  await page.evaluate((g) => window.__lc.ui().select([g]), id);
+  await btn('Warp').click();
+  await btn('Done').click();
+  check(!(await warp()), 'Done leaves Warp');
+  await btn('Warp').click();
+  await page.keyboard.press('Escape');
+  check(!(await warp()), 'Esc leaves Warp too');
+  check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
+  await ctx.close();
+}
+
 async function whatMoves(browser) {
   console.log('\nWhat a drag moves: shown before and while moving');
   const { ctx, page, errors } = await fresh(browser, false, { starter: true });
@@ -2111,6 +2175,7 @@ try {
       listsAndPhoneText,
       movePoints,
       bordersAndFlips,
+      warping,
       whatMoves,
       pasting,
       statusAndPaste,
@@ -2141,6 +2206,7 @@ try {
   await listsAndPhoneText(browser);
   await movePoints(browser);
   await bordersAndFlips(browser);
+  await warping(browser);
   await whatMoves(browser);
   await pasting(browser);
   await statusAndPaste(browser);

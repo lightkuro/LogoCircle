@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { LucideIcon } from 'lucide-react';
-import type { Mat } from '@/geom';
+import type { Mat, Pt } from '@/geom';
+import type { Doc } from '@/model/types';
+import type { WarpBox } from '@/model/warp';
 import type { PatternSpec } from '@/model/pattern';
 import type { Crossing } from '@/model/fillet';
 
@@ -54,6 +56,12 @@ interface UiState {
   pattern: { ids: string[]; spec: PatternSpec; key: string } | null;
   /** A crossing being rounded off, and the radius so far. */
   fillet: { crossing: Crossing; r: number; max: number } | null;
+  /**
+   * Warp: the selection being bent with a 3 × 3 grid. `ids` are bent from `base` (the document when
+   * it began) by the grid laid over `box`, now at `grid`; `doc` is the document that made, and `key`
+   * names the selection it belongs to.
+   */
+  warp: { ids: string[]; key: string; box: WarpBox; grid: Pt[]; base: Doc; doc: Doc } | null;
   view: View;
   stage: { w: number; h: number };
   showGuides: boolean;
@@ -125,6 +133,7 @@ export const useUi = create<UiState>((set) => ({
   moveOnly: null,
   pattern: null,
   fillet: null,
+  warp: null,
   view: { x: 0, y: 0, k: 1 },
   stage: { w: 0, h: 0 },
   showGuides: true,

@@ -7,6 +7,7 @@ import {
   deleteSelection,
   doneTool,
   finishFillet,
+  finishWarp,
   finishPattern,
   groupSelection,
   ungroupSelection,
@@ -116,6 +117,7 @@ export function useShortcuts(): void {
             else if (s.colorPanel !== null) useUi.setState({ colorPanel: null });
             else if (s.pattern) finishPattern(false);
             else if (s.fillet) finishFillet(false);
+            else if (s.warp) finishWarp();
             else if (s.frameEdit) useUi.setState({ frameEdit: false });
             else if (s.tool !== 'arrange') doneTool();
             else if (s.selection.length) useUi.setState({ selection: [] });

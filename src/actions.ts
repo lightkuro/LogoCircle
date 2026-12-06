@@ -18,6 +18,8 @@ import { mirrorable } from '@/model/mirror';
 import { colorsArea, letterAreas } from '@/model/link';
 import { applyPattern, defaultPattern, type PatternKind, type PatternSpec } from '@/model/pattern';
 import { applyFillet, maxFillet, type Crossing } from '@/model/fillet';
+import { boxGrid, warpable, warpBoxOf, warpItems } from '@/model/warp';
+import { selectionFrame } from '@/canvas/frame';
 import { uid } from '@/model/ids';
 import { designKey } from '@/model/key';
 import { chromeInsets, fitView, toDoc, zoomAt } from '@/canvas/view';
@@ -319,6 +321,68 @@ useDoc.subscribe((d) => {
 useUi.subscribe((s) => {
   if (s.pattern && s.pattern.key && (s.tool !== 'arrange' || selectionKey(s.selection) !== s.pattern.key)) finishPattern(true);
   if (s.fillet && (s.tool !== 'arrange' || s.selection.length)) finishFillet(true);
+});
+
+// --- Warp: bend the selection by dragging the points of a 3 × 3 grid over it --------
+
+/** Start bending the selection: nine points over it, each one to drag. */
+export function startWarp(): void {
+  const s = ui();
+  const doc = getDoc();
+  if (s.pattern) finishPattern(true);
+  if (s.fillet) finishFillet(true);
+  const ids = warpable(doc, s.selection);
+  const frame = ids.length ? selectionFrame(doc, ids, s.selRot) : null;
+  if (!frame) {
+    toast('Select an outline or a colored shape to warp first');
+    return;
+  }
+  const box = warpBoxOf(frame);
+  useUi.setState({ warp: { ids, key: selectionKey(ui().selection), box, grid: boxGrid(box), base: doc, doc }, tool: 'arrange', menu: null, corner: null, moveOnly: null });
+}
+
+/** The grid's points moved: show the bend (one undo step once the point is let go, see settleWarp). */
+export function setWarpGrid(grid: Pt[]): void {
+  const w = ui().warp;
+  if (!w) return;
+  const st = useDoc.getState();
+  if (!st.held) st.hold();
+  st.patch(warpItems(w.base, w.ids, w.box, grid));
+  useUi.setState({ warp: { ...w, grid, doc: getDoc() } });
+}
+
+/** A point let go: keep the bend as one undo step, or put back the grid as it was (`back`). */
+export function settleWarp(back?: Pt[]): void {
+  const w = ui().warp;
+  const st = useDoc.getState();
+  if (!w || !st.held) return;
+  if (!back) return st.release(true);
+  useUi.setState({ warp: { ...w, grid: back, doc: st.held } });
+  st.release(false);
+}
+
+/** Warp's Reset: the grid straight again, so the selection is as it was (one undo step). */
+export function resetWarp(): void {
+  const w = ui().warp;
+  if (!w) return;
+  setWarpGrid(boxGrid(w.box));
+  settleWarp();
+}
+
+/** Done with warping (Done, Esc, or something else happening). */
+export function finishWarp(): void {
+  if (!ui().warp) return;
+  useUi.setState({ warp: null });
+  if (useDoc.getState().held) useDoc.getState().release(true);
+}
+
+// Warping ends when anything else happens: another change, undo, or a different selection.
+useDoc.subscribe((d) => {
+  const w = ui().warp;
+  if (w && !d.held && d.doc !== w.doc) useUi.setState({ warp: null });
+});
+useUi.subscribe((s) => {
+  if (s.warp && (s.tool !== 'arrange' || s.frameEdit || s.pattern || s.fillet || selectionKey(s.selection) !== s.warp.key)) finishWarp();
 });
 
 /** Mirror copy: pick a line and the selection gets copies reflected across it. */

@@ -13,6 +13,7 @@ import type { Doc, Guide, RefImage, Shape } from '@/model/types';
 import { useDrag } from './drag';
 import { boxHandles, frameCorners, placeHandles, selectionFrame, type Frame } from './frame';
 import { toScreen } from './view';
+import { isWarpCorner, warpLines } from '@/geom/warp';
 
 // ---------------------------------------------------------------------------
 // Photo
@@ -364,6 +365,7 @@ export function SelectionOverlay() {
   const selRot = useUi((s) => s.selRot);
   const corner = useUi((s) => s.corner);
   const frameEdit = useUi((s) => s.frameEdit);
+  const warp = useUi((s) => s.warp);
   const moveOnly = useUi((s) => s.moveOnly);
   const selectMode = useUi((s) => s.selectMode);
   // redraw when the add-point dots are switched on or off
@@ -373,6 +375,7 @@ export function SelectionOverlay() {
   const override = useDrag((s) => s.guide);
 
   if (frameEdit) return <BoardOverlay />;
+  if (warp) return <WarpOverlay grid={warp.grid} view={view} />;
   // Mirroring shows what is being mirrored, without handles to drag.
   const mirroring = tool === 'mirror';
   if ((tool !== 'arrange' && !mirroring) || !selection.length) return null;
@@ -437,6 +440,22 @@ export function SelectionOverlay() {
             return <circle key={i} cx={p.x} cy={p.y} r={picked ? 6 : 5} className={picked ? 'handle-box is-picked' : 'handle-box'} />;
           }
         }
+      })}
+    </g>
+  );
+}
+
+/** Warp: the grid as it is bent now, and its nine points to drag (corners square, the rest round). */
+function WarpOverlay({ grid, view }: { grid: Pt[]; view: { x: number; y: number; k: number } }) {
+  const lines = useMemo(() => warpLines(grid, 4, 32), [grid]);
+  const d = lines.map((l) => polygonToPath(l.map((p) => toScreen(view, p))).replace(/Z$/i, '')).join('');
+  return (
+    <g style={{ pointerEvents: 'none' }}>
+      <path d={d} className="warp-halo" />
+      <path d={d} className="warp-line" />
+      {grid.map((q, i) => {
+        const p = toScreen(view, q);
+        return isWarpCorner(i) ? <rect key={i} x={p.x - 5} y={p.y - 5} width={10} height={10} rx={2} className="handle-box" /> : <circle key={i} cx={p.x} cy={p.y} r={5.5} className="handle-box" />;
       })}
     </g>
   );

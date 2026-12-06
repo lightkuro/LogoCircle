@@ -10,7 +10,8 @@ import { followSet, syncLinks } from '@/model/link';
 import { insertGuidePoint, moveGuideHandle, movePathControl, rectToPoly, removeGuidePoint, togglePathNode } from '@/model/guides';
 import { itemBBox, selectionBBox, transformItems, updateGuide } from '@/model/ops';
 import type { Doc, Guide } from '@/model/types';
-import { expandToGroup, transformSelection } from '@/actions';
+import { expandToGroup, setWarpGrid, settleWarp, transformSelection } from '@/actions';
+import { moveWarpPoint } from '@/geom/warp';
 import { openCanvasMenu } from '@/ui/menus';
 import { useDrag } from './drag';
 import { hitItems } from './hit';
@@ -65,6 +66,8 @@ type Gesture =
   | { kind: 'paint'; faces: Set<number>; last: Pt }
   | { kind: 'draw'; tool: DrawTool }
   | { kind: 'board'; at: BoxHandle | 'move'; from: Rect; startDoc: Pt; now: Rect }
+  /** Dragging one of Warp's grid points; `next` waits for the next frame to be shown. */
+  | { kind: 'warp'; index: number; startDoc: Pt; grid0: Pt[]; next: Pt[] | null; raf: number }
   | { kind: 'pinch'; dist: number; mid: Pt; view: { x: number; y: number; k: number } };
 
 const TOUCH_SLOP = 8;
@@ -159,13 +162,17 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
     const cancel = (): void => {
       stopHold();
       if (g.kind === 'draw') g.tool.cancel();
+      if (g.kind === 'warp') {
+        cancelAnimationFrame(g.raf);
+        settleWarp(g.grid0);
+      }
       g = { kind: 'none' };
       drag().reset();
     };
 
     const findHandle = (p: Pt, touch: boolean): { handle: Handle; frame: Frame } | null => {
       const s = ui();
-      if (s.tool !== 'arrange' || !s.selection.length) return null;
+      if (s.tool !== 'arrange' || !s.selection.length || s.warp) return null;
       const doc = getDoc();
       const frame = selectionFrame(doc, s.selection, s.selRot);
       if (!frame) return null;
@@ -214,6 +221,23 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
           best = h.handle.at;
         }
       }
+      return best;
+    };
+
+    /** Which of Warp's nine points is under the pointer, or -1. */
+    const findWarpPoint = (p: Pt, touch: boolean): number => {
+      const s = ui();
+      if (!s.warp) return -1;
+      let best = -1;
+      let bestD = touch ? 22 : 12;
+      s.warp.grid.forEach((q, i) => {
+        const sp = toScreen(s.view, q);
+        const d = Math.hypot(sp.x - p.x, sp.y - p.y);
+        if (d <= bestD) {
+          bestD = d;
+          best = i;
+        }
+      });
       return best;
     };
 
@@ -271,6 +295,15 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
       if (e.button === 1 || spaceDown) {
         g = { kind: 'pan', start: p, view: s.view };
         return;
+      }
+
+      if (s.warp) {
+        const index = findWarpPoint(p, touch);
+        if (index >= 0) {
+          g = { kind: 'warp', index, startDoc: d, grid0: s.warp.grid, next: null, raf: 0 };
+          svg.style.cursor = 'grabbing';
+          return;
+        }
       }
 
       if (s.frameEdit) {
@@ -437,6 +470,11 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
           svg.style.cursor = f >= 0 ? 'pointer' : 'default';
           return;
         }
+        if (s.warp && findWarpPoint(p, false) >= 0) {
+          showMoves(null);
+          svg.style.cursor = 'grab';
+          return;
+        }
         const h = findHandle(p, false);
         if (h) showMoves(null);
         if (h) {
@@ -490,6 +528,20 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
           svg.style.cursor = 'grabbing';
           useUi.setState({ view: { k: g.view.k, x: g.view.x + (p.x - g.start.x), y: g.view.y + (p.y - g.start.y) } });
           break;
+        case 'warp': {
+          if (!s.warp) break;
+          const at = g.grid0[g.index]!;
+          g.next = moveWarpPoint(g.grid0, g.index, { x: at.x + d.x - g.startDoc.x, y: at.y + d.y - g.startDoc.y });
+          // Bending works the whole selection out again: once a frame is enough.
+          if (!g.raf) {
+            const cur = g;
+            cur.raf = requestAnimationFrame(() => {
+              cur.raf = 0;
+              if (cur.next) setWarpGrid(cur.next);
+            });
+          }
+          break;
+        }
         case 'board': {
           let now: Rect;
           if (g.at === 'move') {
@@ -726,6 +778,12 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
           break;
         case 'pan':
           svg.style.cursor = 'default';
+          break;
+        case 'warp':
+          cancelAnimationFrame(cur.raf);
+          if (cur.next) setWarpGrid(cur.next);
+          settleWarp();
+          svg.style.cursor = 'grab';
           break;
         case 'board': {
           drag().reset();

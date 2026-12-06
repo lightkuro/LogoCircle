@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.41',
+    date: '6 Dec 2026',
+    changes: [
+      'PhotoCircle Mix desktop app 0.3.1: Fine cut-out is the default way to cut out once it is downloaded, unless another way is picked in Settings. BEN3 stays an option, used only when picked',
+    ],
+  },
+  {
     version: '1.40',
     date: '6 Dec 2026',
     changes: [

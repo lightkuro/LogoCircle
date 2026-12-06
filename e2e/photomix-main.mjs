@@ -1667,10 +1667,11 @@ async function blank(browser) {
   const sheet = page.getByRole('dialog', { name: 'New mix' });
   await sheet.waitFor();
   await sheet.getByRole('radio', { name: /Portrait/ }).click();
-  check(
-    (await sheet.getByRole('textbox', { name: 'Width' }).inputValue()) === '1080' && (await sheet.getByRole('textbox', { name: 'Height' }).inputValue()) === '1350',
-    'a size card fills in the size',
-  );
+  // The boxes fill in on the next render: give them a moment rather than read them at once.
+  await page.waitForFunction(() => document.querySelector('[role="dialog"] input[aria-label="Width"]')?.value === '1080', null, { timeout: 2000 }).catch(() => undefined);
+  const cardW = await sheet.getByRole('textbox', { name: 'Width' }).inputValue();
+  const cardH = await sheet.getByRole('textbox', { name: 'Height' }).inputValue();
+  check(cardW === '1080' && cardH === '1350', `a size card fills in the size (${cardW} × ${cardH})`);
   await sheet.getByRole('radio', { name: '#0ea5e9' }).click();
   await sheet.getByRole('button', { name: 'Start', exact: true }).click();
   await page.waitForFunction(() => window.__pcm.mix().screen === 'editor');

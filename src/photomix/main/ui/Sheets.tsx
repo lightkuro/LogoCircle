@@ -10,7 +10,7 @@ import { drawThumb } from '../state/render';
 import { chooseProjectFile, saveProjectFile } from '../state/extra';
 import { DESKTOP } from '../state/desktop';
 import { keep, useDoc, useMix, type Method } from '../state/store';
-import { installed, syncTools } from '../state/tools';
+import { autoWay, installed, syncTools } from '../state/tools';
 import { ModeSwitch } from './Editor';
 import { PixelField, Swatches } from './Panels';
 
@@ -551,11 +551,12 @@ export function SettingsSheet() {
   const rows = useMix((s) => s.rows);
   const dockAlways = useMix((s) => s.dockAlways);
   const phone = useIsPhone();
-  const auto = useMix((s) => s.autoMethod);
   const fill = useMix((s) => s.fillMethod);
   const expand = useMix((s) => s.expandMethod);
   const [stays, setStays] = useState<boolean | null>(null);
   const [has, setHas] = useState({ 'select-subject': false, 'smart-fill': false, 'subject-fine': false, 'subject-ben3': false });
+  // Shown as it works: with no way picked, the desktop app's default.
+  const auto = useMix((s) => autoWay(s.autoPicked, s.autoMethod, DESKTOP, has));
   useEffect(() => {
     if (!open) return;
     void navigator.storage?.persisted?.().then(setStays, () => setStays(null));
@@ -573,7 +574,7 @@ export function SettingsSheet() {
   }, [open]);
   const pick = (key: 'pcm.auto' | 'pcm.fill' | 'pcm.expand', field: 'autoMethod' | 'fillMethod' | 'expandMethod') => (v: Method) => {
     keep(key, v);
-    useMix.setState({ [field]: v } as Partial<ReturnType<typeof useMix.getState>>);
+    useMix.setState({ [field]: v, ...(field === 'autoMethod' ? { autoPicked: true } : null) } as Partial<ReturnType<typeof useMix.getState>>);
     void syncTools();
   };
   return (
@@ -622,8 +623,8 @@ export function SettingsSheet() {
           value={auto}
           tip="Knows people, pets and everyday objects"
           pack={{ name: 'Select subject', has: has['select-subject'], tip: DESKTOP ? 'Finds the subject of any photo' : 'Finds the subject of any photo. Slower' }}
-          best={DESKTOP ? { name: 'Fine cut-out', has: has['subject-fine'], tip: 'Cleanest edges. Slower, and needs about 7 GB of free memory' } : undefined}
-          ben3={DESKTOP ? { name: 'BEN3', has: has['subject-ben3'], tip: 'Keeps thin parts like spokes and stray hair. Slower, needs about 3 GB of free memory' } : undefined}
+          best={DESKTOP ? { name: 'Fine cut-out', has: has['subject-fine'], tip: 'Default once downloaded. Cleanest edges; needs about 7 GB of free memory' } : undefined}
+          ben3={DESKTOP ? { name: 'BEN3', has: has['subject-ben3'], tip: 'Optional. Keeps thin parts like spokes and stray hair; needs about 3 GB of free memory' } : undefined}
           onPick={pick('pcm.auto', 'autoMethod')}
         />
         <MethodRow

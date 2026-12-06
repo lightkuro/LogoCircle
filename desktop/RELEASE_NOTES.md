@@ -22,8 +22,8 @@ The installers are not signed with a paid developer certificate, so each system 
 
 - **Select subject** and **Smart fill** run natively, several times faster than in a browser.
 - **Smart fill** uses the full-precision model (208 MB).
-- **Fine cut-out** is a third way to cut out: cleaner edges on hair, fur and thin parts. It needs about 7 GB of free memory while it runs.
-- **BEN3** is a fourth way to cut out: it keeps thin parts like spokes, wires and stray hair, and needs about 3 GB of free memory. The model is MIT; the image encoder inside it is under Meta's DINOv3 License, which forbids some uses (weapons and military uses among them). Built with DINOv3.
+- **Fine cut-out** is a third way to cut out: cleaner edges on hair, fur and thin parts. Once it is downloaded, Auto cut-out uses it unless another way is picked in Settings. It needs about 7 GB of free memory while it runs.
+- **BEN3** is an optional fourth way to cut out, used only when picked under Auto cut-out: it keeps thin parts like spokes, wires and stray hair, and needs about 3 GB of free memory. The model is MIT; the image encoder inside it is under Meta's DINOv3 License, which forbids some uses (weapons and military uses among them). Built with DINOv3.
 
 Download the tools under **Menu › Settings › Extra tools**. Photos never leave your computer.
 

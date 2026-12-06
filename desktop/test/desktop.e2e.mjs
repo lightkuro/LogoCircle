@@ -617,6 +617,12 @@ async function main() {
     await page.getByRole('button', { name: 'Download Fine cut-out' }).click();
     await page.getByRole('button', { name: 'Remove Fine cut-out' }).waitFor({ timeout: 120000 });
     check(installedOnDisk('subject-fine') && seen.some((s) => s.startsWith(fileOf('subject-fine').name) && /bytes=[1-9]/.test(s)), 'Download again carries on from there and the file checks out');
+    // With no way picked, Auto cut-out turns to Fine cut-out once it is downloaded.
+    await page.waitForFunction(() => window.__pcm.tools().auto, null, { timeout: 15000 });
+    check(
+      (await method(page, 'Auto cut-out method', 'Fine cut-out').getAttribute('aria-checked')) === 'true' && !(await page.evaluate(() => window.__pcm.mix().autoPicked)),
+      'with no way picked, Auto cut-out uses Fine cut-out once it is downloaded',
+    );
 
     // A damaged file is refused.
     acts[fileOf('smart-fill').name] = 'damaged';
@@ -631,6 +637,7 @@ async function main() {
     await page.getByRole('button', { name: 'Download BEN3' }).click();
     await page.getByRole('button', { name: 'Remove BEN3' }).waitFor({ timeout: 180000 });
     check(installedOnDisk('subject-ben3'), 'BEN3 downloads and checks out');
+    check((await method(page, 'Auto cut-out method', 'Fine cut-out').getAttribute('aria-checked')) === 'true', 'BEN3 is only an option: Fine cut-out stays the default');
     await snap(page, '04-installed');
 
     console.log('Tools');

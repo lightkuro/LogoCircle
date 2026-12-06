@@ -11,8 +11,8 @@ It is the website's own build inside [Electron](https://www.electronjs.org/). No
 | Where tools run          | ONNX Runtime Web (WebGPU or WebAssembly) | Native ONNX Runtime, every processor core                       |
 | Select subject           | 179 MB, about 12 s on one thread         | same model, about 1 to 2 s                                      |
 | Smart fill               | 37 MB, weights squeezed to 4 and 8 bits  | 208 MB, full precision, about 2.5 to 7.5 s                      |
-| Fine cut-out             | not offered (needs about 7 GB of memory) | 224 MB, about 10 to 14 s                                        |
-| BEN3 cut-out             | not offered (about 110 s a photo)        | 434 MB, about 10 s, about 2.4 GB of memory                      |
+| Fine cut-out             | not offered (needs about 7 GB of memory) | 224 MB, about 10 to 14 s; the default once downloaded           |
+| BEN3 cut-out             | not offered (about 110 s a photo)        | 434 MB, about 10 s, about 2.4 GB of memory; only when picked    |
 | Where downloads are kept | the browser's storage                    | a folder on the computer (**Help › Open the downloads folder**) |
 | Works offline            | after the first visit                    | always                                                          |
 

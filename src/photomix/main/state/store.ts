@@ -93,6 +93,8 @@ export interface MixState {
   advanced: boolean;
   /** Which way to do a thing, where there is a choice (the better ones are downloads: see Settings). Kept on this device. */
   autoMethod: Method;
+  /** Whether Auto cut-out's way was picked in Settings. Until it is, the desktop app uses Fine cut-out once downloaded (see `autoWay`). */
+  autoPicked: boolean;
   fillMethod: Method;
   expandMethod: Method;
   /** `stop`, when there is one, ends the work early (a button beside the message). */
@@ -151,6 +153,7 @@ export const useMix = create<MixState>(() => ({
   dockAlways: read('pcm.dock') === 'always',
   sideOpen: read('pcm.side') !== 'closed',
   autoMethod: asMethod(read('pcm.auto')),
+  autoPicked: read('pcm.auto') !== null,
   fillMethod: asMethod(read('pcm.fill')),
   expandMethod: asMethod(read('pcm.expand')),
   moveMode: 'move',

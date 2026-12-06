@@ -62,6 +62,7 @@ const MODEL: Record<PackId, { options: InferenceSession.SessionOptions; subject?
   // (The desktop app runs the full-precision file of the same model and needs no option.)
   'smart-fill': { options: { extra: { session: { disable_quant_qdq: '1' } } }, load: 9000, run: { webgpu: 2500, wasm: 12000, native: 2500 } },
   'subject-fine': { options: {}, subject: 'birefnet', load: 4000, run: { webgpu: 3000, wasm: 60000, native: 11000 } },
+  'subject-ben3': { options: {}, subject: 'ben3', load: 3000, run: { webgpu: 4000, wasm: 110000, native: 10000 } },
 };
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;

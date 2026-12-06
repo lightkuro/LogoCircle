@@ -87,18 +87,22 @@ async function run(job) {
 
 let queue = Promise.resolve();
 
-process.parentPort.on('message', ({ data: job }) => {
+process.title = 'PhotoCircle Mix tools';
+const reply = (msg) => process.send?.(msg);
+// The app went away without stopping the engine: go too.
+process.on('disconnect', () => process.exit(0));
+
+process.on('message', (job) => {
   queue = queue.then(async () => {
     try {
       // A check that the native runtime loads at all on this computer.
-      if (job.check)
-        return void process.parentPort.postMessage({ id: job.id, ok: true, runtime: ort.env.versions?.common ?? 'unknown', backends: ort.listSupportedBackends?.().map((b) => b.name) ?? [] });
+      if (job.check) return void reply({ id: job.id, ok: true, runtime: ort.env.versions?.common ?? 'unknown', backends: ort.listSupportedBackends?.().map((b) => b.name) ?? [] });
       const result = await run(job);
-      process.parentPort.postMessage({ id: job.id, ok: true, ...result });
+      reply({ id: job.id, ok: true, ...result });
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
       const memory = /bad_alloc|allocate|out of memory/i.test(text);
-      process.parentPort.postMessage({
+      reply({
         id: job.id,
         ok: false,
         code: 'failed',

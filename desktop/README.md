@@ -1,6 +1,6 @@
 # PhotoCircle Mix, desktop app
 
-The same editor as [logo.kurolight.dev/photo](https://logo.kurolight.dev/photo), in a window of its own, with downloadable tools that run natively.
+The same editor as [mix.kurolight.dev](https://mix.kurolight.dev), in a window of its own, with downloadable tools that run natively.
 
 It is the website's own build inside [Electron](https://www.electronjs.org/). Nothing in the editor is forked: one check (`location.protocol === 'app:'`) switches the downloadable tools from the browser's storage and runtime to the app's.
 
@@ -12,6 +12,7 @@ It is the website's own build inside [Electron](https://www.electronjs.org/). No
 | Select subject           | 179 MB, about 12 s on one thread         | same model, about 1 to 2 s                                      |
 | Smart fill               | 37 MB, weights squeezed to 4 and 8 bits  | 208 MB, full precision, about 2.5 to 7.5 s                      |
 | Fine cut-out             | not offered (needs about 7 GB of memory) | 224 MB, about 10 to 14 s                                        |
+| BEN3 cut-out             | not offered (about 110 s a photo)        | 434 MB, about 10 s, about 2.4 GB of memory                      |
 | Where downloads are kept | the browser's storage                    | a folder on the computer (**Help › Open the downloads folder**) |
 | Works offline            | after the first visit                    | always                                                          |
 

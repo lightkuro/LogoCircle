@@ -386,12 +386,12 @@ async function mustBeInstalled(id: PackId): Promise<void> {
  * Find the main subject of a photo. The mask has one byte per pixel of `image`: 255 on the
  * subject, 0 off it, in between along a soft edge. Rejects with an `ExtrasError`:
  * `not-installed` when the pack is not downloaded, `no-subject` when nothing stands out.
- * `pack` picks the model; the fine one runs in the desktop app only.
+ * `pack` picks the model; the fine one and BEN3 run in the desktop app only.
  */
 export async function selectSubject(
   image: ImageData,
   onProgress?: (fraction: number) => void,
-  pack: Extract<PackId, 'select-subject' | 'subject-fine'> = 'select-subject',
+  pack: Extract<PackId, 'select-subject' | 'subject-fine' | 'subject-ben3'> = 'select-subject',
 ): Promise<{ mask: Uint8Array; w: number; h: number }> {
   await mustBeInstalled(pack);
   return runSubject(image, onProgress, pack);

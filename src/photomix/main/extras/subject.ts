@@ -6,29 +6,31 @@
  * near 1 on the main subject and near 0 elsewhere; it is already fine-grained (hair, spokes),
  * so it is kept as it is: stretched over the photo, with only the faint haze cut away.
  * BiRefNet (the desktop app's fine cut-out) answers before the squashing step, so its numbers
- * are squashed to 0–1 here; its edges are cleaner, so less is cut away.
+ * are squashed to 0–1 here; its edges are cleaner, so less is cut away. BEN3 (the desktop app's
+ * other heavy tool) takes the same input as BiRefNet and answers 0–1 already: the best of the
+ * three masks it makes, squashed, chosen inside the model file.
  */
 import { channelOf, resizePlane } from './resample';
 
 /** Side of the square the model looks at. */
 export const SUBJECT_SIZE = 1024;
 
-export type SubjectModel = 'isnet' | 'birefnet';
+export type SubjectModel = 'isnet' | 'birefnet' | 'ben3';
 
-/** What BiRefNet was trained to expect of each colour: (value / 255 − mean) / spread. */
+/** What BiRefNet and BEN3 were trained to expect of each colour: (value / 255 − mean) / spread. */
 const MEAN = [0.485, 0.456, 0.406];
 const SPREAD = [0.229, 0.224, 0.225];
 
 /**
  * The photo as the model wants it: stretched to 1024 × 1024, red, green and blue planes.
- * IS-Net takes each value / 255 − 0.5; BiRefNet takes it centred and scaled per colour.
+ * IS-Net takes each value / 255 − 0.5; BiRefNet and BEN3 take it centred and scaled per colour.
  */
 export function subjectInput(rgba: Uint8ClampedArray | Uint8Array, w: number, h: number, model: SubjectModel = 'isnet'): Float32Array {
   const n = SUBJECT_SIZE * SUBJECT_SIZE;
   const out = new Float32Array(n * 3);
   for (let c = 0; c < 3; c++) {
     const plane = resizePlane(channelOf(rgba, w, 0, 0, w, h, c), w, h, SUBJECT_SIZE, SUBJECT_SIZE);
-    if (model === 'birefnet') for (let i = 0; i < n; i++) out[c * n + i] = (plane[i] / 255 - MEAN[c]) / SPREAD[c];
+    if (model !== 'isnet') for (let i = 0; i < n; i++) out[c * n + i] = (plane[i] / 255 - MEAN[c]) / SPREAD[c];
     else for (let i = 0; i < n; i++) out[c * n + i] = plane[i] / 255 - 0.5;
   }
   return out;
@@ -44,6 +46,12 @@ export function squashAnswer(raw: Float32Array): Float32Array | null {
     if (v > max) max = v;
   }
   return max > 0.5 ? out : null;
+}
+
+/** An answer that is 0–1 already, as it is. Null when nothing in it reaches half: no subject. */
+export function sureAnswer(prob: Float32Array): Float32Array | null {
+  for (let i = 0; i < prob.length; i++) if (prob[i] > 0.5) return prob;
+  return null;
 }
 
 /** Stretch the model's answer over its own range, as its authors do. Null when it found nothing to speak of. */
@@ -68,7 +76,7 @@ const FLOOR = 0.2;
 /** From here up the answer counts as fully subject. Thin things (a wheel rim, a strap) often answer no higher. */
 const CEIL = 0.6;
 
-/** BiRefNet's answer is a clean cut-out already: only its faintest and its nearly-solid ends are tidied. */
+/** BiRefNet's and BEN3's answers are clean cut-outs already: only their faintest and nearly-solid ends are tidied. */
 const FINE_FLOOR = 0.06;
 const FINE_CEIL = 0.94;
 
@@ -118,8 +126,8 @@ export function dropSpecks(mask: Uint8Array, w: number, h: number, minShare = 0.
  * loose specks are dropped. Null when there is no clear subject.
  */
 export function subjectMask(prob: Float32Array, rgba: Uint8ClampedArray | Uint8Array, w: number, h: number, model: SubjectModel = 'isnet'): Uint8Array | null {
-  const fine = model === 'birefnet';
-  const norm = fine ? squashAnswer(prob) : normaliseAnswer(prob);
+  const fine = model !== 'isnet';
+  const norm = model === 'birefnet' ? squashAnswer(prob) : model === 'ben3' ? sureAnswer(prob) : normaliseAnswer(prob);
   if (!norm) return null;
   const conf = resizePlane(norm, SUBJECT_SIZE, SUBJECT_SIZE, w, h);
   const mask = new Uint8Array(w * h);

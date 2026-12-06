@@ -111,9 +111,9 @@ export interface MixState {
   dropping: boolean;
 }
 
-/** How a tool works: the built-in way, the downloaded tool, or (Auto cut-out in the desktop app only) the heavier downloaded tool. */
-export type Method = 'built-in' | 'pack' | 'best';
-const asMethod = (v: string | null): Method => (v === 'pack' || v === 'best' ? v : 'built-in');
+/** How a tool works: the built-in way, the downloaded tool, or (Auto cut-out in the desktop app only) one of the heavier downloaded tools. */
+export type Method = 'built-in' | 'pack' | 'best' | 'ben3';
+const asMethod = (v: string | null): Method => (v === 'pack' || v === 'best' || v === 'ben3' ? v : 'built-in');
 
 function read(key: string): string | null {
   try {

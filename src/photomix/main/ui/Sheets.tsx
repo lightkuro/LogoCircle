@@ -367,10 +367,10 @@ interface Way {
 
 /**
  * One tool's choice of method. A downloaded way can only be picked once it is installed.
- * `best` is the desktop app's heavier tool; a browser is not offered it.
+ * `best` and `ben3` are the desktop app's heavier tools; a browser is not offered them.
  */
-function MethodRow({ name, label, value, tip, pack, best, onPick }: { name: string; label: string; value: Method; tip: string; pack: Way; best?: Way; onPick: (v: Method) => void }) {
-  const ways: Partial<Record<Method, Way>> = { pack, best };
+function MethodRow({ name, label, value, tip, pack, best, ben3, onPick }: { name: string; label: string; value: Method; tip: string; pack: Way; best?: Way; ben3?: Way; onPick: (v: Method) => void }) {
+  const ways: Partial<Record<Method, Way>> = { pack, best, ben3 };
   const way = (v: Exclude<Method, 'built-in'>, w: Way) => ({ value: v, label: w.name, tip: w.has ? w.tip : `${w.tip}. Not downloaded yet` });
   return (
     <div className="pmm-setting" data-wide={best ? '' : undefined}>
@@ -383,7 +383,7 @@ function MethodRow({ name, label, value, tip, pack, best, onPick }: { name: stri
           if (w && !w.has) return notify(`Download ${w.name} below first.`);
           onPick(v);
         }}
-        options={[{ value: 'built-in', label: 'Built-in', tip }, way('pack', pack), ...(best ? [way('best', best)] : [])]}
+        options={[{ value: 'built-in', label: 'Built-in', tip }, way('pack', pack), ...(best ? [way('best', best)] : []), ...(ben3 ? [way('ben3', ben3)] : [])]}
       />
     </div>
   );
@@ -555,7 +555,7 @@ export function SettingsSheet() {
   const fill = useMix((s) => s.fillMethod);
   const expand = useMix((s) => s.expandMethod);
   const [stays, setStays] = useState<boolean | null>(null);
-  const [has, setHas] = useState({ 'select-subject': false, 'smart-fill': false, 'subject-fine': false });
+  const [has, setHas] = useState({ 'select-subject': false, 'smart-fill': false, 'subject-fine': false, 'subject-ben3': false });
   useEffect(() => {
     if (!open) return;
     void navigator.storage?.persisted?.().then(setStays, () => setStays(null));
@@ -623,6 +623,7 @@ export function SettingsSheet() {
           tip="Knows people, pets and everyday objects"
           pack={{ name: 'Select subject', has: has['select-subject'], tip: DESKTOP ? 'Finds the subject of any photo' : 'Finds the subject of any photo. Slower' }}
           best={DESKTOP ? { name: 'Fine cut-out', has: has['subject-fine'], tip: 'Cleanest edges. Slower, and needs about 7 GB of free memory' } : undefined}
+          ben3={DESKTOP ? { name: 'BEN3', has: has['subject-ben3'], tip: 'Keeps thin parts like spokes and stray hair. Slower, needs about 3 GB of free memory' } : undefined}
           onPick={pick('pcm.auto', 'autoMethod')}
         />
         <MethodRow

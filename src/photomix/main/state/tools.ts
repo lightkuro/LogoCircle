@@ -8,10 +8,10 @@ import { fillProvider } from './extra';
 import { mix, useMix, type Method } from './store';
 import { autoProvider } from '../ui/Stage';
 
-export type PackId = 'select-subject' | 'smart-fill' | 'subject-fine';
+export type PackId = 'select-subject' | 'smart-fill' | 'subject-fine' | 'subject-ben3';
 
-/** The pack behind each way to cut out. `best` is the desktop app's heavier tool. */
-const SUBJECT: Record<Exclude<Method, 'built-in'>, 'select-subject' | 'subject-fine'> = { pack: 'select-subject', best: 'subject-fine' };
+/** The pack behind each way to cut out. `best` and `ben3` are the desktop app's heavier tools. */
+const SUBJECT: Record<Exclude<Method, 'built-in'>, 'select-subject' | 'subject-fine' | 'subject-ben3'> = { pack: 'select-subject', best: 'subject-fine', ben3: 'subject-ben3' };
 
 let watching = false;
 
@@ -59,7 +59,7 @@ export async function syncTools(): Promise<void> {
 
 /** Which downloads are installed? (Loads the downloads' code: call it from Settings, not at start.) */
 export async function installed(): Promise<Record<PackId, boolean>> {
-  const none = { 'select-subject': false, 'smart-fill': false, 'subject-fine': false };
+  const none = { 'select-subject': false, 'smart-fill': false, 'subject-fine': false, 'subject-ben3': false };
   try {
     const status = await (await import('../extras')).packStatus();
     return { ...none, ...Object.fromEntries(Object.entries(status).map(([id, s]) => [id, !!s.installed])) };

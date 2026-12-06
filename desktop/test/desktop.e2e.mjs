@@ -307,9 +307,12 @@ const installedOnDisk = (id) => {
 async function autoCut(page) {
   const before = (await doc(page)).layers[0].mask ?? null;
   const t0 = Date.now();
+  await page.evaluate(() => window.__pcm.set({ notice: null }));
   await chip(page, 'Auto').click();
-  await page.waitForFunction((m) => (window.__pcm.doc().layers[0].mask ?? null) !== m && !window.__pcm.mix().busy, before, { timeout: 300000 });
+  // Done when the mask changes, or when the app says why it could not (a note, and no change).
+  await page.waitForFunction((m) => !window.__pcm.mix().busy && ((window.__pcm.doc().layers[0].mask ?? null) !== m || window.__pcm.mix().notice), before, { timeout: 300000 });
   const ms = Date.now() - t0;
+  if ((await doc(page)).layers[0].mask === before) throw new Error(`Auto cut-out changed nothing: “${await page.evaluate(() => window.__pcm.mix().notice?.text)}”`);
   const m = await maskInfo(page, (await doc(page)).layers[0].mask, [
     [0.36, 0.6],
     [0.8, 0.15],
@@ -543,15 +546,17 @@ async function main() {
     await openSettings(page);
     await row(page, 'subject-fine').waitFor();
     const names = await page.locator('.pcx-name').allTextContents();
-    check(names.join('|') === 'Select subject|Smart fill|Fine cut-out', `lists the three tools (${names.join(', ')})`);
+    check(names.join('|') === 'Select subject|Smart fill|Fine cut-out|BEN3', `lists the four tools (${names.join(', ')})`);
     check((await row(page, 'smart-fill').textContent()).includes('208 MB'), 'Smart fill is the full-precision file here (208 MB)');
     check((await row(page, 'subject-fine').textContent()).includes('7 GB'), 'Fine cut-out says how much memory it needs');
+    const ben3Row = await row(page, 'subject-ben3').textContent();
+    check(ben3Row.includes('3 GB') && ben3Row.includes('434 MB') && ben3Row.includes('DINOv3'), 'BEN3 says its size, the memory it needs and both licences');
     check(
       (await page.getByRole('region', { name: 'Extra tools' }).textContent()).includes('on this computer') &&
         !(await page.getByRole('region', { name: 'Extra tools' }).textContent()).includes('runtime'),
       'says downloads are kept on this computer, with no runtime to fetch',
     );
-    check((await page.getByRole('radiogroup', { name: 'Auto cut-out method' }).getByRole('radio').count()) === 3, 'Auto cut-out has three ways');
+    check((await page.getByRole('radiogroup', { name: 'Auto cut-out method' }).getByRole('radio').count()) === 4, 'Auto cut-out has four ways');
     check((await page.getByTestId('about-desktop').textContent()).includes(`Desktop app ${version}`), 'says which version of the app this is');
     await method(page, 'Auto cut-out method', 'Fine cut-out').click();
     check((await page.evaluate(() => window.__pcm.mix().autoMethod)) === 'built-in', 'a tool that is not downloaded cannot be chosen');
@@ -623,6 +628,9 @@ async function main() {
     await page.getByRole('button', { name: 'Download Smart fill' }).click();
     await page.getByRole('button', { name: 'Remove Smart fill' }).waitFor({ timeout: 120000 });
     check(installedOnDisk('smart-fill'), 'the same download then goes through');
+    await page.getByRole('button', { name: 'Download BEN3' }).click();
+    await page.getByRole('button', { name: 'Remove BEN3' }).waitFor({ timeout: 180000 });
+    check(installedOnDisk('subject-ben3'), 'BEN3 downloads and checks out');
     await snap(page, '04-installed');
 
     console.log('Tools');
@@ -678,6 +686,20 @@ async function main() {
     );
     await page.waitForTimeout(1100);
     await snap(page, '07-fine-cut-out');
+
+    await openSettings(page);
+    await method(page, 'Auto cut-out method', 'BEN3').click();
+    check((await page.evaluate(() => window.__pcm.mix().autoMethod)) === 'ben3', 'BEN3 can be chosen once it is downloaded');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    const ben3 = await autoCut(page);
+    const ranBen3 = (await native(page, 'info')).lastRun;
+    check(
+      ben3.at[0] > 200 && ben3.at[1] < 40 && ranBen3.pack === 'subject-ben3',
+      `BEN3 keeps the ball and not the sky (${(ben3.share * 100).toFixed(1)}% kept; ${ben3.ms} ms in all, the model ${ranBen3.runMs} ms on ${ranBen3.provider})`,
+    );
+    await page.waitForTimeout(1100);
+    await snap(page, '07b-ben3');
 
     // The graphics card, where there is one: the result must be right either way.
     await openSettings(page);

@@ -4,7 +4,7 @@ import type { PinnedFile } from './parts';
 
 import { DESKTOP } from './desktop';
 
-export type PackId = 'select-subject' | 'smart-fill' | 'subject-fine';
+export type PackId = 'select-subject' | 'smart-fill' | 'subject-fine' | 'subject-ben3';
 /** What a pack does: find the subject of a photo, or fill marked parts of it. */
 export type PackTool = 'subject' | 'fill';
 

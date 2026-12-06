@@ -1,7 +1,7 @@
 {
   "name": "photocircle-mix",
   "productName": "PhotoCircle Mix",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "PhotoCircle Mix as a desktop app: the same editor, with downloadable tools that run natively.",
   "private": true,
   "license": "GPL-3.0-or-later",

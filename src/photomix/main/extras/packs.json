@@ -143,6 +143,25 @@
           "parts": []
         }
       ]
+    },
+    {
+      "id": "subject-ben3",
+      "tool": "subject",
+      "name": "BEN3",
+      "gives": "Keeps thin parts: spokes, wires, stray hair.",
+      "licence": "MIT, DINOv3 License",
+      "from": "BEN3 open model (Prama LLC), built with DINOv3 (Meta); ONNX file by Crealika",
+      "link": "https://huggingface.co/PramaLLC/BEN3",
+      "memoryGb": 3,
+      "files": [
+        {
+          "name": "ben3.onnx",
+          "url": "https://huggingface.co/Crealika/BEN3-ONNX/resolve/39eec8b229faabf547c4952993288dcf81dc3309/ben3.onnx",
+          "bytes": 434057333,
+          "sha256": "798ff57f5cd8eef08eb8475f663369644ace44af14e2f3f261146e2322379af2",
+          "parts": []
+        }
+      ]
     }
   ]
 }

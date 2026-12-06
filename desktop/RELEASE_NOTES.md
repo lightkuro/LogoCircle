@@ -1,4 +1,4 @@
-PhotoCircle Mix as a desktop app: the same editor as [logo.kurolight.dev/photo](https://logo.kurolight.dev/photo), with downloadable tools that run natively on your computer.
+PhotoCircle Mix as a desktop app: the same editor as [mix.kurolight.dev](https://mix.kurolight.dev), with downloadable tools that run natively on your computer.
 
 ## Download
 
@@ -23,6 +23,7 @@ The installers are not signed with a paid developer certificate, so each system 
 - **Select subject** and **Smart fill** run natively, several times faster than in a browser.
 - **Smart fill** uses the full-precision model (208 MB).
 - **Fine cut-out** is a third way to cut out: cleaner edges on hair, fur and thin parts. It needs about 7 GB of free memory while it runs.
+- **BEN3** is a fourth way to cut out: it keeps thin parts like spokes, wires and stray hair, and needs about 3 GB of free memory. The model is MIT; the image encoder inside it is under Meta's DINOv3 License, which forbids some uses (weapons and military uses among them). Built with DINOv3.
 
 Download the tools under **Menu › Settings › Extra tools**. Photos never leave your computer.
 

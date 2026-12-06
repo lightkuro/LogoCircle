@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { channelOf, resizePlane } from './resample';
 import { PACKS } from './packs';
-import { SUBJECT_SIZE, dropSpecks, normaliseAnswer, squashAnswer, subjectInput, subjectMask, tone } from './subject';
+import pins from './packs.json';
+import { SUBJECT_SIZE, dropSpecks, normaliseAnswer, squashAnswer, subjectInput, subjectMask, sureAnswer, tone } from './subject';
 
 const N = SUBJECT_SIZE * SUBJECT_SIZE;
 
@@ -194,5 +195,47 @@ describe('the fine cut-out model (desktop app)', () => {
   it('is not offered in a browser', () => {
     expect(PACKS.map((p) => p.id)).toEqual(['select-subject', 'smart-fill']);
     expect(PACKS.find((p) => p.id === 'smart-fill')?.bytes).toBe(36931151);
+  });
+});
+
+describe('BEN3 (desktop app)', () => {
+  it('takes the same input as the fine cut-out', () => {
+    const px = solid(8, 6, 255, 0, 124);
+    expect(subjectInput(px, 8, 6, 'ben3')).toEqual(subjectInput(px, 8, 6, 'birefnet'));
+  });
+
+  it('keeps an answer that is 0–1 already, and finds no subject in one that never reaches half', () => {
+    const ready = Float32Array.from([0, 0.3, 0.9]);
+    expect(sureAnswer(ready)).toBe(ready);
+    expect(sureAnswer(Float32Array.from([0, 0.2, 0.5]))).toBeNull();
+  });
+
+  it('makes a mask from its answer and keeps soft edges soft', () => {
+    const w = 64;
+    const h = 48;
+    // Sure in the middle, sure not outside, half sure in a band on the right.
+    const prob = answer(0.25, 0.25, 0.75, 0.75, 0.999, 0.001);
+    for (let y = Math.round(0.25 * SUBJECT_SIZE); y < Math.round(0.75 * SUBJECT_SIZE); y++)
+      prob.fill(0.5, y * SUBJECT_SIZE + Math.round(0.75 * SUBJECT_SIZE), y * SUBJECT_SIZE + Math.round(0.85 * SUBJECT_SIZE));
+    const mask = subjectMask(prob, solid(w, h, 90, 90, 90), w, h, 'ben3') as Uint8Array;
+    expect(mask[24 * w + 32]).toBe(255);
+    expect(mask[4 * w + 4]).toBe(0);
+    const soft = mask[24 * w + 51];
+    expect(soft).toBeGreaterThan(90);
+    expect(soft).toBeLessThan(165);
+    expect(subjectMask(new Float32Array(N).fill(0.2), solid(w, h, 90, 90, 90), w, h, 'ben3')).toBeNull();
+  });
+
+  it('is pinned like the other desktop tools, with its licences named', () => {
+    const ben3 = pins.desktop.find((p) => p.id === 'subject-ben3');
+    expect(ben3?.tool).toBe('subject');
+    expect(ben3?.licence).toContain('MIT');
+    expect(ben3?.licence).toContain('DINOv3');
+    for (const pack of pins.desktop)
+      for (const f of pack.files) {
+        expect(f.url).toMatch(/^https:\/\/huggingface\.co\/[^/]+\/[^/]+\/resolve\/[0-9a-f]{40}\//);
+        expect(f.sha256).toMatch(/^[0-9a-f]{64}$/);
+      }
+    expect(pins.packs.some((p) => p.id === 'subject-ben3')).toBe(false);
   });
 });

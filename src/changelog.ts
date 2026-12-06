@@ -11,6 +11,11 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.36',
+    date: '6 Dec 2026',
+    changes: ['PhotoCircle Mix desktop app 0.3: BEN3 is a fourth way to cut out. It keeps thin parts like spokes and stray hair, and needs about 3 GB of free memory'],
+  },
+  {
     version: '1.35',
     date: '6 Dec 2026',
     changes: ['The default design on a first visit is kept when the page is reloaded before any change'],

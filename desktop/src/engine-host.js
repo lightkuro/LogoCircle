@@ -2,7 +2,12 @@
 // at a time, and stops it after a few idle minutes, which is what gives a model's memory
 // (up to several gigabytes) back. The engine is a separate process so that a model running out
 // of memory, or a graphics driver crashing, cannot take the app and its unsaved work with it.
-import { utilityProcess } from 'electron';
+//
+// It is the app's own program started as plain Node (ELECTRON_RUN_AS_NODE), not an Electron
+// utility process: in a utility process every memory request goes through Chromium's allocator,
+// which ends the process on any single request of 1 GiB or more. ONNX Runtime asks for exactly
+// 1 GiB of scratch space while running BEN3 (measured), and larger models would ask for more.
+import { fork } from 'node:child_process';
 import { ModelError } from './models.js';
 
 const IDLE_MS = 180_000;
@@ -18,7 +23,14 @@ export function createEngine({ entry }) {
 
   function start() {
     if (child) return child;
-    const made = utilityProcess.fork(entry, [], { serviceName: 'PhotoCircle Mix tools' });
+    const made = fork(entry, [], {
+      execPath: process.execPath,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      // Typed arrays go across as they are, not as JSON.
+      serialization: 'advanced',
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+      windowsHide: true,
+    });
     made.on('message', (msg) => {
       const w = waiting.get(msg.id);
       if (!w) return;
@@ -41,7 +53,7 @@ export function createEngine({ entry }) {
     return new Promise((resolve, reject) => {
       const id = ++seq;
       waiting.set(id, { resolve, reject });
-      start().postMessage({ id, ...job });
+      start().send({ id, ...job });
     });
   }
 

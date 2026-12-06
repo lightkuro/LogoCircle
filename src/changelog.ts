@@ -11,6 +11,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.38',
+    date: '6 Dec 2026',
+    changes: [
+      'The pointer shows what a drag will do: a two-way arrow over a corner or side that resizes (turned with the shape), a turning arrow over the rotate handle, and a move arrow over the picked layer in PhotoCircle Mix. In Mix this also covers the Crop and Canvas size boxes',
+    ],
+  },
+  {
     version: '1.37',
     date: '6 Dec 2026',
     changes: [

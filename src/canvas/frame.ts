@@ -42,6 +42,9 @@ const LOCAL: Record<BoxHandle, [number, number]> = {
   w: [-1, 0],
 };
 
+/** Which way a box handle sits from the middle of the box, before the box is turned: [-1, -1] is top left. */
+export const boxHandleDir = (at: BoxHandle): readonly [number, number] => LOCAL[at];
+
 export function frameLocalToDoc(f: Frame, lx: number, ly: number): Pt {
   const c = Math.cos(f.rot);
   const s = Math.sin(f.rot);

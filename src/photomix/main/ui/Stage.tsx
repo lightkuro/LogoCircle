@@ -17,6 +17,7 @@ import { drawLayers, drawMatrix } from '../state/render';
 import { currentDoc, mix, selectedLayer, useMix, type MixState, type View } from '../state/store';
 import { drawableFor } from '../state/surfaces';
 import { patchLayer } from '../core/model';
+import { resizeCursorAt, ROTATE_CURSOR } from '@/ui/cursors';
 
 type Pt = { x: number; y: number };
 
@@ -676,6 +677,44 @@ export function Stage() {
     return own.x >= r.x && own.y >= r.y && own.x <= r.x + r.w && own.y <= r.y + r.h ? 'move' : null;
   };
 
+  /** Where a crop or canvas box handle sits from the middle of its box, on screen (`m` turns the box with its layer). */
+  const cropHandleCursor = (handle: CropHandle, r: Rect, m: Mat | null): string => {
+    if (handle === 'move') return 'move';
+    const c = CROP_HANDLES.find((h) => h.id === handle)!;
+    const at = (x: number, y: number): Pt => (m ? applyMat(m, x, y) : { x, y });
+    return resizeCursorAt(at(r.x + r.w * c.fx, r.y + r.h * c.fy), at(r.x + r.w / 2, r.y + r.h / 2));
+  };
+
+  /** The pointer for a mouse resting at `p`: what a drag from there would do. Empty leaves it to the stylesheet. */
+  const hoverCursor = (p: Pt): string => {
+    const s = mix();
+    const d = currentDoc();
+    if (!d || s.busy || rt.space || (s.tool && s.toolPan)) return '';
+    const l = selectedLayer(s);
+    if (s.tool === 'canvas') {
+      const handle = hitCrop(p, d, s.view, false);
+      return handle ? cropHandleCursor(handle, cropRect(d), null) : '';
+    }
+    if (s.tool === 'crop') {
+      if (!l || l.hidden) return '';
+      const r = layerBox(l, s.layerCrop);
+      const handle = hitLayerCrop(p, l, r, s.view, false);
+      return handle ? cropHandleCursor(handle, r, layerMatrix(l)) : '';
+    }
+    if (paintMode(s) || s.moveMode !== 'move') return '';
+    const movable = l && !l.hidden && !isBackground(l) ? l : null;
+    const q = toDoc(p, s.view);
+    if (movable) {
+      const h = handlesOf(movable, s.view);
+      if (Math.hypot(p.x - h.rotate.x, p.y - h.rotate.y) < 12) return ROTATE_CURSOR;
+      const corner = h.corners.find((c) => Math.hypot(p.x - c.x, p.y - c.y) < 12);
+      if (corner) return resizeCursorAt(corner, h.centre);
+      const hit = hitLayer(d, q.x, q.y);
+      if (s.moveAnywhere || hit === movable.id || (hit === null && insideLayer(movable, q.x, q.y))) return 'move';
+    }
+    return '';
+  };
+
   const onPointerDown = (e: React.PointerEvent): void => {
     const s = mix();
     const d = currentDoc();
@@ -791,6 +830,8 @@ export function Stage() {
     const s = mix();
     const g = rt.gesture;
     if (!touch && paintMode(s) && paintMode(s) !== 'lasso') setOverlay((o) => ({ ...o, cursor: p }));
+    // A resting mouse: the pointer shows what a drag would do. While dragging it keeps the one it started with.
+    if (!g && !touch && root.current) root.current.style.cursor = hoverCursor(p);
     if (!g) return;
     const d = currentDoc();
     if (!d) return;
@@ -1168,6 +1209,11 @@ export function Stage() {
     setOverlay((o) => (o.cursor || o.trail.length ? { ...o, cursor: null, trail: [] } : o));
     setFrame((f) => f + 1);
   }, [mode, sel]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A pointer chosen for what was under the mouse is out of date once the tool or the picked layer changes.
+  useEffect(() => {
+    if (root.current && !rt.gesture) root.current.style.cursor = '';
+  }, [tool, mode, moveMode, toolPan, sel, busy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Something else (a tool change, Undo, Esc) called off what was waiting for Apply.
   useEffect(() => {

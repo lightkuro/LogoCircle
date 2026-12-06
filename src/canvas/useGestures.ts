@@ -14,9 +14,10 @@ import { expandToGroup, transformSelection } from '@/actions';
 import { openCanvasMenu } from '@/ui/menus';
 import { useDrag } from './drag';
 import { hitItems } from './hit';
-import { boardFrame, boxHandleMatrix, boxHandles, placeHandles, resizeBoard, rotateMatrix, selectionFrame, singleGuide, type BoxHandle, type Frame, type Handle } from './frame';
+import { boardFrame, boxHandleDir, boxHandleMatrix, boxHandles, placeHandles, resizeBoard, rotateMatrix, selectionFrame, singleGuide, type BoxHandle, type Frame, type Handle } from './frame';
 import { snapMove, snapPoint, snapTangent, snapSticky, stickyPoint } from './snapping';
 import { toDoc, toScreen, zoomAt } from './view';
+import { resizeCursor, ROTATE_CURSOR } from '@/ui/cursors';
 
 /** Drawing tools (pen, brush, draw, cut) plug in here; they take over the pointer while active. */
 export interface DrawTool {
@@ -440,11 +441,11 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
         const h = findHandle(p, false);
         if (h) showMoves(null);
         if (h) {
-          svg.style.cursor = h.handle.kind === 'rot' ? 'grab' : 'pointer';
+          svg.style.cursor = h.handle.kind === 'rot' ? ROTATE_CURSOR : 'pointer';
           if (h.handle.kind === 'box') {
-            const at = h.handle.at;
-            const rotated = Math.abs(h.frame.rot % (Math.PI / 2)) > 0.01;
-            svg.style.cursor = rotated ? 'move' : at === 'n' || at === 's' ? 'ns-resize' : at === 'e' || at === 'w' ? 'ew-resize' : at === 'nw' || at === 'se' ? 'nwse-resize' : 'nesw-resize';
+            // Along the way the handle pulls (corners at 45°, as usual), turned with the box.
+            const [lx, ly] = boxHandleDir(h.handle.at);
+            svg.style.cursor = resizeCursor(Math.atan2(ly, lx) + h.frame.rot);
           }
           return;
         }

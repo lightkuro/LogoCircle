@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Toaster } from 'sonner';
 import { Stage } from '@/canvas/Stage';
 import { useDoc } from '@/store/doc';
-import { loadCurrent, startAutosave } from '@/store/persist';
+import { loadCurrent, saveNow, startAutosave } from '@/store/persist';
 import { openDoc, addPhoto, fitToScreen, noteStarter, pasteFromSystem } from '@/actions';
 import { remember } from '@/store/ui';
 import { useDocumentAttributes, useIsDark, useLayoutKind } from '@/store/settings';
@@ -46,15 +46,19 @@ export function App() {
       .catch(() => undefined)
       .then(async (doc) => {
         let first = doc && doc.v === 1 ? doc : undefined;
+        let example = false;
         if (!first && !seenBefore()) {
           // A first visit starts with a small example to take apart instead of a blank page.
           first = await import('@/examples/starter').then((m) => m.buildStarter()).catch(() => undefined);
           if (first) noteStarter(first);
+          example = !!first;
           remember('lc.seen', '1');
         }
         if (first) useDoc.getState().load(first);
         setReady(true);
         stop = startAutosave(thumbnail);
+        // Autosave only stores changes: store the example now, or a reload before any change finds a blank page.
+        if (example) void saveNow().catch(() => undefined);
         if (first) requestAnimationFrame(() => openDoc(useDoc.getState().doc));
       });
     return () => stop?.();

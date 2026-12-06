@@ -11,6 +11,11 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.35',
+    date: '6 Dec 2026',
+    changes: ['The default design on a first visit is kept when the page is reloaded before any change'],
+  },
+  {
     version: '1.34',
     date: '5 Dec 2026',
     changes: ['On the default design, Reset to default in the ⋯ menu becomes Clear canvas. Undo brings the design back'],

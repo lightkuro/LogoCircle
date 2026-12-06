@@ -1025,10 +1025,18 @@ async function firstVisit(browser, phone) {
       );
   await more.click();
   check((await offersClear()) && (await page.getByRole('button', { name: 'Reset to default' }).count()) === 0, 'on the default design the menu offers Clear canvas instead of Reset');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByText('Saved', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  // Reloading before any change keeps the example (it is stored on arrival, not only after a change).
   await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForFunction(() => window.__lc && window.__lc.doc().shapes.length >= 3);
+  check(
+    await page
+      .waitForFunction(() => window.__lc && window.__lc.doc().shapes.length >= 3, null, { timeout: 8000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+    'a reload before any change keeps the example',
+  );
   await more.click();
   check(await offersClear(), 'and still does after a reload');
   await page.getByRole('button', { name: 'Clear canvas' }).click();

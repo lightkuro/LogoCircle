@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.47',
+    date: '7 Dec 2026',
+    changes: [
+      'PDF export has its own choices, shown after tapping PDF. Page: the size of the logo, A4 or Letter. Scale sets how big the logo is; Tile repeats it over the page, as many across as picked. The preview shows the page as it will come out',
+      'Menus and lists are now checked wherever they open, and slid back in if any part is off the screen. This fixes the Add list of PhotoCircle Mix showing cut off at the left on a phone',
+      'PhotoCircle Mix: Warp is a button in Crop, so the bar of tools is one shorter. W still opens it, and Warp has a button back to Crop',
+    ],
+  },
+  {
     version: '1.46',
     date: '7 Dec 2026',
     changes: [

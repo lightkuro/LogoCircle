@@ -1228,6 +1228,20 @@ html[data-layout='side'] .pmm-swatch-grid {
 .pmm-chips {
   flex-wrap: wrap;
 }
+/* A paged row with one button of its own kept beside it: the row takes the room that is left. */
+.pmm-beside {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pmm-beside > .pmm-pager,
+.pmm-beside > .pmm-paged {
+  flex: 1;
+  min-width: 0;
+}
+.pmm-beside > .chip {
+  flex-shrink: 0;
+}
 /* A paged row never wraps, wherever it is. */
 .pmm-chips.pmm-paged,
 .pmm-looks.pmm-paged {

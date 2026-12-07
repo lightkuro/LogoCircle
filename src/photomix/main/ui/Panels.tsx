@@ -934,7 +934,11 @@ function CropPanel({ layer }: { layer: Layer }) {
   );
   return (
     <Panel title="Crop">
-      <ShapeChips original={turned ? layer.h / layer.w : layer.w / layer.h} />
+      {/* Bending lives here too, beside the shapes. Not offered with a box drawn: going there would drop the box. */}
+      <div className="pmm-beside">
+        <ShapeChips original={turned ? layer.h / layer.w : layer.w / layer.h} />
+        {!box && <Chip icon={<Warp aria-hidden />} label="Warp" tip="Bend layer by its points (W)" onClick={() => setTool('warp')} />}
+      </div>
       <div className="pmm-chips">
         <Chip
           icon={<RotateCcw aria-hidden />}
@@ -954,7 +958,7 @@ function CropPanel({ layer }: { layer: Layer }) {
   );
 }
 
-/** Warp: bends the picked layer by its grid on the stage. Apply redraws the layer; Reset brings it back flat. */
+/** Warp: bends the picked layer by its grid on the stage. Reached from Crop. Apply redraws the layer; Reset brings it back flat. */
 function WarpPanel({ layer }: { layer: Layer }) {
   const grid = useMix((s) => s.warpGrid);
   const warped = wasWarped(layer);
@@ -970,6 +974,7 @@ function WarpPanel({ layer }: { layer: Layer }) {
           disabled={!grid && !warped}
           onClick={() => unwarpLayer(layer.id)}
         />
+        {!grid && <Chip icon={<Crop aria-hidden />} label="Crop" tip="Back to trimming layer (R)" onClick={() => setTool('crop')} />}
         <span className="pmm-spacer" />
         {/* Only Apply warps. Done leaves the layer as it is. */}
         {grid ? <Chip label="Cancel" tip="Leave without warping" act onClick={() => setTool(null)} /> : <Done />}
@@ -1626,10 +1631,10 @@ const TOOLS: { id: Tool; label: string; tip: string; icon: ReactNode; keys: stri
   { id: 'cut', label: 'Cut', tip: 'Cut out: keep part of layer', icon: <Scissors />, keys: 'C' },
   { id: 'adjust', label: 'Adjust', tip: 'Light, color and looks', icon: <SlidersHorizontal />, keys: 'A' },
   { id: 'combine', label: 'Blend', tip: 'Mix layer with those under it', icon: <Blend />, keys: 'B' },
-  { id: 'crop', label: 'Crop', tip: 'Trim picked layer', icon: <Crop />, keys: 'R' },
-  { id: 'warp', label: 'Warp', tip: 'Bend picked layer', icon: <Warp />, keys: 'W' },
+  { id: 'crop', label: 'Crop', tip: 'Trim or bend picked layer', icon: <Crop />, keys: 'R' },
 ];
-export const TOOL_KEYS: Record<string, Tool> = { ...Object.fromEntries(TOOLS.map((t) => [t.keys.toLowerCase(), t.id])), l: 'looks' };
+// Looks is a page of Adjust and Warp a button in Crop: neither has a place in the dock, both keep their key.
+export const TOOL_KEYS: Record<string, Tool> = { ...Object.fromEntries(TOOLS.map((t) => [t.keys.toLowerCase(), t.id])), l: 'looks', w: 'warp' };
 /** The extra tool of the desktop app while generative tools are on (Settings › Generative). */
 const GEN_TOOL: (typeof TOOLS)[number] = { id: 'gen', label: 'Generate', tip: 'Make picture or change layer with words', icon: <Sparkles />, keys: '' };
 
@@ -1949,9 +1954,9 @@ export function Bottom() {
       tip={t.tip}
       keys={t.keys}
       icon={t.icon}
-      active={tool === t.id || (t.id === 'adjust' && tool === 'looks')}
+      active={tool === t.id || (t.id === 'adjust' && tool === 'looks') || (t.id === 'crop' && tool === 'warp')}
       disabled={t.id === 'gen' ? false : !layer || (fixed && !backgroundTool(t.id))}
-      onClick={() => setTool(t.id === 'adjust' && tool === 'looks' ? 'looks' : t.id)}
+      onClick={() => setTool((t.id === 'adjust' && tool === 'looks') || (t.id === 'crop' && tool === 'warp') ? tool : t.id)}
     />
   ));
   const add = <DockGroup label="Add" tip="Add photo, text, shape, logo or background" icon={<Plus />} entries={addEntries()} />;

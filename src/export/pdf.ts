@@ -7,9 +7,89 @@ import { DEFAULT_SVG, type SvgOptions } from './svg';
 
 /**
  * The logo as a one-page vector PDF: the same picture the SVG export gives,
- * written by hand so nothing has to be downloaded to make it. One unit of the
- * canvas is one point on the page.
+ * written by hand so nothing has to be downloaded to make it. Left alone, the
+ * page is the frame and one unit of the canvas is one point; the page can also
+ * be a sheet of paper, with the logo at a chosen size on it or repeated over it.
  */
+
+/** The page: the logo's own frame, or a sheet of paper. */
+export type PdfPage = 'logo' | 'a4' | 'letter';
+
+export interface PdfOptions {
+  page: PdfPage;
+  /**
+   * How big the logo is. On its own page: times its size (1 = one canvas unit is one point).
+   * On paper: the share of the biggest size that fits the sheet (1 = as big as fits).
+   */
+  scale: number;
+  /** Repeat the logo. On paper, `across` of them fill the width and as many rows as fit; on its own page, `across` by `down`. */
+  tile: boolean;
+  across: number;
+  down: number;
+}
+
+export const DEFAULT_PDF: PdfOptions = { page: 'logo', scale: 1, tile: false, across: 3, down: 3 };
+
+/** Paper sizes in points, upright. */
+const PAPER: Record<Exclude<PdfPage, 'logo'>, { w: number; h: number }> = { a4: { w: 595.28, h: 841.89 }, letter: { w: 612, h: 792 } };
+/** Kept clear at the edges of a sheet: most printers cannot print there. 10 mm. */
+const PAPER_MARGIN = 28.35;
+/** The longest side a PDF page may have. */
+const MAX_SIDE = 14400;
+export const MAX_TILES = 12;
+
+export interface PdfLayout {
+  /** The page, in points. */
+  w: number;
+  h: number;
+  /** Points per canvas unit. */
+  k: number;
+  cols: number;
+  rows: number;
+  /** The top left corner of each copy, in points from the top left of the page. */
+  at: { x: number; y: number }[];
+}
+
+/** Where the logo goes on the page: once, or as a block of copies. `box` is the size of what is exported. */
+export function pdfLayout(box: { w: number; h: number }, options: Partial<PdfOptions> = {}): PdfLayout {
+  const o = { ...DEFAULT_PDF, ...options };
+  const count = (n: number): number => Math.max(1, Math.min(MAX_TILES, Math.round(n) || 1));
+  let w: number;
+  let h: number;
+  let k: number;
+  let cols = 1;
+  let rows = 1;
+  let x0 = 0;
+  let y0 = 0;
+  if (o.page === 'logo') {
+    if (o.tile) {
+      cols = count(o.across);
+      rows = count(o.down);
+    }
+    k = Math.max(0.01, o.scale);
+    k = Math.min(k, MAX_SIDE / (cols * box.w), MAX_SIDE / (rows * box.h));
+    w = cols * box.w * k;
+    h = rows * box.h * k;
+  } else {
+    // A sheet lies on its side for a logo that is wider than it is tall.
+    const paper = PAPER[o.page];
+    const wide = box.w > box.h * 1.05;
+    w = wide ? paper.h : paper.w;
+    h = wide ? paper.w : paper.h;
+    const roomW = w - PAPER_MARGIN * 2;
+    const roomH = h - PAPER_MARGIN * 2;
+    if (o.tile) {
+      cols = count(o.across);
+      k = Math.min(roomW / (cols * box.w), roomH / box.h);
+      rows = Math.max(1, Math.min(MAX_TILES * 2, Math.floor(roomH / (box.h * k) + 1e-9)));
+    } else k = Math.min(roomW / box.w, roomH / box.h) * Math.max(0.01, Math.min(1, o.scale));
+    x0 = (w - cols * box.w * k) / 2;
+    y0 = (h - rows * box.h * k) / 2;
+  }
+  const at: { x: number; y: number }[] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) at.push({ x: x0 + c * box.w * k, y: y0 + r * box.h * k });
+  return { w, h, k, cols, rows, at };
+}
 
 interface Rgba {
   r: number;
@@ -105,8 +185,8 @@ function pdfString(s: string): string {
   return `<${hex}>`;
 }
 
-/** Serialize the document to a PDF file. Takes the same options as the SVG export. */
-export function docToPdf(doc: Doc, options: Partial<SvgOptions> = {}): Uint8Array {
+/** Serialize the document to a PDF file. Takes the same options as the SVG export, and where the logo goes on the page. */
+export function docToPdf(doc: Doc, options: Partial<SvgOptions> = {}, layout: Partial<PdfOptions> = {}): Uint8Array {
   const o = { ...DEFAULT_SVG, ...options };
   let box = board(doc);
   if (o.crop === 'content') {
@@ -128,9 +208,13 @@ export function docToPdf(doc: Doc, options: Partial<SvgOptions> = {}): Uint8Arra
   };
   const forms: string[] = [];
 
+  const lay = pdfLayout(box, layout);
+  // The plain case: the page is the frame (at any size), and the logo is drawn straight onto it.
+  const whole = lay.at.length === 1 && Math.abs(lay.w - box.w * lay.k) < 1e-6 && Math.abs(lay.h - box.h * lay.k) < 1e-6;
   const page: string[] = [];
   // Canvas coordinates run down the page; PDF's run up.
-  page.push(`1 0 0 -1 ${fmt(-box.x, d)} ${fmt(box.y + box.h, d)} cm`);
+  if (whole) page.push(`${fmt(lay.k, 4)} 0 0 ${fmt(-lay.k, 4)} ${fmt(-box.x * lay.k, d)} ${fmt((box.y + box.h) * lay.k, d)} cm`);
+  else page.push(`1 0 0 -1 ${fmt(-box.x, d)} ${fmt(box.y + box.h, d)} cm`);
   if (o.background && doc.paper) {
     const c = parseColor(doc.paper);
     if (c) {
@@ -184,19 +268,23 @@ export function docToPdf(doc: Doc, options: Partial<SvgOptions> = {}): Uint8Arra
     }
   }
 
-  // Objects: 1 catalog, 2 pages, 3 page, 4 its drawing, 5 info, then the see-through settings and groups.
-  const W = fmt(box.w, 2);
-  const H = fmt(box.h, 2);
+  // Objects: 1 catalog, 2 pages, 3 page, 4 its drawing, 5 info, then the see-through settings and groups,
+  // and last, when the logo is placed on a bigger page, the logo itself (/L): drawn once, shown at each place.
+  const W = fmt(lay.w, 2);
+  const H = fmt(lay.h, 2);
   const stateAt = (i: number): number => 6 + i;
   const formAt = (i: number): number => 6 + states.length + i;
+  const logoAt = 6 + states.length + forms.length;
   const gsDict = states.length ? `/ExtGState << ${states.map((_, i) => `/G${i} ${stateAt(i)} 0 R`).join(' ')} >>` : '';
   const resources = [gsDict, forms.length ? `/XObject << ${forms.map((_, i) => `/X${i} ${formAt(i)} 0 R`).join(' ')} >>` : ''].filter(Boolean).join(' ');
   const stream = (dict: string, body: string): string => `<< ${dict}/Length ${body.length} >>\nstream\n${body}\nendstream`;
-  const content = page.join('\n');
+  const logo = page.join('\n');
+  // Each copy: its bottom left corner on the page (PDF counts up from the bottom), then the logo, which its box trims to the frame.
+  const content = whole ? logo : lay.at.map((p) => `q ${fmt(lay.k, 4)} 0 0 ${fmt(lay.k, 4)} ${fmt(p.x, 2)} ${fmt(lay.h - p.y - box.h * lay.k, 2)} cm /L Do Q`).join('\n');
   const objects: string[] = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << ${resources} >> /Contents 4 0 R >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << ${whole ? resources : `/XObject << /L ${logoAt} 0 R >>`} >> /Contents 4 0 R >>`,
     stream('', content),
     `<< /Title ${pdfString(doc.name)} /Creator ${pdfString('LogoCircle')} >>`,
     ...states,
@@ -207,6 +295,7 @@ export function docToPdf(doc: Doc, options: Partial<SvgOptions> = {}): Uint8Arra
         body,
       ),
     ),
+    ...(whole ? [] : [stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${fmt(box.w, d)} ${fmt(box.h, d)}] /Resources << ${resources} >> `, logo)]),
   ];
 
   let file = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';

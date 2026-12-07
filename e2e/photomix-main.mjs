@@ -227,6 +227,14 @@ async function addFromDock(page, name) {
 }
 
 async function tool(page, name) {
+  // Warp is a button in Crop.
+  if (name === 'Warp') {
+    if ((await page.evaluate(() => window.__pcm.mix().tool)) !== 'crop') await tool(page, 'Crop');
+    const warp = page.locator('.pmm-panel').getByRole('button', { name: 'Warp', exact: true });
+    if (page.__tag === 'phone') await warp.tap();
+    else await warp.click();
+    return settle(page, 400);
+  }
   const button = page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name });
   if (page.__tag === 'phone') {
     // On a phone the tool in hand has the bar's place: Done brings the bar back.
@@ -374,7 +382,7 @@ async function desktop(browser) {
 
   // The dock.
   const dock = await page.getByRole('toolbar', { name: 'Tools' }).locator('button.tool > span').allTextContents();
-  check(dock.join(',') === 'Move,Add,Fill,Cut,Adjust,Blend,Crop,Warp,More', `the dock reads ${dock.join(', ')}`);
+  check(dock.join(',') === 'Move,Add,Fill,Cut,Adjust,Blend,Crop,More', `the dock reads ${dock.join(', ')}`);
 
   // Standard has all three ways of moving, and keeps Cut to the essentials.
   await page.getByRole('button', { name: 'Move', exact: true }).hover();
@@ -983,7 +991,14 @@ async function desktop(browser) {
   for (let i = 0; i < 6 && (await state(page)).undo > undoAtCrop; i++) await page.keyboard.press('Control+z');
   check((await layerOf(page, 1)).w === whole.w && (await layerOf(page, 1)).src === whole.src, 'Undo takes the crops back too');
 
-  // --- Warp bends the picked layer ------------------------------------------------------------------------
+  // --- Warp bends the picked layer: a button in Crop ----------------------------------------------------------
+  await tool(page, 'Crop');
+  check((await page.locator('.pmm-panel').getByRole('button', { name: 'Warp', exact: true }).count()) === 1, 'Crop has a Warp button');
+  await tool(page, 'Warp');
+  check((await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop', exact: true }).getAttribute('aria-pressed')) === 'true', 'in Warp, Crop stays lit in the dock');
+  await page.locator('.pmm-panel').getByRole('button', { name: 'Crop', exact: true }).click();
+  await settle(page, 300);
+  check((await page.evaluate(() => window.__pcm.mix().tool)) === 'crop', 'Warp has a button back to Crop');
   await tool(page, 'Warp');
   check((await named()) === 'Warp' && (await line()) === 'WarpDrag points.', `Warp says only “${await line()}”`);
   const flat = await layerOf(page, 1);
@@ -1272,7 +1287,7 @@ async function phone(browser) {
   const vp = page.viewportSize();
   const dock = await page.locator('.pmm-dock').boundingBox();
   const tools = await allReachable(page, '.pmm-dock button.tool');
-  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 8 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
+  check(dock.x >= 0 && dock.x + dock.width <= vp.width && tools.count === 7 && tools.bad.length === 0, `all ${tools.count} tools fit across the phone`);
   const top = await page.locator('.pmm-top').boundingBox();
   check(top.x >= 0 && top.x + top.width <= vp.width, 'the top bars fit');
   await snap(page, 'phone-02-editor');
@@ -1374,6 +1389,38 @@ async function phone(browser) {
   const listBox = await page.getByRole('menu', { name: 'Add' }).boundingBox();
   check(listBox.x >= 0 && listBox.x + listBox.width <= vp.width, `the Add list is all on the screen (${Math.round(listBox.x)} to ${Math.round(listBox.x + listBox.width)} of ${vp.width})`);
   await snap(page, 'phone-08c-add-list');
+  // Whatever puts a list off the screen, it is brought back: here it is pushed off by hand.
+  const pushed = await page.evaluate(async () => {
+    const m = document.querySelector('[role=menu][aria-label=Add]');
+    m.style.marginLeft = '-260px';
+    const off = m.getBoundingClientRect().left;
+    window.dispatchEvent(new Event('resize'));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const r = m.getBoundingClientRect();
+    return { off, left: r.left, right: r.right };
+  });
+  check(
+    pushed.off < 0 && pushed.left >= 0 && pushed.right <= vp.width,
+    `a list pushed off the screen (to ${Math.round(pushed.off)}) comes back (${Math.round(pushed.left)} to ${Math.round(pushed.right)})`,
+  );
+  await page.touchscreen.tap(vp.width / 2, 200);
+  await settle(page);
+  // On the narrowest and on a wide phone, the first and the last list of the bar both fit.
+  for (const width of [320, 430]) {
+    await page.setViewportSize({ width, height: vp.height });
+    await settle(page, 300);
+    for (const name of ['Add', 'More']) {
+      await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name }).tap();
+      await settle(page, 300);
+      const b = await page.getByRole('menu', { name }).boundingBox();
+      check(b.x >= 0 && b.x + b.width <= width && b.y >= 0, `${width} wide: the ${name} list is all on the screen (${Math.round(b.x)} to ${Math.round(b.x + b.width)})`);
+      await page.touchscreen.tap(width / 2, 200);
+      await settle(page);
+    }
+  }
+  await page.setViewportSize(vp);
+  await settle(page, 300);
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Add' }).tap();
   await page.touchscreen.tap(vp.width / 2, 200);
   await settle(page);
 
@@ -1487,7 +1534,7 @@ async function roomy(browser) {
   const bar = page.locator('.pmm-bottom .pmm-panel');
 
   const names = await dock.locator('button.tool > span').allTextContents();
-  check(names.join(',') === 'Move,Pan,Select,Add,Fill,Cut,Adjust,Blend,Crop,Warp,More', `the dock has Move, Pan and Select each, and one Add: ${names.join(', ')}`);
+  check(names.join(',') === 'Move,Pan,Select,Add,Fill,Cut,Adjust,Blend,Crop,More', `the dock has Move, Pan and Select each, and one Add: ${names.join(', ')}`);
   const column = await side.boundingBox();
   const beachId = (await state(page)).doc.layers[0].id;
   const left = await layerPoint(page, beachId, 0, 0.5);

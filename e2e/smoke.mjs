@@ -6,7 +6,7 @@
 // Needs Playwright with Chromium available (`npm i -D playwright && npx playwright install chromium`).
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -2501,20 +2501,67 @@ async function exporting(browser, phone) {
   check((await sizes.count()) === 0 && (await png.getAttribute('aria-expanded')) === 'false', 'the image sizes are hidden until PNG is tapped');
   check((await panel.getByRole('button', { name: /Copy SVG code/ }).count()) === 0, 'Copy SVG code is no longer a button of its own');
 
-  // SVG and PDF download at once.
+  // SVG downloads at once.
   const [svgFile] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download SVG' }).click()]);
   check(svgFile.suggestedFilename() === 'my-first-logo.svg', `Download SVG saves the SVG (${svgFile.suggestedFilename()})`);
-  const [pdfFile] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'PDF', exact: true }).click()]);
-  const pdf = readFileSync(await pdfFile.path()).toString('latin1');
+
+  // PDF unfolds its own choices: the page, and one logo at a size or many of them.
+  const pdfButton = panel.getByRole('button', { name: 'PDF', exact: true });
+  const pages = panel.getByRole('radiogroup', { name: 'Page size' });
+  check((await pages.count()) === 0 && (await pdfButton.getAttribute('aria-expanded')) === 'false', 'the PDF choices are hidden until PDF is tapped');
+  await pdfButton.click();
+  const savePdf = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download PDF' }).click()]);
+    return { name: file.suggestedFilename(), text: readFileSync(await file.path()).toString('latin1'), path: await file.path() };
+  };
+  const note = () => panel.getByTestId('pdf-note').textContent();
+  const sheet = panel.getByTestId('pdf-page');
+  check((await pages.count()) === 1 && (await sheet.getAttribute('data-count')) === '1', 'tapping PDF shows them, and the preview becomes the page');
+  let pdf = await savePdf();
+  check(pdf.name === 'my-first-logo.pdf' && pdf.text.startsWith('%PDF-') && pdf.text.trimEnd().endsWith('%%EOF'), `Download PDF saves a PDF file (${pdf.name}, ${pdf.text.length} bytes)`);
+  check(pdf.text.includes('/MediaBox [0 0 1024 1024]') && / rg\n/.test(pdf.text) && / c\n/.test(pdf.text), 'left alone: a page the size of the frame, the shapes as colored curves');
+  // Scale: on the logo's own page it sizes the page.
+  const setSlider = async (name, to) => {
+    const input = panel.getByRole('slider', { name });
+    await input.focus();
+    for (let i = 0; i < 80 && Number(await input.getAttribute('aria-valuenow')) !== to; i++)
+      await page.keyboard.press(Number(await input.getAttribute('aria-valuenow')) < to ? 'ArrowRight' : 'ArrowLeft');
+  };
+  await setSlider('PDF scale', 50);
+  pdf = await savePdf();
+  check(pdf.text.includes('/MediaBox [0 0 512 512]'), `Scale 50% halves the page (${await note()})`);
+  // On paper, the logo is as big as fits; Tile repeats it over the sheet.
+  await pages.getByRole('radio', { name: 'A4' }).click();
+  pdf = await savePdf();
+  check(pdf.text.includes('/MediaBox [0 0 595.28 841.89]') && (pdf.text.match(/\/L Do/g) ?? []).length === 1, `A4: one logo on the sheet (${await note()})`);
+  await panel.getByRole('radiogroup', { name: 'One logo or many' }).getByRole('radio', { name: 'Tile' }).click();
+  check((await panel.getByRole('slider', { name: 'PDF scale' }).count()) === 0 && (await panel.getByRole('slider', { name: 'Logos down' }).count()) === 0, 'Tile on paper asks only how many across');
+  await setSlider('Logos across', 4);
+  const shown = Number(await sheet.getAttribute('data-count'));
+  pdf = await savePdf();
+  const drawn = (pdf.text.match(/\/L Do/g) ?? []).length;
   check(
-    pdfFile.suggestedFilename() === 'my-first-logo.pdf' && pdf.startsWith('%PDF-') && pdf.trimEnd().endsWith('%%EOF'),
-    `PDF saves a PDF file (${pdfFile.suggestedFilename()}, ${pdf.length} bytes)`,
+    shown === 20 && drawn === shown && (pdf.text.match(/ rg\n/g) ?? []).length === (await page.evaluate(() => window.__lc.doc().shapes.filter((x) => !x.hidden).length)),
+    `Tile, 4 across: ${drawn} logos on the sheet, as the preview shows, the logo itself stored once (${await note()})`,
   );
-  check(pdf.includes('/MediaBox [0 0 1024 1024]') && / rg\n/.test(pdf) && / c\n/.test(pdf), 'with a page the size of the frame and the shapes as colored curves');
+  copyFileSync(pdf.path, join(shots, `export-tiled-${phone ? 'phone' : 'desktop'}.pdf`));
+  await page.screenshot({ path: join(shots, `export-pdf-${phone ? 'phone' : 'desktop'}.png`) });
+  const fits = await page.evaluate(() => {
+    const d = document.querySelector('[role=dialog][aria-label=Export], [role=dialog]');
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Download PDF').getBoundingClientRect();
+    return b.left >= 0 && b.right <= window.innerWidth && !!d;
+  });
+  check(fits, 'the PDF choices fit the panel');
+  // On the logo's own page, tiles are so many across and down.
+  await pages.getByRole('radio', { name: 'Logo size' }).click();
+  await setSlider('Logos across', 3);
+  await setSlider('Logos down', 2);
+  pdf = await savePdf();
+  check(pdf.text.includes('/MediaBox [0 0 1536 1024]') && (pdf.text.match(/\/L Do/g) ?? []).length === 6, `Logo size, 3 across and 2 down at 50%: a page of exactly six (${await note()})`);
 
   // PNG unfolds its own choices, and folds them again.
   await png.click();
-  check((await sizes.count()) === 1 && (await png.getAttribute('aria-expanded')) === 'true', 'tapping PNG shows the image sizes');
+  check((await sizes.count()) === 1 && (await png.getAttribute('aria-expanded')) === 'true' && (await pages.count()) === 0, 'tapping PNG shows the image sizes, and folds the PDF choices');
   await sizes.getByRole('radio', { name: '512' }).click();
   const [pngFile] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download PNG' }).click()]);
   const bytes = readFileSync(await pngFile.path());

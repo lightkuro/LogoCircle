@@ -11,6 +11,7 @@ import { CrashGuard } from './ui/CrashGuard';
 import { BLANK_FLAG, reloadWith } from './ui/crashFlags';
 import { reloadOnStaleChunk } from './ui/staleChunk';
 import { settleAfterKeyboard } from './ui/keyboardSettle';
+import { keepMenusOnScreen } from './ui/onScreen';
 
 // Reached at an address that is not LogoCircle's own: go there instead of starting up here.
 const leaving = leaveIfMisplaced('logo');
@@ -22,6 +23,7 @@ if (!leaving && !onMixSite() && import.meta.env.PROD && 'serviceWorker' in navig
 
 reloadOnStaleChunk('lc.reloaded');
 settleAfterKeyboard();
+keepMenusOnScreen();
 
 // A small handle for end-to-end tests and for poking at a document from the console.
 (window as unknown as { __lc: unknown }).__lc = {

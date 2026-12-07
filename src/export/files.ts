@@ -1,5 +1,5 @@
 import type { Doc } from '@/model/types';
-import { docToPdf } from './pdf';
+import { docToPdf, type PdfOptions } from './pdf';
 import { docToSvg, type SvgOptions } from './svg';
 
 export function fileBase(doc: Doc): string {
@@ -26,9 +26,9 @@ export function svgBlob(doc: Doc, options: Partial<SvgOptions>): Blob {
   return new Blob([docToSvg(doc, options)], { type: 'image/svg+xml' });
 }
 
-export function pdfBlob(doc: Doc, options: Partial<SvgOptions>): Blob {
+export function pdfBlob(doc: Doc, options: Partial<SvgOptions>, layout: Partial<PdfOptions> = {}): Blob {
   // a fresh buffer, so the blob does not hold on to a larger one
-  return new Blob([docToPdf(doc, options).slice().buffer], { type: 'application/pdf' });
+  return new Blob([docToPdf(doc, options, layout).slice().buffer], { type: 'application/pdf' });
 }
 
 /** Rasterize the logo. `size` is the pixel width. */

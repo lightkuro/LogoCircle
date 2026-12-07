@@ -175,6 +175,7 @@ export type Guide = EllipseGuide | RectGuide | LineGuide | PolyGuide | CurveGuid
 export type GuideType = Guide['type'];
 
 export interface TextInfo {
+  /** What was typed. More than one line when it has line breaks. */
   value: string;
   fontId: string;
   size: number;
@@ -186,6 +187,12 @@ export interface TextInfo {
   features?: string[];
   /** A border around the letters (absent: none). */
   border?: Border;
+  /** Lines break to stay within this width, measured before `m` (absent: only where typed). */
+  wrap?: number;
+  /** How lines line up, and which point of the text stays put when it is retyped (absent: left). */
+  align?: 'left' | 'center' | 'right';
+  /** Line height as a multiple of the size (absent: 1.15). */
+  leading?: number;
   /** Maps the freshly laid-out word to where it sits on the canvas. */
   m: Mat;
   /** Still exactly as typed (no letter moved, cut or recolored)? Then it can be retyped. */

@@ -1,6 +1,6 @@
 import { CircleDashed, Group as GroupIcon, Image as ImageIcon, Info, Layers2, Type, X } from 'lucide-react';
 import { useDoc } from '@/store/doc';
-import { useUi } from '@/store/ui';
+import { leaveSingle, useUi } from '@/store/ui';
 import { useIsPhone, useIsTouch } from '@/store/settings';
 import { describeSelection, type Described, type SelectionKind } from './describe';
 import { useHint } from './ContextBar';
@@ -30,7 +30,7 @@ function useMode(): ModeBadge | null {
     case 'points':
       return { label: 'Move points', hint: 'Drag corners and points', stop: 'Back to normal moving', end: back };
     case 'single':
-      return { label: 'One at a time', hint: `${tap} pieces to add or take away`, stop: 'Back to normal selecting', end: back };
+      return { label: 'One at a time', hint: `${tap} pieces to add or take away`, stop: 'Back to normal selecting', end: () => leaveSingle(true) };
     case 'box':
       return { label: 'Box select', hint: 'Drag around items to select', stop: 'Back to normal selecting', end: back };
     case 'lasso':

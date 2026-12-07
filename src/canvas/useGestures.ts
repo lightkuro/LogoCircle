@@ -1,9 +1,9 @@
 import { buzz, settings } from '@/store/settings';
 import { useEffect, type RefObject } from 'react';
-import { polygonToPath, translate, windingOfPolygon, type BBox, type Mat, type Pt, type Ring } from '@/geom';
+import { polygonToPath, scale, translate, windingOfPolygon, type BBox, type Mat, type Pt, type Ring } from '@/geom';
 import { faceAt, type Arrangement } from '@/engine';
 import { commit, getDoc } from '@/store/doc';
-import { selectionKey, ui, useUi } from '@/store/ui';
+import { leaveSingle, selectionKey, ui, useUi } from '@/store/ui';
 import { board } from '@/model/doc';
 import { paintFaces, visibleGuides } from '@/model/paint';
 import { followSet, syncLinks } from '@/model/link';
@@ -15,7 +15,7 @@ import { moveWarpPoint } from '@/geom/warp';
 import { openCanvasMenu } from '@/ui/menus';
 import { useDrag } from './drag';
 import { hitItems } from './hit';
-import { boardFrame, boxHandleDir, boxHandleMatrix, boxHandles, placeHandles, resizeBoard, rotateMatrix, selectionFrame, singleGuide, type BoxHandle, type Frame, type Handle } from './frame';
+import { boardFrame, boxHandleDir, boxHandleMatrix, boxHandles, placeHandles, resizeBoard, rotateMatrix, selectionFrame, singleGuide, smallPx, type BoxHandle, type Frame, type Handle } from './frame';
 import { snapMove, snapPoint, snapTangent, snapSticky, stickyPoint } from './snapping';
 import { toDoc, toScreen, zoomAt } from './view';
 import { resizeCursor, ROTATE_CURSOR } from '@/ui/cursors';
@@ -69,12 +69,16 @@ type Gesture =
   | { kind: 'board'; at: BoxHandle | 'move'; from: Rect; startDoc: Pt; now: Rect }
   /** Dragging one of Warp's grid points; `next` waits for the next frame to be shown. */
   | { kind: 'warp'; index: number; startDoc: Pt; grid0: Pt[]; next: Pt[] | null; raf: number }
-  | { kind: 'pinch'; dist: number; mid: Pt; view: { x: number; y: number; k: number } };
+  | { kind: 'pinch'; dist: number; mid: Pt; view: { x: number; y: number; k: number } }
+  /** Two fingers on the selection: it grows and shrinks about its middle. */
+  | { kind: 'pinchSel'; dist: number; c: Pt; ids: Set<string>; mat: Mat };
 
 const TOUCH_SLOP = 8;
 const MOUSE_SLOP = 3;
 const HOLD_MS = 520;
 const DOUBLE_MS = 340;
+/** Fingers are slower than a mouse button. */
+const DOUBLE_TOUCH_MS = 460;
 
 /** Shared with the faces layer: the arrangement the Color tool is painting on. */
 export const arrangementRef: { current: Arrangement | null } = { current: null };
@@ -242,6 +246,31 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
       return best;
     };
 
+    /**
+     * Two fingers on the selection resize it instead of zooming the view:
+     * when the first finger was already on it, or the fingers are either side of it.
+     */
+    const pinchSelection = (a: Pt, b: Pt): { c: Pt; ids: Set<string> } | null => {
+      const s = ui();
+      if (s.tool !== 'arrange' || !s.selection.length || s.warp || s.frameEdit || s.selectMode === 'pan') return null;
+      const doc = getDoc();
+      const movable = s.selection.filter((id) => !doc.refs.find((r) => r.id === id)?.locked);
+      const f = movable.length ? selectionFrame(doc, movable, s.selRot) : null;
+      if (!f) return null;
+      const pad = 28 / s.view.k;
+      const inside = (p: Pt): boolean => {
+        const d = toDoc(s.view, p);
+        const c = Math.cos(-f.rot);
+        const sn = Math.sin(-f.rot);
+        const lx = (d.x - f.cx) * c - (d.y - f.cy) * sn;
+        const ly = (d.x - f.cx) * sn + (d.y - f.cy) * c;
+        return Math.abs(lx) <= f.w / 2 + pad && Math.abs(ly) <= f.h / 2 + pad;
+      };
+      const held = g.kind === 'move' || g.kind === 'box' || (g.kind === 'press' && (!!g.handle || g.hits.some((id) => s.selection.includes(id))));
+      if (!held && !inside({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }) && !(inside(a) && inside(b))) return null;
+      return { c: { x: f.cx, y: f.cy }, ids: followSet(doc, movable) };
+    };
+
     const paintAt = (faces: Set<number>, d: Pt): boolean => {
       const arr = arrangementRef.current;
       if (!arr) return false;
@@ -277,9 +306,14 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
       }
 
       if (pointers.size === 2) {
-        // A second finger always means pan/zoom; whatever one finger started is undone.
-        cancel();
+        // A second finger means pan/zoom, or resizing the selection when the fingers are on it; whatever one finger started is undone.
         const [a, b] = [...pointers.values()] as [Pt, Pt];
+        const on = pinchSelection(a, b);
+        cancel();
+        if (on) {
+          g = { kind: 'pinchSel', dist: Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)), c: on.c, ids: on.ids, mat: translate(0, 0) };
+          return;
+        }
         g = {
           kind: 'pinch',
           dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
@@ -414,8 +448,9 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
           const sn = Math.sin(-f.rot);
           const lx = (press.startDoc.x - f.cx) * c - (press.startDoc.y - f.cy) * sn;
           const ly = (press.startDoc.x - f.cx) * sn + (press.startDoc.y - f.cy) * c;
-          // "Move": a small thing can be grabbed a little way outside its box too.
-          const pad = s.moveOnly === selectionKey(s.selection) ? (press.touch ? 24 : 14) / s.view.k : 0;
+          // "Move", or a thing too small on screen for resize dots: it can be grabbed a little way outside its box too.
+          const tiny = Math.max(f.w, f.h) * s.view.k < smallPx();
+          const pad = tiny || s.moveOnly === selectionKey(s.selection) ? (press.touch ? 24 : 14) / s.view.k : 0;
           if (Math.abs(lx) <= f.w / 2 + pad && Math.abs(ly) <= f.h / 2 + pad) hit = s.selection[0];
         }
       }
@@ -503,6 +538,17 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
         const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         const zoomed = zoomAt(g.view, g.mid, dist / g.dist);
         useUi.setState({ view: { k: zoomed.k, x: zoomed.x + (mid.x - g.mid.x), y: zoomed.y + (mid.y - g.mid.y) } });
+        return;
+      }
+
+      if (g.kind === 'pinchSel') {
+        pointers.set(e.pointerId, p);
+        if (pointers.size < 2) return;
+        const [a, b] = [...pointers.values()] as [Pt, Pt];
+        const k = Math.max(0.05, Math.min(40, Math.hypot(a.x - b.x, a.y - b.y) / g.dist));
+        g.mat = scale(k, k, g.c.x, g.c.y);
+        const doc = getDoc();
+        drag().set({ ids: g.ids, mat: g.mat, shapeRings: previewLinked(doc, transformItems(doc, g.ids, g.mat), g.ids) });
         return;
       }
 
@@ -663,7 +709,9 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
       // One at a time: every tap adds a piece or takes it away again, as Shift-click does.
       const single = s.selectMode === 'single' && !press.fromColor;
       if (!hits.length) {
-        if (!press.shift && !single) useUi.setState({ selection: [] });
+        // A tap on nothing lets go of the selection; in One at a time it also ends that way of selecting.
+        if (single) leaveSingle();
+        else if (!press.shift) useUi.setState({ selection: [] });
         lastTap = { p: press.start, id: null, t: now };
         return;
       }
@@ -682,7 +730,7 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
         const group = expandToGroup(doc, top);
         // A quick second tap on a word opens it for retyping.
         const word = doc.shapes.find((x) => x.id === top)?.group;
-        if (now - lastTap.t < DOUBLE_MS && word && doc.groups[word]?.text?.pristine) {
+        if (now - lastTap.t < (press.touch ? DOUBLE_TOUCH_MS : DOUBLE_MS) && word && doc.groups[word]?.text?.pristine) {
           useUi.setState({ selection: group, sheet: 'text', textTarget: word });
           lastTap = { p: press.start, id: null, t: 0 };
           return;
@@ -733,6 +781,14 @@ export function useGestures(ref: RefObject<SVGSVGElement | null>): void {
       if (g.kind === 'pinch') {
         // Wait for every finger to lift before listening again.
         g = pointers.size ? { kind: 'ignore' } : { kind: 'none' };
+        return;
+      }
+      if (g.kind === 'pinchSel') {
+        // The first finger to lift settles the new size.
+        const cur = g;
+        g = pointers.size ? { kind: 'ignore' } : { kind: 'none' };
+        drag().reset();
+        transformSelectionOf(cur.ids, cur.mat);
         return;
       }
       if (g.kind === 'ignore') {

@@ -1940,7 +1940,17 @@ async function mirrorAndPicking(browser) {
     const label = await page.locator('.status-pill').textContent();
     check(label?.includes('One at a time') && label.includes('2 outlines'), `the label at the top names the mode and counts what is selected (${label})`);
     check((await tap(circle.cx + circle.rx, circle.cy)) === 1, 'tapping a selected piece takes it away again');
-    check((await tap(cx, cy + 400)) === 1, 'a tap on empty canvas keeps the selection');
+    // Clear, in the bar at the bottom, starts over without reaching for the top of the screen.
+    await tap(square.cx + square.w / 2, square.cy);
+    const clear = page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Clear', exact: true });
+    const cb = await clear.boundingBox();
+    check(cb && cb.y > page.viewportSize().height * 0.6, 'one at a time has a Clear button in the bar at the bottom');
+    await clear.click();
+    await page.waitForTimeout(100);
+    check((await state(page)).selection === 0 && (await page.evaluate(() => window.__lc.ui().selectMode)) === 'single', 'Clear lets go of everything and keeps picking one at a time');
+    check((await tap(circle.cx + circle.rx, circle.cy)) === 1, 'the next tap selects again');
+    // A tap on nothing ends it: nothing selected, back to the way of selecting from before.
+    check((await tap(cx, cy + 400)) === 0 && (await page.evaluate(() => window.__lc.ui().selectMode)) === 'move', 'a tap on empty canvas ends one at a time and goes back to moving');
     check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
     await ctx.close();
   }
@@ -2189,6 +2199,342 @@ async function textDesktop(browser) {
   await ctx.close();
 }
 
+/** Dots that would crowd a small thing step aside: the add-point dots first, then the side dots, then all resizing. */
+async function smallHandles(browser) {
+  console.log('\nSmall on screen: fewer dots, then only moving and turning');
+  for (const phone of [false, true]) {
+    const { ctx, page, errors } = await fresh(browser, phone);
+    await add(page, phone, 'Triangle');
+    if (!phone) await page.mouse.move(700, 120);
+    const size = await page.evaluate(() => {
+      const p = window.__lc.doc().guides[0].pts;
+      const xs = p.map((q) => q.x);
+      const ys = p.map((q) => q.y);
+      const side = Math.min(...p.map((q, i) => Math.hypot(p[(i + 1) % p.length].x - q.x, p[(i + 1) % p.length].y - q.y)));
+      return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), side, cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2 };
+    });
+    // Show the triangle `px` wide on screen, in the middle of the view.
+    const show = async (px) => {
+      await page.evaluate(
+        ([k, cx, cy]) => {
+          const st = window.__lc.ui().stage;
+          window.__lc.ui().set({ view: { k, x: st.w / 2 - cx * k, y: st.h / 2 - cy * k } });
+        },
+        [px / size.w, size.cx, size.cy],
+      );
+      await page.waitForTimeout(120);
+      return {
+        mid: await page.locator('.handle-mid').count(),
+        box: await page.locator('.handle-box').count(),
+        rot: await page.locator('.handle-rot').count(),
+        pt: await page.locator('.handle-pt').count(),
+      };
+    };
+    const where = phone ? 'phone' : 'desktop';
+    const big = await show(260);
+    check(big.mid > 0 && big.box === 8, `${where}: a big triangle has its add-point dots and all eight resize dots`);
+    // sides shorter than 96px on screen lose the dot in their middle; the box loses its side dots under 96px too
+    const mid = await show((80 * size.w) / size.side);
+    check(mid.mid === 0 && mid.box === 4, `${where}: smaller, the add-point dots and the side dots go (${mid.mid} and ${mid.box} left)`);
+    const tiny = await show(phone ? 40 : 24);
+    check(tiny.box === 0 && tiny.pt === 0 && tiny.rot === 1, `${where}: too small to resize by its dots, it only moves and turns`);
+    // ...and it still moves when dragged, a little outside its box too
+    const before = await page.evaluate(() => window.__lc.doc().guides[0].pts[0]);
+    const c = await toScreen(page, size.cx, size.cy);
+    const edge = c.x + (phone ? 40 : 24) / 2 + 6;
+    if (phone) {
+      const cdp = await ctx.newCDPSession(page);
+      const touchEv = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, id) => ({ x: p[0], y: p[1], id })) });
+      await touchEv('touchStart', [[edge, c.y]]);
+      for (let i = 1; i <= 5; i++) await touchEv('touchMove', [[edge + i * 10, c.y]]);
+      await touchEv('touchEnd', []);
+    } else {
+      await page.mouse.move(edge, c.y);
+      await page.mouse.down();
+      await page.mouse.move(edge + 50, c.y, { steps: 5 });
+      await page.mouse.up();
+    }
+    await page.waitForTimeout(150);
+    const after = await page.evaluate(() => window.__lc.doc().guides[0].pts[0]);
+    check(after.x > before.x + 10 && (await state(page)).selection === 1, `${where}: and can be dragged from just outside its box`);
+    const again = await show(260);
+    check(again.box === 8, `${where}: zooming in brings the dots back`);
+    check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
+    await ctx.close();
+  }
+}
+
+/** Longer text, lines and fitting; and on a phone: double tap to retype, a word picked by its box, colors kept, pinch to resize. */
+async function textLines(browser) {
+  console.log('\nLonger text: fits the canvas, wraps, lines up; double tap, color and pinch on a phone');
+  const texts = (page) => page.evaluate(() => Object.values(window.__lc.doc().groups).map((g) => g.text));
+  const box = (page) => page.evaluate(() => window.__lc.box());
+  const field = (page) => page.getByRole('textbox', { name: 'Text', exact: true });
+  {
+    const { ctx, page, errors } = await fresh(browser, false);
+    const btn = (name) => page.getByRole('button', { name, exact: true });
+    const off = async () => {
+      const v = page.viewportSize();
+      await page.mouse.click(v.width - 120, 160);
+      await page.waitForTimeout(500);
+    };
+    // A line a little too long is made smaller, not broken.
+    await btn('Text').click();
+    await page.waitForTimeout(400);
+    await field(page).fill('Hello Worlds');
+    await page.waitForTimeout(700);
+    const shown = Number(await page.getByRole('slider', { name: 'Size' }).getAttribute('aria-valuenow'));
+    await off();
+    let t = (await texts(page))[0];
+    let b = await box(page);
+    check(t.size < 220 && t.size > 130 && !t.value.includes('\n'), `a line a little too wide is made smaller to fit (size ${t.size})`);
+    check(b.x >= 0 && b.x + b.w <= 1024 && Math.abs(b.x + b.w / 2 - 512) < 12, `and lands inside the canvas (${Math.round(b.x)} to ${Math.round(b.x + b.w)})`);
+    check(shown === t.size, `the Size slider shows the size it came out at (${shown})`);
+    await page.keyboard.press('Control+z');
+
+    // Much longer text breaks into lines, all inside the canvas; the preview is cut off rather than shrunk.
+    const long = 'The quick brown fox jumps over the lazy dog and then keeps on running far away';
+    await btn('Text').click();
+    await page.waitForTimeout(400);
+    await field(page).fill(long);
+    await page.waitForTimeout(900);
+    check((await field(page).inputValue()) === long, 'text longer than 40 letters can be typed');
+    const pv = await page.locator('.tx-preview').evaluate((el) => {
+      const svg = el.querySelector('svg').getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return { lines: Number(el.dataset.lines), cut: svg.height > r.height, line: svg.height / Number(el.dataset.lines), box: r.height };
+    });
+    check(pv.lines > 2 && pv.cut && pv.line > pv.box * 0.3, `the preview keeps its letters big and is cut off (${pv.lines} lines, ${Math.round(pv.line)}px each in a ${Math.round(pv.box)}px box)`);
+    check((await page.getByRole('button', { name: 'Center', exact: true }).getAttribute('aria-pressed')) === 'true', 'with more than one line, the ways to line them up show');
+    await page.screenshot({ path: join(shots, 'text-lines-desktop.png') });
+    await off();
+    t = (await texts(page))[0];
+    b = await box(page);
+    check(t.wrap > 0 && t.value === long, 'long text wraps');
+    check(b.x >= 0 && b.y >= 0 && b.x + b.w <= 1024 && b.y + b.h <= 1024 && b.h > t.size * 2, `into lines that all fit the canvas (${Math.round(b.w)} by ${Math.round(b.h)} at size ${t.size})`);
+
+    // Retyping it: lines up another way without jumping, and Wrap off puts it on one line.
+    const id = await page.evaluate(() => Object.keys(window.__lc.doc().groups)[0]);
+    await page.evaluate((g) => window.__lc.ui().set({ sheet: 'text', textTarget: g }), id);
+    await page.waitForTimeout(500);
+    check((await btn('Fit canvas').count()) === 0 && (await btn('Wrap').getAttribute('aria-pressed')) === 'true', 'a word being retyped keeps Wrap, and no longer fits itself to the canvas');
+    await btn('Left').click();
+    await page.waitForTimeout(500);
+    await off();
+    const b2 = await box(page);
+    t = (await texts(page))[0];
+    check(t.align === 'left' && Math.abs(b2.x - b.x) < 1.5 && Math.abs(b2.w - b.w) < 1.5, `lined up from the left, the block stays where it was (${Math.round(b.x)} → ${Math.round(b2.x)})`);
+    await page.evaluate((g) => window.__lc.ui().set({ sheet: 'text', textTarget: g }), id);
+    await page.waitForTimeout(500);
+    await btn('Wrap').click();
+    await page.waitForTimeout(500);
+    await off();
+    const b3 = await box(page);
+    t = (await texts(page))[0];
+    check(t.wrap === undefined && b3.h < b.h / 2 && b3.w > 1024, 'Wrap off: one long line again');
+    await page.keyboard.press('Control+z');
+
+    // Lines typed with Shift+Enter stay lines; Enter adds the text.
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.__lc.ui().set({ selection: [] }));
+    await btn('Text').click();
+    await page.waitForTimeout(400);
+    await field(page).click();
+    await page.keyboard.type('Logo');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('Circle');
+    await page.waitForTimeout(600);
+    await page.getByRole('slider', { name: 'Line spacing' }).focus();
+    for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowLeft');
+    await field(page).click();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(700);
+    const all = await texts(page);
+    const two = all.find((x) => x.value === 'Logo\nCircle');
+    check(!!two && (await page.evaluate(() => window.__lc.ui().sheet)) === null, 'Shift+Enter starts a new line, Enter adds the text');
+    check(two && Math.abs(two.leading - 1.05) < 0.001, `line spacing is kept with the text (${two?.leading})`);
+    check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, errors } = await fresh(browser, true);
+    const cdp = await ctx.newCDPSession(page);
+    const touchEv = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, id) => ({ x: p[0], y: p[1], id })) });
+    const tap = async (x, y) => {
+      await touchEv('touchStart', [[x, y]]);
+      await touchEv('touchEnd', []);
+    };
+    const ui = () => page.evaluate(() => ({ sel: window.__lc.ui().selection.length, sheet: window.__lc.ui().sheet, tool: window.__lc.ui().tool }));
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    await page.waitForTimeout(500);
+    await field(page).fill('I I');
+    await page.waitForTimeout(500);
+    // the Size page stands higher, so its rows are in view
+    await page.getByRole('radio', { name: 'Size' }).click();
+    await page.waitForTimeout(500);
+    const wrapBtn = await page.getByRole('button', { name: 'Wrap', exact: true }).boundingBox();
+    check(wrapBtn && wrapBtn.y + wrapBtn.height <= page.viewportSize().height, 'on a phone, Fit canvas and Wrap show without scrolling');
+    await page.screenshot({ path: join(shots, 'phone-text-size.png') });
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.waitForTimeout(900);
+    const n = (await state(page)).shapes;
+    // Tap away, then tap the gap between the words: the word is picked by its box.
+    await tap(40, 150);
+    await page.waitForTimeout(100);
+    check((await ui()).sel === 0, 'a tap on the empty canvas lets go of the word');
+    // "I I": the middle of the word's box is the space between its two letters
+    const bb = await box(page);
+    const free = await toScreen(page, bb.x + bb.w / 2, bb.y + bb.h / 2);
+    {
+      await tap(free.x, free.y);
+      await page.waitForTimeout(150);
+      check((await ui()).sel === n, 'a tap between the letters picks the word');
+      await tap(40, 150);
+      await page.waitForTimeout(100);
+      // Double tap opens the word for retyping, from nothing selected.
+      await tap(free.x, free.y);
+      await page.waitForTimeout(260);
+      await tap(free.x, free.y);
+      await page.waitForTimeout(500);
+      check((await ui()).sheet === 'text' && (await field(page).inputValue()) === 'I I', 'a double tap on a word opens it for retyping, selected or not');
+      await page.getByRole('dialog', { name: 'Edit text' }).getByRole('button', { name: 'Close' }).click();
+      await page.waitForTimeout(500);
+    }
+    // A color tapped with the word selected colors it and keeps it selected, also when it is that color already.
+    await page.evaluate(() => window.__lc.ui().set({ selection: window.__lc.doc().shapes.map((s) => s.id), tool: 'arrange' }));
+    const swatch = (i) => page.getByRole('button', { name: `Color ${i}`, exact: true });
+    await swatch(2).click();
+    await page.waitForTimeout(150);
+    let fills = await page.evaluate(() => [...new Set(window.__lc.doc().shapes.map((s) => s.fill))]);
+    check(fills.length === 1 && fills[0] === 1 && (await ui()).sel === n, 'tapping a color with a word selected colors the word');
+    await swatch(2).click();
+    await page.waitForTimeout(150);
+    const u = await ui();
+    check(u.sel === n && u.tool === 'arrange', 'tapping the color it already has keeps the word selected');
+    // Retyping keeps the new color.
+    const gid = await page.evaluate(() => Object.keys(window.__lc.doc().groups)[0]);
+    await page.evaluate((g) => window.__lc.ui().set({ sheet: 'text', textTarget: g }), gid);
+    await page.waitForTimeout(500);
+    await field(page).fill('I I I');
+    await page.waitForTimeout(500);
+    await page.getByRole('button', { name: 'Update', exact: true }).click();
+    await page.waitForTimeout(800);
+    fills = await page.evaluate(() => [...new Set(window.__lc.doc().shapes.map((s) => s.fill))]);
+    const tx = (await texts(page))[0];
+    check(fills.length === 1 && fills[0] === 1 && tx.fill === 1 && tx.value === 'I I I', 'a recolored word keeps its color when retyped');
+
+    // Pinching on the selected word resizes it; the view stays as it is.
+    const b0 = await box(page);
+    const k0 = await page.evaluate(() => window.__lc.ui().view.k);
+    const c = await toScreen(page, b0.x + b0.w / 2, b0.y + b0.h / 2);
+    await touchEv('touchStart', [[c.x - 30, c.y]]);
+    await touchEv('touchStart', [
+      [c.x - 30, c.y],
+      [c.x + 30, c.y],
+    ]);
+    for (let i = 1; i <= 5; i++)
+      await touchEv('touchMove', [
+        [c.x - 30 + i * 3, c.y],
+        [c.x + 30 - i * 3, c.y],
+      ]);
+    await touchEv('touchEnd', []);
+    await page.waitForTimeout(200);
+    const b1 = await box(page);
+    const k1 = await page.evaluate(() => window.__lc.ui().view.k);
+    check(
+      Math.abs(b1.w / b0.w - 0.5) < 0.03 && Math.abs(b1.x + b1.w / 2 - (b0.x + b0.w / 2)) < 1,
+      `pinching on the selection makes it smaller about its middle (${Math.round(b0.w)} → ${Math.round(b1.w)})`,
+    );
+    check(Math.abs(k1 - k0) < 1e-6, 'and leaves the view alone');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.waitForTimeout(150);
+    const b2 = await box(page);
+    check(Math.abs(b2.w - b0.w) < 0.5, 'as one undo step');
+    // With nothing selected, the same pinch zooms the view.
+    await page.evaluate(() => window.__lc.ui().set({ selection: [] }));
+    await touchEv('touchStart', [[c.x - 30, c.y]]);
+    await touchEv('touchStart', [
+      [c.x - 30, c.y],
+      [c.x + 30, c.y],
+    ]);
+    await touchEv('touchMove', [
+      [c.x - 60, c.y],
+      [c.x + 60, c.y],
+    ]);
+    await touchEv('touchEnd', []);
+    await page.waitForTimeout(150);
+    const k2 = await page.evaluate(() => window.__lc.ui().view.k);
+    const b3 = await box(page);
+    check(k2 > k0 * 1.5 && Math.abs(b3.w - b0.w) < 0.5, 'with nothing selected, a pinch zooms the view');
+    check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
+    await ctx.close();
+  }
+}
+
+async function exporting(browser, phone) {
+  console.log(`\nExport panel (${phone ? 'phone' : 'desktop'})`);
+  const { ctx, page, errors } = await fresh(browser, phone, { starter: true });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await page.waitForFunction(() => window.__lc.doc().shapes.length >= 3, null, { timeout: 15000 }).catch(() => {});
+  await page.evaluate(() => window.__lc.ui().set({ sheet: 'export' }));
+  const panel = page.getByRole('dialog', { name: 'Export' });
+  await panel.waitFor();
+  await page.waitForTimeout(450);
+  const sizes = panel.getByRole('radiogroup', { name: 'Image size' });
+  const png = panel.getByRole('button', { name: 'PNG', exact: true });
+  check((await sizes.count()) === 0 && (await png.getAttribute('aria-expanded')) === 'false', 'the image sizes are hidden until PNG is tapped');
+  check((await panel.getByRole('button', { name: /Copy SVG code/ }).count()) === 0, 'Copy SVG code is no longer a button of its own');
+
+  // SVG and PDF download at once.
+  const [svgFile] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download SVG' }).click()]);
+  check(svgFile.suggestedFilename() === 'my-first-logo.svg', `Download SVG saves the SVG (${svgFile.suggestedFilename()})`);
+  const [pdfFile] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'PDF', exact: true }).click()]);
+  const pdf = readFileSync(await pdfFile.path()).toString('latin1');
+  check(
+    pdfFile.suggestedFilename() === 'my-first-logo.pdf' && pdf.startsWith('%PDF-') && pdf.trimEnd().endsWith('%%EOF'),
+    `PDF saves a PDF file (${pdfFile.suggestedFilename()}, ${pdf.length} bytes)`,
+  );
+  check(pdf.includes('/MediaBox [0 0 1024 1024]') && / rg\n/.test(pdf) && / c\n/.test(pdf), 'with a page the size of the frame and the shapes as colored curves');
+
+  // PNG unfolds its own choices, and folds them again.
+  await png.click();
+  check((await sizes.count()) === 1 && (await png.getAttribute('aria-expanded')) === 'true', 'tapping PNG shows the image sizes');
+  await sizes.getByRole('radio', { name: '512' }).click();
+  const [pngFile] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download PNG' }).click()]);
+  const bytes = readFileSync(await pngFile.path());
+  // a PNG says its width in bytes 16 to 19
+  check(
+    pngFile.suggestedFilename() === 'my-first-logo.png' && bytes.subarray(1, 4).toString('latin1') === 'PNG' && bytes.readUInt32BE(16) === 512,
+    `Download PNG saves the picked size (${bytes.readUInt32BE(16)} wide)`,
+  );
+  await page.screenshot({ path: join(shots, `export-${phone ? 'phone' : 'desktop'}.png`) });
+  await png.click();
+  check((await sizes.count()) === 0, 'tapping PNG again folds them away');
+
+  // Copy SVG code lives in the menu beside Download SVG.
+  await panel.getByRole('button', { name: 'More SVG options' }).click();
+  const copy = page.locator('.bar-menu .menu-item', { hasText: 'Copy SVG code' });
+  await copy.waitFor();
+  check((await page.locator('.bar-menu .menu-item', { hasText: 'View SVG code' }).count()) === 0, 'the … beside Download SVG holds Copy SVG code (View SVG code only in Advanced)');
+  await copy.click();
+  await page.waitForTimeout(250);
+  const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+  check(clip.startsWith('<svg ') && clip === (await page.evaluate(() => window.__lc.svg())), 'and it copies the SVG');
+  check(await page.evaluate(() => window.__lc.ui().sheet === 'export'), 'the panel stays open after copying');
+
+  if (!phone) {
+    await page.evaluate(() => window.__lc.ui().set({ mode: 'advanced' }));
+    await panel.getByRole('button', { name: 'More SVG options' }).click();
+    const view = page.locator('.bar-menu .menu-item', { hasText: 'View SVG code' });
+    await view.waitFor();
+    await view.click();
+    await page.getByRole('dialog', { name: 'SVG code' }).waitFor();
+    check(true, 'Advanced adds View SVG code to that menu');
+  }
+  check(errors.length === 0, `no console errors${errors.length ? ': ' + errors[0] : ''}`);
+  await ctx.close();
+}
+
 // ---------------------------------------------------------------------------
 
 // Vite is started directly rather than through npx, so that stopping it stops the server itself.
@@ -2213,6 +2559,8 @@ try {
       desktopBar,
       help,
       textDesktop,
+      textLines,
+      smallHandles,
       shapesAndMenus,
       listsAndPhoneText,
       movePoints,
@@ -2226,6 +2574,7 @@ try {
       photoToLogo: both(photoToLogo),
       geometric: both(geometric),
       firstVisit: both(firstVisit),
+      exporting: both(exporting),
     };
     for (const name of process.env.E2E_ONLY.split(',')) await flows[name](browser);
     throw 'only';
@@ -2235,6 +2584,7 @@ try {
     await geometric(browser, phone);
     await wordmark(browser, phone);
     await firstVisit(browser, phone);
+    await exporting(browser, phone);
   }
   await controls(browser);
   await refinements(browser);
@@ -2254,6 +2604,8 @@ try {
   await statusAndPaste(browser);
   await recipes(browser);
   await textDesktop(browser);
+  await textLines(browser);
+  await smallHandles(browser);
 } catch (err) {
   if (err !== 'only') {
     console.error(err);

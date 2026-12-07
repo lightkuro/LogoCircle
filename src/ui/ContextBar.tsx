@@ -769,6 +769,7 @@ export function ContextBar() {
   const grouped = selectionGroups().length > 0;
   const editText = (): void => void (group && useUi.setState({ sheet: 'text', textTarget: group.id }));
   const toggleMulti = (): void => useUi.setState({ multi: !multi });
+  const clearSelection = (): void => useUi.setState({ selection: [] });
   const hold = touch ? 'press and hold' : 'right-click';
 
   if (phone) {
@@ -790,7 +791,7 @@ export function ContextBar() {
             </>
           )}
           {cornered && <Row icon={<SquareRoundCorner />} label="Round corners" onClick={() => roundCorner(cornered, -1)} />}
-          {editable && <Row icon={<CopyPlus />} label="Duplicate" onClick={duplicateSelection} />}
+          {(editable || selectMode === 'single') && <Row icon={<CopyPlus />} label="Duplicate" onClick={duplicateSelection} />}
           <Row icon={<Repeat2 />} label="Repeat, same spacing" disabled={!canRepeat()} onClick={repeatDuplicate} />
           <Row icon={<Grid2x2 />} label="Pattern" onClick={() => startPattern()} />
           <Fold icon={<FlipVertical2 />} label="Flip">
@@ -809,13 +810,17 @@ export function ContextBar() {
           )}
           {selection.length > 1 && !grouped && <Row icon={<GroupIcon />} label="Group" onClick={groupSelection} />}
           {grouped && !group?.text && <Row icon={<Ungroup />} label="Ungroup" onClick={ungroupSelection} />}
-          {selectMode === 'single' ? (
-            <Row icon={<SquareDashed />} label="Select none" onClick={() => useUi.setState({ selection: [] })} />
-          ) : (
-            <Row icon={<SquareDashedMousePointer />} label="Select more" active={multi} onClick={toggleMulti} />
-          )}
+          {selectMode === 'single' && editable && <Row icon={<Pencil />} label="Edit text" onClick={editText} />}
+          {selectMode !== 'single' && <Row icon={<SquareDashedMousePointer />} label="Select more" active={multi} onClick={toggleMulti} />}
         </Menu>
-        {editable ? <Chip tip="Edit text" label="Edit" icon={<Pencil />} onClick={editText} /> : <Chip tip="Duplicate" label="Duplicate" icon={<CopyPlus />} onClick={duplicateSelection} />}
+        {selectMode === 'single' ? (
+          // One at a time builds a selection tap by tap: starting over is right here, not at the top of the screen.
+          <Chip tip="Select nothing, and keep picking" label="Clear" icon={<SquareDashed />} onClick={clearSelection} />
+        ) : editable ? (
+          <Chip tip="Edit text" label="Edit" icon={<Pencil />} onClick={editText} />
+        ) : (
+          <Chip tip="Duplicate" label="Duplicate" icon={<CopyPlus />} onClick={duplicateSelection} />
+        )}
         <span className="sep" />
         <Chip tip="Delete" icon={<Trash2 />} tone="danger" onClick={deleteSelection} />
       </div>
@@ -824,6 +829,7 @@ export function ContextBar() {
 
   return (
     <div className="glass bar rise scroll-x" role="toolbar" aria-label="Selection">
+      {selectMode === 'single' && <Chip tip="Select nothing, and keep picking" label="Clear" icon={<SquareDashed />} onClick={clearSelection} />}
       {editable && <Chip tip={`Edit text (or ${touch ? 'double-tap' : 'double-click'})`} label="Edit" icon={<Pencil />} onClick={editText} />}
       {onlyOutlines && (
         <Menu name="Thickness" icon={<SlidersHorizontal />} label="Thickness" width={280}>

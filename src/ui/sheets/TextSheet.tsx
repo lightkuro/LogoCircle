@@ -1,16 +1,17 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Search, Upload, X } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Search, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import '@/styles/text.css';
 import { ringsBBox, ringsToPath, type Pt, type Ring } from '@/geom';
-import { useDoc } from '@/store/doc';
+import { getDoc, useDoc } from '@/store/doc';
 import { resolveFill } from '@/model/doc';
 import { ui, useUi } from '@/store/ui';
-import { buildText, commitText, placeText, viewCenter, type BuiltText, type TextInput } from '@/actions';
+import { buildText, commitText, placeText, tidyText, viewCenter, type BuiltText, type TextInput } from '@/actions';
 import { clearTextPreview, useTextPreview } from '@/canvas/textPreview';
 import type { TextStyle } from '@/text/styles';
-import type { Border } from '@/model/types';
-import type { Layout } from '@/text/layout';
+import type { Border, TextInfo } from '@/model/types';
+import { LEADING } from '@/text/wrap';
+import type { Block, Layout } from '@/text/layout';
 import { FontSettings, rememberedStyle, rememberStyle } from './FontSettings';
 import { DEFAULT_FONT, FONTS, FONT_KINDS, type FontDef, type FontKind } from '@/text/fonts';
 import { addCustomFont, cssFontLoaded, cssFontReady, customFonts, cssFamily, isCustomFont, removeCustomFont, restoreCustomFonts } from '@/text/load';
@@ -110,7 +111,11 @@ function builtRings(built: BuiltText): Ring[][] {
   return [...built.shapes.map((sh) => sh.rings), ...built.guides.map((g) => (g.type === 'edges' ? [g.edges] : []))];
 }
 
-/** The word as it will land on the canvas, on the canvas's own background. Bigger sizes show bigger. */
+/**
+ * The text as it will land on the canvas, on the canvas's own background.
+ * Bigger sizes show bigger. Letters stay big enough to judge the font: text
+ * too long or with too many lines for the box is cut off, not shrunk.
+ */
 function Preview({
   value,
   fontId,
@@ -121,6 +126,7 @@ function Preview({
   style,
   border,
   outline,
+  block,
 }: {
   value: string;
   fontId: string;
@@ -132,14 +138,18 @@ function Preview({
   border?: { width: number; color: string; hollow?: boolean };
   /** Drawn as thin lines, the way outlines show on the canvas. */
   outline?: boolean;
+  /** How the text is set on the canvas, at its real size. */
+  block: Block;
 }) {
   const [layout, setLayout] = useState<Layout | null>(null);
   const styleKey = JSON.stringify(style);
+  // laid out at size 100: the width lines break at shrinks to match
+  const wrap = block.wrap !== undefined ? (block.wrap * 100) / Math.max(1, size) : undefined;
   useEffect(() => {
     let alive = true;
     const t = setTimeout(() => {
       void import('@/text/layout')
-        .then((m) => m.layoutText(value.trim() || PLACEHOLDER, fontId, 100, spacing, style))
+        .then((m) => m.layoutText(tidyText(value) || PLACEHOLDER, fontId, 100, spacing, style, { wrap, align: block.align, leading: block.leading }))
         .then((l) => alive && setLayout(l))
         .catch(() => alive && setLayout(null));
     }, 60);
@@ -149,19 +159,24 @@ function Preview({
     };
     // style is compared by value
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, fontId, spacing, styleKey]);
+  }, [value, fontId, spacing, styleKey, wrap, block.align, block.leading]);
   const d = useMemo(() => (layout ? layout.glyphs.map((g) => ringsToPath(g.rings, 1)).join('') : ''), [layout]);
   const w = Math.max(40, layout?.width ?? 200);
+  const left = layout ? layout.left - (w - layout.width) / 2 : 0;
   const asc = layout?.ascent ?? 100;
   const desc = layout?.descent ?? -25;
-  // the preview is laid out at size 100: the border shrinks to match, and gets room around the word
+  const lines = layout?.lines ?? 1;
+  const step = layout?.lineHeight ?? 115;
+  // the border shrinks to match too, and gets room around the word
   const bw = border ? (border.width * 100) / Math.max(1, size) : 0;
   const pad = 6 + bw;
-  // From half the box at the smallest size to all of it at the largest on the slider.
+  const high = asc - desc + bw * 2 + (lines - 1) * step;
+  // From half the box at the smallest size to all of it at the largest on the slider. Two lines share the box; more are cut off.
   const k = 0.5 + 0.5 * Math.max(0, Math.min(1, (size - 40) / 440));
+  const fill = lines > 1 ? Math.max(k, 0.94) * (high / (asc - desc + bw * 2 + Math.min(lines - 1, 1) * step)) : k;
   return (
-    <div className={`tx-preview${paper ? '' : ' tx-checker'}`} style={paper ? { background: paper } : undefined} data-paper={paper ?? 'none'}>
-      <svg viewBox={`${-pad} ${-asc - bw} ${w + pad * 2} ${asc - desc + bw * 2}`} style={{ height: `${Math.round(k * 100)}%` }} aria-label="Preview">
+    <div className={`tx-preview${paper ? '' : ' tx-checker'}${lines > 2 ? ' is-tall' : ''}`} style={paper ? { background: paper } : undefined} data-paper={paper ?? 'none'} data-lines={lines}>
+      <svg viewBox={`${left - pad} ${-asc - bw} ${w + pad * 2} ${high}`} style={{ height: `${Math.round(fill * 100)}%` }} aria-label="Preview">
         {outline ? (
           <path d={d} className="tx-preview-outline" />
         ) : (
@@ -209,6 +224,7 @@ function HalfPanel({
   onClose,
   expanded,
   onExpanded,
+  tall = false,
   top,
   children,
   bodyRef,
@@ -221,6 +237,8 @@ function HalfPanel({
   onClose: (why: 'escape' | 'away') => void;
   expanded: boolean;
   onExpanded: (v: boolean) => void;
+  /** A page with more on it: the panel stands a little higher. */
+  tall?: boolean;
   top: ReactNode;
   children: ReactNode;
   bodyRef: React.RefObject<HTMLDivElement | null>;
@@ -274,6 +292,7 @@ function HalfPanel({
         aria-label={title}
         data-shown={shown || undefined}
         data-expanded={expanded || undefined}
+        data-tall={tall || undefined}
         data-pulling={pull !== null || undefined}
         style={
           side
@@ -333,12 +352,19 @@ export function TextSheet() {
   const [outline, setOutline] = useState(false);
   // weight, italic and OpenType features of the chosen font
   const [style, setStyleState] = useState<TextStyle>({});
+  // long lines break at the canvas's width; a new text is also kept small enough to fit the canvas
+  const [wrap, setWrap] = useState(true);
+  const [fit, setFit] = useState(true);
+  const [align, setAlign] = useState<NonNullable<TextInfo['align']>>('center');
+  const [leading, setLeading] = useState(LEADING);
+  // how the text last came out: its size once fitted, how many lines, and the width it wraps at
+  const [came, setCame] = useState<{ size: number; lines: number; wrap?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [mine, setMine] = useState<FontDef[]>(customFonts);
   const [more, setMore] = useState(false);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<FontKind | 'all'>('all');
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const phone = useIsPhone();
   // Phones get the compact panel: along the bottom when upright, down the left side when turned.
@@ -355,7 +381,15 @@ export function TextSheet() {
     setFontId(font);
     setSize(existing?.size ?? 220);
     setSpacing(existing?.spacing ?? 0);
-    setFill(existing?.fill ?? (typeof ink === 'number' && ink < palette.length ? ink : 0));
+    // The color the letters have now: a word recolored on the canvas opens in that color, not the one it was typed in.
+    const letters = target ? getDoc().shapes.filter((sh) => sh.group === target) : [];
+    const worn = letters.length && letters.every((sh) => sh.fill !== null && sh.fill === letters[0]!.fill) ? letters[0]!.fill : null;
+    setFill(worn ?? existing?.fill ?? (typeof ink === 'number' && ink < palette.length ? ink : 0));
+    setWrap(existing ? existing.wrap !== undefined : true);
+    setFit(!existing);
+    setAlign(existing ? (existing.align ?? 'left') : 'center');
+    setLeading(existing?.leading ?? LEADING);
+    setCame(null);
     setBorder(existing?.border ?? { width: 0, fill: palette.length > 1 ? 1 : '#ffffff' });
     setOutline(false);
     setStyleState(existing ? { weight: existing.weight, italic: existing.italic, features: existing.features ?? [] } : rememberedStyle(font));
@@ -399,7 +433,7 @@ export function TextSheet() {
 
   const close = (): void => useUi.setState({ sheet: null, textTarget: null });
   // Nothing typed? Then it says "Test": a word to place now and change later.
-  const text = value.trim() ? value : PLACEHOLDER;
+  const text = tidyText(value) || PLACEHOLDER;
   const safeFill = typeof fill === 'number' && fill >= palette.length ? 0 : fill;
   const borderFill = typeof border.fill === 'number' && border.fill >= palette.length ? 0 : border.fill;
   const params: TextInput = {
@@ -413,8 +447,15 @@ export function TextSheet() {
     features: style.features,
     border: border.width > 0 && !outline ? { ...border, fill: borderFill } : undefined,
     ...(outline ? { outline: true } : null),
+    wrap,
+    align,
+    leading,
+    ...(fit && !existing ? { fit: true } : null),
   };
   const inputKey = JSON.stringify([params, target]);
+  // A new text made to fit shows the size it came out at, which may be smaller than the one asked for.
+  const fitting = fit && !existing;
+  const shownSize = fitting && came ? Math.min(size, came.size) : size;
 
   // The word is drawn on the canvas as it is typed, and lands when the panel closes.
   const live = true;
@@ -508,6 +549,7 @@ export function TextSheet() {
           // a newer change has started since: this one is out of date
           if (!alive) return;
           latest.current = built ? { key, built } : null;
+          setCame(built ? { size: built.size, lines: built.lines, wrap: built.group.text?.wrap } : null);
           useTextPreview.setState(
             built
               ? {
@@ -540,7 +582,10 @@ export function TextSheet() {
     const same = (a?: string[], b?: string[]): boolean => [...(a ?? [])].sort().join() === [...(b ?? [])].sort().join();
     return (
       !outline &&
-      existing.value === text.trim() &&
+      existing.value === text &&
+      (existing.wrap !== undefined) === wrap &&
+      (existing.align ?? 'left') === align &&
+      Math.abs((existing.leading ?? LEADING) - leading) < 1e-6 &&
       existing.fontId === fontId &&
       existing.size === size &&
       existing.spacing === spacing &&
@@ -613,7 +658,7 @@ export function TextSheet() {
 
   // The tiles show the word being typed, so fonts are compared on the real thing.
   const word = useMemo(() => {
-    const t = value.trim();
+    const t = tidyText(value).replace(/\s+/g, ' ');
     return t ? [...t].slice(0, 12).join('') : PLACEHOLDER;
   }, [value]);
 
@@ -638,23 +683,27 @@ export function TextSheet() {
       {existing ? 'Update' : upright ? 'Add' : 'Add to canvas'}
     </button>
   );
+  // The field grows with the lines typed, up to three; after that it scrolls.
+  const rows = Math.max(1, Math.min(3, value.split('\n').length));
   const field = (
-    <input
+    <textarea
       ref={input}
-      className="field"
+      className="field tx-field"
       placeholder={PLACEHOLDER}
       value={value}
-      maxLength={40}
-      enterKeyHint="done"
+      rows={rows}
+      maxLength={400}
+      enterKeyHint={phone ? 'enter' : 'done'}
       autoCapitalize="none"
       autoCorrect="off"
       spellCheck={false}
       aria-label="Text"
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key !== 'Enter') return;
-        if (phone) e.currentTarget.blur();
-        else void submit();
+        // Enter adds the text; with Shift (or on a phone's keyboard) it starts a new line.
+        if (e.key !== 'Enter' || e.shiftKey || phone || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        void submit();
       }}
     />
   );
@@ -664,12 +713,13 @@ export function TextSheet() {
       value={value}
       fontId={fontId}
       spacing={spacing}
-      size={size}
+      size={shownSize}
       color={resolveFill({ palette }, safeFill)}
       paper={paper}
       style={style}
       border={params.border ? { width: params.border.width, color: resolveFill({ palette }, params.border.fill), hollow: params.border.hollow } : undefined}
       outline={outline}
+      block={{ wrap: came?.wrap, align, leading }}
     />
   );
 
@@ -759,10 +809,61 @@ export function TextSheet() {
     </>
   );
 
-  const sizeSlider = <Slider label="Size" min={40} max={480} step={2} typeMax={1200} value={size} onChange={setSize} format={(v) => String(Math.round(v))} />;
+  const sizeSlider = (
+    <Slider
+      label="Size"
+      min={40}
+      max={480}
+      step={2}
+      typeMax={1200}
+      value={shownSize}
+      onChange={(v) => {
+        // asking for bigger than fits the canvas: it stops fitting
+        if (fitting && came && came.size < size && v > came.size) setFit(false);
+        setSize(v);
+      }}
+      format={(v) => String(Math.round(v))}
+    />
+  );
   const spacingSlider = <Slider label="Letter spacing" min={-8} max={40} typeMax={200} value={Math.round(spacing * 100)} onChange={(v) => setSpacing(v / 100)} format={(v) => String(Math.round(v))} />;
+  const many = (came?.lines ?? 1) > 1;
+  const ALIGN: { value: NonNullable<TextInfo['align']>; name: string; icon: ReactNode }[] = [
+    { value: 'left', name: 'Left', icon: <AlignLeft /> },
+    { value: 'center', name: 'Center', icon: <AlignCenter /> },
+    { value: 'right', name: 'Right', icon: <AlignRight /> },
+  ];
+  // How lines are made and lined up. Lining up and line spacing only matter with more than one line.
+  const lineControls = (
+    <>
+      <div className="tx-lines" role="group" aria-label="Lines">
+        {!existing && (
+          <button type="button" className="tx-pill" aria-pressed={fit} title="No bigger than fits the canvas" onClick={() => setFit(!fit)}>
+            Fit canvas
+          </button>
+        )}
+        <button type="button" className="tx-pill" aria-pressed={wrap} title="Long lines break at the canvas's width" onClick={() => setWrap(!wrap)}>
+          Wrap
+        </button>
+        {many && (
+          <span className="tx-align" role="group" aria-label="Line up">
+            {ALIGN.map((a) => (
+              <button key={a.value} type="button" className="tx-pill" aria-pressed={align === a.value} aria-label={a.name} title={a.name} onClick={() => setAlign(a.value)}>
+                {a.icon}
+              </button>
+            ))}
+          </span>
+        )}
+      </div>
+      {many && (
+        <div className="txp-slider">
+          <span>Lines</span>
+          <Slider label="Line spacing" min={70} max={200} typeMax={400} value={Math.round(leading * 100)} onChange={(v) => setLeading(v / 100)} format={(v) => String(Math.round(v))} />
+        </div>
+      )}
+    </>
+  );
   const sliders = upright ? (
-    // Phones: one line each, so both fit in the half-height panel.
+    // Phones: one line each, so they fit in the half-height panel.
     <div className="txp-sliders">
       <div className="txp-slider">
         <span>Size</span>
@@ -772,6 +873,7 @@ export function TextSheet() {
         <span>Spacing</span>
         {spacingSlider}
       </div>
+      {lineControls}
     </div>
   ) : (
     <div>
@@ -860,6 +962,7 @@ export function TextSheet() {
         onClose={(why) => finish(why === 'escape' ? 'escape-key' : 'outside-press')}
         expanded={expanded}
         onExpanded={setExpanded}
+        tall={page === 'size'}
         bodyRef={body}
         top={
           <>
@@ -922,6 +1025,7 @@ export function TextSheet() {
               <span>Spacing</span>
               {spacingSlider}
             </div>
+            {lineControls}
           </div>
           {colors}
           {borderControls}

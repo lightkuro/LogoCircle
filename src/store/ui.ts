@@ -175,3 +175,14 @@ useUi.subscribe((s) => {
 });
 
 export const selectionKey = (ids: string[]): string => [...ids].sort().join(',');
+
+// One at a time is left for whatever way of selecting came before it.
+let beforeSingle: SelectMode = 'move';
+useUi.subscribe((s, was) => {
+  if (s.selectMode === 'single' && was.selectMode !== 'single') beforeSingle = was.selectMode;
+});
+
+/** Leave One at a time: selecting works as it did before, and (unless kept, to work on) nothing stays selected. */
+export function leaveSingle(keep = false): void {
+  useUi.setState({ ...(keep ? null : { selection: [] }), selectMode: beforeSingle === 'single' ? 'move' : beforeSingle });
+}

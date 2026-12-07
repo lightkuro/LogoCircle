@@ -7,6 +7,7 @@ import { uid } from '@/model/ids';
 import { loadFont } from './load';
 import { shape } from './gsub';
 import type { TextStyle } from './styles';
+import { breakLines, fitSize, lineWidth, LEADING, type Align, type Piece } from './wrap';
 
 /** Turn one glyph's drawing commands into closed rings. */
 function commandsToRings(cmds: PathCommand[]): Ring[] {
@@ -69,12 +70,27 @@ export interface Glyph {
 
 export interface Layout {
   glyphs: Glyph[];
-  /** Advance width of the whole word, and the vertical extent used for centring. */
+  /** Width of the widest line, and the vertical extent of one line, used for centring. */
   width: number;
   ascent: number;
   descent: number;
+  /** Where the block's left edge is: 0 for text set from the left, minus half its width when centred, minus its width from the right. */
+  left: number;
+  /** How many lines, and how far apart their baselines are. */
+  lines: number;
+  lineHeight: number;
   /** Characters none of the font's files could draw. */
   missing: string[];
+}
+
+/** How a text is set as a block: where lines break, how they line up, and how far apart they are. */
+export interface Block {
+  /** Lines break to stay within this width (absent: only where typed). */
+  wrap?: number;
+  /** Absent: from the left, as text always was. */
+  align?: Align;
+  /** Line height as a multiple of the size. */
+  leading?: number;
 }
 
 function fontFor(fonts: Font[], ch: string): Font | null {
@@ -94,59 +110,107 @@ function runs(fonts: Font[], chars: string[]): { font: Font; text: string }[] {
   return out;
 }
 
-/**
- * Lay a word out on a baseline starting at the origin. Each glyph becomes its
- * own set of rings so letters can later be moved one at a time; a ligature is
- * one glyph for several letters, and a spacer glyph that draws nothing gives
- * its letters to the next one.
- */
-export async function layoutText(value: string, fontId: string, size: number, spacing: number, style?: TextStyle): Promise<Layout> {
+/** A glyph ready to be placed: which one, of which font, for which letters. */
+interface Item extends Piece {
+  font: Font;
+  index: number;
+  chars: string;
+}
+
+export interface Measured {
+  /** One list of glyphs for each typed line, measured for letters one unit tall. */
+  paras: Item[][];
+  ascent: number;
+  descent: number;
+  missing: string[];
+}
+
+/** Shape the text and measure every glyph, for letters one unit tall. Nothing is drawn yet. */
+export async function measureText(value: string, fontId: string, spacing: number, style?: TextStyle): Promise<Measured> {
   const fonts = await loadFont(fontId, style);
   const primary = fonts[0]!;
   const features = style?.features ?? [];
-  const glyphs: Glyph[] = [];
   const missing: string[] = [];
-  let x = 0;
-  let pending = '';
-  const chars = [...value].filter((ch) => ch !== '\n');
-  for (const run of runs(fonts, chars)) {
-    const font = run.font;
-    const scale = size / font.unitsPerEm;
-    const items = shape(font, run.text, features);
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i]!;
-      const glyph = font.glyphs.get(item.index);
-      if (/^\s+$/.test(item.chars)) {
-        x += (glyph.advanceWidth ?? font.unitsPerEm * 0.3) * scale + spacing * size;
-        continue;
-      }
-      if (item.index === 0) for (const ch of item.chars) if (!missing.includes(ch)) missing.push(ch);
-      let rings = commandsToRings(glyph.getPath(x, 0, size).commands);
-      if (rings.length) {
-        try {
-          // Many fonts build letters from overlapping pieces; merge them so cuts are clean.
-          const clean = normalizeRings(rings);
-          if (clean.length) rings = clean;
-        } catch {
-          /* keep the raw outline */
+  const paras = value.split('\n').map((line) => {
+    const out: Item[] = [];
+    for (const run of runs(fonts, [...line])) {
+      const font = run.font;
+      const unit = 1 / font.unitsPerEm;
+      const items = shape(font, run.text, features);
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]!;
+        const glyph = font.glyphs.get(item.index);
+        if (/^\s+$/.test(item.chars)) {
+          out.push({ font, index: item.index, chars: item.chars, adv: (glyph.advanceWidth ?? font.unitsPerEm * 0.3) * unit + spacing, kern: 0, space: true });
+          continue;
         }
-        glyphs.push({ char: pending + item.chars, rings });
-        pending = '';
-      } else pending += item.chars;
-      let adv = (glyph.advanceWidth ?? 0) * scale;
-      const next = items[i + 1];
-      if (next) adv += font.getKerningValue(item.index, next.index) * scale;
-      x += adv + spacing * size;
+        if (item.index === 0) for (const ch of item.chars) if (!missing.includes(ch)) missing.push(ch);
+        const next = items[i + 1];
+        out.push({
+          font,
+          index: item.index,
+          chars: item.chars,
+          adv: (glyph.advanceWidth ?? 0) * unit + spacing,
+          kern: next ? font.getKerningValue(item.index, next.index) * unit : 0,
+          space: false,
+        });
+      }
     }
-  }
-  const scale = size / primary.unitsPerEm;
-  return {
-    glyphs,
-    width: Math.max(0, x - spacing * size),
-    ascent: primary.ascender * scale,
-    descent: primary.descender * scale,
-    missing,
-  };
+    return out;
+  });
+  return { paras, ascent: primary.ascender / primary.unitsPerEm, descent: primary.descender / primary.unitsPerEm, missing };
+}
+
+/** The biggest size up to `max` at which measured text fits a room `width` by `height`. */
+export function fitMeasured(measured: Measured, spacing: number, room: { max: number; width: number; height: number; wrap: boolean; leading?: number }): number {
+  return fitSize(measured.paras, spacing, { ...room, min: Math.min(room.max, 12), leading: room.leading ?? LEADING, ascent: measured.ascent, descent: measured.descent });
+}
+
+/**
+ * Set measured text at a size. Each glyph becomes its own set of rings so
+ * letters can later be moved one at a time; a ligature is one glyph for
+ * several letters, and a spacer glyph that draws nothing gives its letters to
+ * the next one. The first line's baseline is y = 0, starting at x = 0 (or
+ * centred on it, or ending at it: see Layout.left).
+ */
+export function setText(measured: Measured, size: number, spacing: number, block: Block = {}): Layout {
+  const { lines } = breakLines(measured.paras, block.wrap !== undefined && block.wrap > 0 ? block.wrap / size : undefined, spacing);
+  const lineHeight = (block.leading ?? LEADING) * size;
+  const widths = lines.map((l) => lineWidth(measured.paras[l.para]!, l.a, l.b, spacing) * size);
+  const width = Math.max(0, ...widths);
+  const align = block.align ?? 'left';
+  const left = align === 'center' ? -width / 2 : align === 'right' ? -width : 0;
+  const glyphs: Glyph[] = [];
+  lines.forEach((l, n) => {
+    const items = measured.paras[l.para]!;
+    let x = left + (align === 'center' ? (width - widths[n]!) / 2 : align === 'right' ? width - widths[n]! : 0);
+    const y = n * lineHeight;
+    let pending = '';
+    for (let i = l.a; i < l.b; i++) {
+      const item = items[i]!;
+      if (!item.space) {
+        let rings = commandsToRings(item.font.glyphs.get(item.index).getPath(x, y, size).commands);
+        if (rings.length) {
+          try {
+            // Many fonts build letters from overlapping pieces; merge them so cuts are clean.
+            const clean = normalizeRings(rings);
+            if (clean.length) rings = clean;
+          } catch {
+            /* keep the raw outline */
+          }
+          glyphs.push({ char: pending + item.chars, rings });
+          pending = '';
+        } else pending += item.chars;
+      }
+      x += (item.adv + item.kern) * size;
+    }
+  });
+  return { glyphs, width, left, ascent: measured.ascent * size, descent: measured.descent * size, lines: lines.length, lineHeight, missing: measured.missing };
+}
+
+/** Lay text out on a baseline starting at the origin: measured, broken into lines and set. */
+export async function layoutText(value: string, fontId: string, size: number, spacing: number, style?: TextStyle, block?: Block): Promise<Layout> {
+  return setText(await measureText(value, fontId, spacing, style), size, spacing, block);
 }
 
 /** The shapes (one per letter) and the group for a word, placed by `m`. */
@@ -162,7 +226,7 @@ export function textShapes(layout: Layout, info: Omit<TextInfo, 'pristine' | 'm'
     group: groupId,
     name: g.char,
   }));
-  const group: Group = { id: groupId, kind: 'text', name: info.value, text: { ...info, m, pristine: true } };
+  const group: Group = { id: groupId, kind: 'text', name: info.value.replace(/\s+/g, ' '), text: { ...info, m, pristine: true } };
   return { shapes, group };
 }
 
@@ -175,5 +239,5 @@ export function textOutlines(layout: Layout, value: string, m: Mat, groupId = ui
   const guides: EdgesGuide[] = layout.glyphs.flatMap((g) =>
     transformRings(g.rings, m).map((edges) => ({ id: uid('g'), type: 'edges' as const, edges, closed: true, width: 0, group: groupId, name: g.char })),
   );
-  return { guides, group: { id: groupId, kind: 'group', name: value, letters: true } };
+  return { guides, group: { id: groupId, kind: 'group', name: value.replace(/\s+/g, ' '), letters: true } };
 }

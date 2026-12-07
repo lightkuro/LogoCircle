@@ -1,8 +1,13 @@
 import type { Doc } from '@/model/types';
+import { docToPdf } from './pdf';
 import { docToSvg, type SvgOptions } from './svg';
 
 export function fileBase(doc: Doc): string {
-  const s = doc.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const s = doc.name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
   return s || 'logo';
 }
 
@@ -19,6 +24,11 @@ export function download(blob: Blob, name: string): void {
 
 export function svgBlob(doc: Doc, options: Partial<SvgOptions>): Blob {
   return new Blob([docToSvg(doc, options)], { type: 'image/svg+xml' });
+}
+
+export function pdfBlob(doc: Doc, options: Partial<SvgOptions>): Blob {
+  // a fresh buffer, so the blob does not hold on to a larger one
+  return new Blob([docToPdf(doc, options).slice().buffer], { type: 'application/pdf' });
 }
 
 /** Rasterize the logo. `size` is the pixel width. */

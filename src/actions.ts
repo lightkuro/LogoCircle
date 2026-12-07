@@ -9,7 +9,7 @@ import { selectionKey, ui, useUi, remember, type Mode, type Tool } from '@/store
 import { putImage, saveNow } from '@/store/persist';
 import { isPhone, isSide, isTouch } from '@/store/settings';
 import { keyLabel } from '@/keys';
-import { CLASSIC_COLORS, type Border, type Doc, type Group, type Guide, type RefImage, type Shape } from '@/model/types';
+import { CLASSIC_COLORS, type Border, type Doc, type Group, type Guide, type RefImage, type Shape, type TextInfo } from '@/model/types';
 import { addGuide, addRef, applyPalette, duplicateItems, removeColor, removeItems, selectionBBox, transformItems, contentBBox } from '@/model/ops';
 import { visibleGuides } from '@/model/paint';
 import { board, groupMembers, newDoc } from '@/model/doc';
@@ -220,8 +220,27 @@ export function colorSelection(fill: number | string): boolean {
     did = true;
   }
   if (!did) return false;
-  commit({ ...doc, shapes: [...shapes, ...added], updatedAt: Date.now() });
+  // A word recolored as a whole remembers its new color, so retyping it keeps it.
+  let groups = doc.groups;
+  for (const [id, g] of Object.entries(doc.groups)) {
+    if (!g.text?.pristine) continue;
+    const letters = shapes.filter((s) => s.group === id);
+    if (letters.length && letters.every((s) => sel.has(s.id)) && g.text.fill !== fill) {
+      if (groups === doc.groups) groups = { ...groups };
+      // letters that were only a border are filled now
+      const border = g.text.border?.hollow ? { ...g.text.border, hollow: false } : g.text.border;
+      groups[id] = { ...g, text: { ...g.text, fill, ...(border ? { border } : null) } };
+    }
+  }
+  commit({ ...doc, groups, shapes: [...shapes, ...added], updatedAt: Date.now() });
   return true;
+}
+
+/** Can the selection take a color: is there a shape or an outline in it? */
+export function canColorSelection(): boolean {
+  const doc = getDoc();
+  const sel = new Set(ui().selection);
+  return doc.shapes.some((s) => sel.has(s.id)) || doc.guides.some((g) => sel.has(g.id));
 }
 
 export function fillSelectedOutlines(): void {
@@ -418,7 +437,9 @@ export function pickInk(ink: number): void {
     else useUi.setState({ ink, colorPanel: null });
     return;
   }
-  if (s.tool === 'arrange' && s.selection.length && colorSelection(ink)) {
+  if (s.tool === 'arrange' && s.selection.length && canColorSelection()) {
+    // Already that color: nothing changes, and the selection stays.
+    colorSelection(ink);
     useUi.setState({ ink, colorPanel: null });
     return;
   }
@@ -810,6 +831,12 @@ export interface TextInput {
   border?: Border;
   /** The letters as outlines to color in, cut or thicken, rather than filled letters. */
   outline?: boolean;
+  /** Long lines break to stay as wide as the canvas. */
+  wrap?: boolean;
+  align?: TextInfo['align'];
+  leading?: number;
+  /** New text only: no bigger than fits the canvas, however big `size` asks. */
+  fit?: boolean;
 }
 
 /** A word laid out where it will land, ready to go on the canvas. */
@@ -821,6 +848,21 @@ export interface BuiltText {
   /** The word it takes the place of, when retyping one. */
   replaces: string | null;
   missing: string[];
+  /** The size it came out at (smaller than asked when made to fit), and how many lines. */
+  size: number;
+  lines: number;
+}
+
+/** How much of the canvas a new text may take up. */
+const TEXT_ROOM = 0.9;
+
+/** Typed text as it is kept: no spaces at the ends of lines, no empty lines at either end. */
+export function tidyText(value: string): string {
+  return value
+    .split('\n')
+    .map((l) => l.trim())
+    .join('\n')
+    .trim();
 }
 
 /**
@@ -828,30 +870,64 @@ export interface BuiltText {
  * view unless given), or in place of the word being retyped.
  */
 export async function buildText(input: TextInput, target: string | null, center?: Pt): Promise<BuiltText | null> {
-  const { layoutText, textShapes, textOutlines } = await import('@/text/layout');
-  const value = input.value.trim();
+  const { measureText, fitMeasured, setText, textShapes, textOutlines } = await import('@/text/layout');
+  const value = tidyText(input.value);
   if (!value) return null;
   const features = input.features?.length ? [...input.features].sort() : undefined;
-  const layout = await layoutText(value, input.fontId, input.size, input.spacing, { weight: input.weight, italic: input.italic, features });
+  const measured = await measureText(value, input.fontId, input.spacing, { weight: input.weight, italic: input.italic, features });
+  const doc = getDoc();
+  const frame = board(doc);
+  const existing = target ? doc.groups[target] : undefined;
+  const old = existing?.text;
+  // A retyped word keeps the width it wraps at; a new one wraps at the canvas. Widths are in the word's own units, before it was resized.
+  const grown = old ? Math.hypot(old.m[0], old.m[1]) || 1 : 1;
+  const wrap = input.wrap ? (old?.wrap ?? (frame.w * TEXT_ROOM) / grown) : undefined;
+  const leading = input.leading !== undefined && Math.abs(input.leading - 1.15) > 1e-6 ? input.leading : undefined;
+  const size =
+    input.fit && !old
+      ? Math.max(1, Math.floor(fitMeasured(measured, input.spacing, { max: input.size, width: frame.w * TEXT_ROOM, height: frame.h * TEXT_ROOM, wrap: !!input.wrap, leading })))
+      : input.size;
+  const layout = setText(measured, size, input.spacing, { wrap, align: input.align, leading });
   if (!layout.glyphs.length) return null;
   const info = {
     value,
     fontId: input.fontId,
-    size: input.size,
+    size,
     spacing: input.spacing,
     fill: input.fill,
     ...(input.weight !== undefined ? { weight: input.weight } : null),
     ...(input.italic ? { italic: true } : null),
     ...(features ? { features } : null),
     ...(input.border && input.border.width > 0 ? { border: input.border } : null),
+    ...(wrap !== undefined ? { wrap } : null),
+    ...(input.align && (input.align !== 'left' || old?.align) ? { align: input.align } : null),
+    ...(leading !== undefined ? { leading } : null),
   };
-  const existing = target ? getDoc().groups[target] : undefined;
+  const done = { missing: layout.missing, size, lines: layout.lines };
   // Outlines: the letters' lines, to color in, cut or thicken. A word turned into outlines can't be retyped.
   const made = (m: Mat, id?: string) => (input.outline ? { shapes: [], ...textOutlines(layout, value, m, id) } : { guides: [], ...textShapes(layout, info, m, id) });
-  if (existing?.text) return { ...made(existing.text.m, existing.id), replaces: existing.id, missing: layout.missing };
+  if (existing && old) {
+    // Lined up another way, the block stays where it is: only the point that holds still moves.
+    const edge = (a: TextInfo['align']): number => (a === 'center' ? -layout.width / 2 : a === 'right' ? -layout.width : 0);
+    const shift = edge(old.align) - edge(input.align);
+    return { ...made(shift ? mul(old.m, translate(shift, 0)) : old.m, existing.id), replaces: existing.id, ...done };
+  }
   const c = center ?? viewCenter();
-  const m = translate(c.x - layout.width / 2, c.y + (layout.ascent + layout.descent) / 2 - layout.descent * 0.15);
-  return { ...made(m), replaces: null, missing: layout.missing };
+  // the block's middle, measured from the first baseline
+  const midX = layout.left + layout.width / 2;
+  const midY = ((layout.lines - 1) * layout.lineHeight - layout.ascent - layout.descent) / 2 + layout.descent * 0.15;
+  let x = c.x;
+  let y = c.y;
+  if (input.fit) {
+    // made to fit the canvas, it also lands inside it
+    const within = (v: number, lo: number, hi: number): number => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
+    const edgeX = (frame.w * (1 - TEXT_ROOM)) / 2;
+    const edgeY = (frame.h * (1 - TEXT_ROOM)) / 2;
+    const high = layout.ascent - layout.descent + (layout.lines - 1) * layout.lineHeight;
+    x = within(x, frame.x + edgeX + layout.width / 2, frame.x + frame.w - edgeX - layout.width / 2);
+    y = within(y, frame.y + edgeY + high / 2, frame.y + frame.h - edgeY - high / 2);
+  }
+  return { ...made(translate(x - midX, y - midY)), replaces: null, ...done };
 }
 
 /** Put a built word on the canvas (one undo step) and select it. */

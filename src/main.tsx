@@ -5,6 +5,7 @@ import { App } from './App';
 import { useDoc } from './store/doc';
 import { useUi } from './store/ui';
 import { docToSvg } from './export/svg';
+import { contentBBox } from './model/ops';
 import { leaveIfMisplaced, onMixSite } from './sites';
 import { CrashGuard } from './ui/CrashGuard';
 import { BLANK_FLAG, reloadWith } from './ui/crashFlags';
@@ -28,6 +29,7 @@ settleAfterKeyboard();
   ui: () => useUi.getState(),
   commit: (doc: Parameters<ReturnType<typeof useDoc.getState>['commit']>[0]) => useDoc.getState().commit(doc),
   svg: (options?: Parameters<typeof docToSvg>[1]) => docToSvg(useDoc.getState().doc, options),
+  box: () => contentBBox(useDoc.getState().doc),
 };
 
 if (!leaving)

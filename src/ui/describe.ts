@@ -90,7 +90,7 @@ function describeItem(doc: Doc, item: { guide?: Guide; shape?: Shape; photo?: { 
     const s = item.shape;
     const word = s.group ? doc.groups[s.group] : undefined;
     const color = s.fill === null ? (s.stroke ? 'Border only' : undefined) : colorName(s.fill);
-    const from = word?.text ? `letter of ${quote(word.text.value)}` : undefined;
+    const from = word?.text ? `letter of ${quote(word.text.value.replace(/\s+/g, ' '))}` : undefined;
     const swatch = resolveFill(doc, s.fill ?? s.stroke?.color);
     return { kind: 'shape', title: 'Colored shape', detail: [color, from].filter(Boolean).join(', ') || undefined, swatch };
   }

@@ -11,6 +11,20 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.44',
+    date: '7 Dec 2026',
+    changes: [
+      'Text can be long and have several lines. A new text is kept small enough to fit the canvas, and long lines wrap; switch either off with Fit canvas and Wrap under Size',
+      'Start a new line in a text with Shift+Enter (Return on a phone). With more than one line, line them up left, center or right and set the line spacing',
+      'A tap anywhere in a word picks it, also between its letters, and a double tap opens it for retyping without selecting it first',
+      'A word keeps the color it was given on the canvas when it is retyped. Tapping a color with something selected no longer lets go of it',
+      'On phones, pinch on a selected thing to make it bigger or smaller',
+      'Small things show fewer dots: the dots that add a point and the side dots step aside sooner, and something tiny on screen only moves and turns until zoomed in',
+      'One at a time: a Clear button in the bar at the bottom lets go of everything, and a tap on empty canvas ends it and goes back to the way of selecting from before',
+      'Export: PDF added. Image sizes show after tapping PNG, and Copy SVG code is under the three dots beside Download SVG',
+    ],
+  },
+  {
     version: '1.43',
     date: '7 Dec 2026',
     changes: [

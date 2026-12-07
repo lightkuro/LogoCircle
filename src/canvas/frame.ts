@@ -1,7 +1,7 @@
 import { evalC, mul, rotate, scale, translate, type Mat, type Pt } from '@/geom';
 import type { Doc, Guide } from '@/model/types';
 import { guideCenterline, guideHandles, guidePoints, guideRot, rectCorners } from '@/model/guides';
-import { settings } from '@/store/settings';
+import { isTouch, settings } from '@/store/settings';
 import { refCorners, shapePolygons } from '@/model/ops';
 import { board } from '@/model/doc';
 import { followSet } from '@/model/link';
@@ -179,9 +179,17 @@ export function resizeBoard(b: { x: number; y: number; w: number; h: number }, a
 /** Distance (document units) from the frame's top edge to the rotation knob. */
 export const ROT_OFFSET_PX = 30;
 
+/** A side needs to be this long on screen (px) for the dot in its middle: clear of the points at its ends. */
+export const MID_DOT_PX = 96;
+/** A box needs to be this wide (or tall) on screen for the resize dot in the middle of that side. */
+export const SIDE_DOT_PX = 96;
+/** Smaller than this both ways on screen, a selection has no dots at all, for resizing or for its points: it moves and turns. Fingers need more room than a mouse. */
+export const smallPx = (): number => (isTouch() ? 48 : 30);
+
 /**
  * Which handles to offer. `k` is the zoom (screen px per document unit), used
- * to drop handles that would crowd each other on a small selection.
+ * to drop handles that would crowd each other on a small selection. Zooming
+ * in brings them back.
  */
 export function placeHandles(doc: Doc, ids: string[], frame: Frame, k: number, moveOnly = false, pointsFirst = false): PlacedHandle[] {
   const out: PlacedHandle[] = [];
@@ -198,11 +206,13 @@ export function placeHandles(doc: Doc, ids: string[], frame: Frame, k: number, m
       for (let i = 0; i < n; i++) {
         const a = lone.pts[i]!;
         const b = lone.pts[(i + 1) % n]!;
-        if (Math.hypot(b.x - a.x, b.y - a.y) * k >= 70) out.push({ handle: { kind: 'mid', index: i }, p: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });
+        if (Math.hypot(b.x - a.x, b.y - a.y) * k >= MID_DOT_PX) out.push({ handle: { kind: 'mid', index: i }, p: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });
       }
     }
     return out;
   }
+  // Too small on screen for dots: they would sit on top of each other and of the thing itself. It moves and turns.
+  if (Math.max(frame.w, frame.h) * k < smallPx()) return [knob()];
   const g = singleGuide(doc, ids);
   const hw = frame.w / 2;
   const hh = frame.h / 2;
@@ -221,8 +231,8 @@ export function placeHandles(doc: Doc, ids: string[], frame: Frame, k: number, m
     const corner = lx !== 0 && ly !== 0;
     if (!corner) {
       if (pointy && !stretchy) continue; // points already cover reshaping
-      if (lx === 0 && wPx < 56) continue;
-      if (ly === 0 && hPx < 56) continue;
+      if (lx === 0 && wPx < SIDE_DOT_PX) continue;
+      if (ly === 0 && hPx < SIDE_DOT_PX) continue;
       if (lx !== 0 && frame.w === 0) continue;
       if (ly !== 0 && frame.h === 0) continue;
     }
@@ -247,7 +257,7 @@ export function placeHandles(doc: Doc, ids: string[], frame: Frame, k: number, m
       for (let i = 0; i < count; i++) {
         const a = pts[i]!;
         const b = pts[(i + 1) % n]!;
-        if (Math.hypot(b.x - a.x, b.y - a.y) * k < 70) continue;
+        if (Math.hypot(b.x - a.x, b.y - a.y) * k < MID_DOT_PX) continue;
         // On a curve the "+" sits on the curve itself, not on the straight chord.
         const e = edges && edges.length === count ? edges[i] : undefined;
         const p = e ? evalC(e.c, (e.t0 + e.t1) / 2) : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };

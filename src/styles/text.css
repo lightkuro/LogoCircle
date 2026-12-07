@@ -22,10 +22,44 @@
   box-shadow: inset 0 0 0 1px var(--border-strong);
   overflow: hidden;
 }
+.tx-preview {
+  /* Text too long for the box is cut off at its end, not shrunk; shorter text sits in the middle (the auto margins). */
+  justify-content: flex-start;
+  align-items: flex-start;
+}
 .tx-preview svg {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
+  flex-shrink: 0;
+  margin: auto;
+}
+/* The field for the text: one line that grows to three as lines are typed. */
+.tx-field {
+  display: block;
+  height: auto;
+  min-height: 44px;
+  padding: 10px 12px;
+  line-height: 22px;
+  resize: none;
+  overflow-y: auto;
+  font: inherit;
+  line-height: 22px;
+  color: inherit;
+}
+/* Fit canvas, Wrap, and how lines line up */
+.tx-lines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.tx-align {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.tx-align .tx-pill {
+  padding: 0 10px;
 }
 .tx-checker {
   background-color: #fff;
@@ -408,6 +442,10 @@
 .txp[data-shown] {
   transform: none;
 }
+/* Size has more rows than the other pages: room for them without scrolling. */
+.txp[data-tall] {
+  height: min(50dvh + 64px, 464px);
+}
 .txp[data-expanded] {
   height: 92dvh;
 }
@@ -493,7 +531,7 @@
 }
 .txp-entry {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   margin-top: 8px;
 }
@@ -703,4 +741,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* Desktop: the line controls take little height, so the fonts above keep their room. */
+.tx-desk-controls .tx-lines {
+  min-height: 36px;
+}
+.tx-desk-controls .tx-lines .tx-pill {
+  height: 30px;
 }

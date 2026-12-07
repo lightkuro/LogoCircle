@@ -1,6 +1,6 @@
-// Cloudflare Workers static assets (free). The small Worker in ./worker only runs for "/" and
-// "/photo", to send each address to the right app (see src/sites.ts); every other file is served
-// without it, and those requests are free and unlimited.
+// Cloudflare Workers static assets (free). The small Worker in ./worker runs for "/" and "/photo",
+// to send each address to the right app (see src/sites.ts), and for anything that is not a file of
+// the site. Every file that is there is served without it, and those requests are free and unlimited.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "logocircle",
@@ -9,7 +9,9 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // What is not there is left to the Worker. Never "single-page-application": that answers a script
+    // of an earlier release with the page itself, as if it were the script, and to be kept for a year.
+    "not_found_handling": "none",
     "run_worker_first": ["/", "/photo", "/photo/"]
   }
 }

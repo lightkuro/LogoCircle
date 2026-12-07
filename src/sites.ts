@@ -79,6 +79,27 @@ export function mixHome(search = ''): string {
 }
 
 /**
+ * Go to the other app, once `save` has stored what is on screen, or after `wait` ms if it has not
+ * finished by then. Going must never depend on the save: storage that does not answer (it happens,
+ * on phones above all, to a page that was put aside and brought back) left the menu's button doing
+ * nothing at all. Each app also saves by itself when its page is left.
+ */
+export function goWhenSaved(to: string, save: () => Promise<unknown>, wait = 1500): void {
+  let gone = false;
+  const go = (): void => {
+    if (gone) return;
+    gone = true;
+    location.assign(to);
+  };
+  setTimeout(go, wait);
+  try {
+    void save().then(go, go);
+  } catch {
+    go();
+  }
+}
+
+/**
  * Called first thing by each app's page. If the page has been reached at an address that is not
  * the app's own (the Worker normally sees to that, but a page can also arrive from a cache or a
  * fallback), go to the right one and say so, so the page does not start up for nothing.

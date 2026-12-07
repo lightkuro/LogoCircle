@@ -1,14 +1,14 @@
 {
   "name": "logocircle",
   "private": true,
-  "version": "1.43.0",
+  "version": "1.44.0",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {
     "predev": "node scripts/fetch-extras.mjs",
     "dev": "vite",
     "prebuild": "node scripts/fetch-extras.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/check-offline.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -16,6 +16,7 @@
     "deploy": "npm run build && wrangler deploy",
     "e2e": "node e2e/smoke.mjs",
     "e2e:split": "node e2e/split.mjs",
+    "e2e:update": "node e2e/update.mjs",
     "e2e:recovery": "node e2e/recovery.mjs",
     "logo": "node scripts/logo.mjs"
   },

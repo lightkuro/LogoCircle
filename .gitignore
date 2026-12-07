@@ -7,3 +7,6 @@ test-results
 playwright-report
 e2e/shots
 public/photomix/extras
+*.tsbuildinfo
+# desktop e2e screenshots that are not used in the docs
+desktop/test/shots/0[3-7]*.png

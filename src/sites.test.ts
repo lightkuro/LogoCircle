@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { originOf, redirectFor, siteOf } from './sites';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { goWhenSaved, originOf, redirectFor, siteOf } from './sites';
 
 const url = (s: string): URL => new URL(s);
 
@@ -45,5 +45,46 @@ describe('where a request is sent', () => {
     expect(redirectFor(url('https://logocircle.someone.workers.dev/photo'))).toBeNull();
     expect(redirectFor(url('http://logo.kuro.localhost:8797/photo'))).toBe('http://mix.kuro.localhost:8797/');
     expect(originOf('logo', url('http://mix.kuro.localhost:8797/'), 'kuro.localhost')).toBe('http://logo.kuro.localhost:8797');
+  });
+});
+
+describe('going to the other app', () => {
+  const went: string[] = [];
+  const stub = (): void => {
+    went.length = 0;
+    vi.useFakeTimers();
+    vi.stubGlobal('location', { assign: (to: string) => went.push(to) });
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('goes as soon as the save is done, once', async () => {
+    stub();
+    goWhenSaved('https://mix.kurolight.dev/', () => Promise.resolve());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(went).toEqual(['https://mix.kurolight.dev/']);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(went).toHaveLength(1);
+  });
+
+  it('goes all the same when the save fails or throws', async () => {
+    stub();
+    goWhenSaved('/a', () => Promise.reject(new Error('full')));
+    goWhenSaved('/b', () => {
+      throw new Error('no storage');
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(went.sort()).toEqual(['/a', '/b']);
+  });
+
+  it('does not wait for a save that never finishes', async () => {
+    stub();
+    goWhenSaved('/photo', () => new Promise(() => undefined), 1500);
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(went).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(went).toEqual(['/photo']);
   });
 });

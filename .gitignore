@@ -6,6 +6,7 @@ dist
 test-results
 playwright-report
 e2e/shots
+e2e/.update
 public/photomix/extras
 *.tsbuildinfo
 # desktop e2e screenshots that are not used in the docs

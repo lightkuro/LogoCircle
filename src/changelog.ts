@@ -11,7 +11,7 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
-    version: '1.44',
+    version: '1.45',
     date: '7 Dec 2026',
     changes: [
       'Text can be long and have several lines. A new text is kept small enough to fit the canvas, and long lines wrap; switch either off with Fit canvas and Wrap under Size',
@@ -22,6 +22,14 @@ export const CHANGELOG: Release[] = [
       'Small things show fewer dots: the dots that add a point and the side dots step aside sooner, and something tiny on screen only moves and turns until zoomed in',
       'One at a time: a Clear button in the bar at the bottom lets go of everything, and a tap on empty canvas ends it and goes back to the way of selecting from before',
       'Export: PDF added. Image sizes show after tapping PNG, and Copy SVG code is under the three dots beside Download SVG',
+    ],
+  },
+  {
+    version: '1.44',
+    date: '7 Dec 2026',
+    changes: [
+      'LogoCircle no longer opens as an empty page after an update, as it could when coming back from PhotoCircle Mix. A new version now takes over by itself, and a browser left with the empty page comes right on its next visit',
+      'The menu buttons between LogoCircle and PhotoCircle Mix always go, even when saving is slow or does not finish',
     ],
   },
   {

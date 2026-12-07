@@ -103,7 +103,7 @@ try {
   await page.goto(at('logo', '/photo'));
   await isMix(page);
   check(where(page) === at('mix'), 'and a browser following it lands on Mix');
-  // A path with no page of its own falls back to LogoCircle's page: on Mix's address that page sends itself home.
+  // A path with no page of its own leads to the app at that address (the Worker sends it to the root).
   await page.goto(at('mix', '/nothing-here'));
   await isMix(page);
   check(where(page) === at('mix'), "an unknown path on Mix's address ends at Mix, not at LogoCircle");
@@ -139,6 +139,24 @@ try {
   check(page.url() === at('logo'), "and Mix's menu goes back to LogoCircle's");
   const saved = await page.evaluate(() => window.__lc.doc().id);
   const logoStores = await page.evaluate(() => indexedDB.databases().then((d) => d.map((x) => x.name)));
+  // Storage that stops answering (it happens to a page a phone put aside and brought back) must not
+  // hold the way to Mix shut: the button used to wait for the save, and so did nothing at all.
+  await page.evaluate(() => {
+    IDBDatabase.prototype.transaction = function () {
+      const tx = {};
+      tx.objectStore = () => ({ put: () => ({}), get: () => ({}), delete: () => ({}), transaction: tx });
+      return tx;
+    };
+  });
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByText('PhotoCircle Mix (experimental)').click();
+  const out = await page
+    .waitForURL((u) => u.origin === new URL(at('mix')).origin, { timeout: 6000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(out, 'the way to Mix still works when saving never finishes');
 
   console.log('Logos, through the hidden frame');
   await page.goto(at('mix'));

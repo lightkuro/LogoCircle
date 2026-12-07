@@ -28,7 +28,7 @@ cpSync(dist, web, {
 
 // No service worker: nothing to cache when every file is already on the disk.
 for (const name of readdirSync(web)) {
-  if (/^(sw\.js|registerSW\.js|workbox-.*\.js)(\.map)?$/.test(name)) rmSync(join(web, name));
+  if (/^(sw\.js|sw-takeover\.js|registerSW\.js|workbox-.*\.js)(\.map)?$/.test(name)) rmSync(join(web, name));
   if (name.endsWith('.html')) {
     const file = join(web, name);
     writeFileSync(file, readFileSync(file, 'utf8').replace(/<script[^>]*registerSW\.js[^>]*><\/script>/g, ''));

@@ -78,10 +78,19 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // A new release takes over at once, and the page then reloads itself (registerSW in src/main.tsx).
+        // With injectRegister off the plugin no longer sets these two, and without them a new release
+        // waits until every LogoCircle page is closed: the old page goes on being handed out, asking
+        // for files that release took away.
+        skipWaiting: true,
+        clientsClaim: true,
+        // Reloads pages the release before left open, also when their own scripts never started.
+        importScripts: ['sw-takeover.js'],
         // Fonts are fetched when first used, then kept for offline use.
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         // Photo Mix (its page, code, workers, WebAssembly and model) is only for those who open it.
         globIgnores: [
+          'sw-takeover.js',
           'photomix/**',
           'photo.html',
           'bridge.html',
@@ -120,8 +129,11 @@ export default defineConfig({
         bridge: fileURLToPath(new URL('./bridge.html', import.meta.url)),
       },
       // Photo Mix extras (src/photomix/main/extras) get a chunk of their own, `assets/extras-*`, which the
-      // offline cache leaves out (see globIgnores) however the editor imports them.
-      output: { advancedChunks: { groups: [{ name: 'extras', test: /[\\/]src[\\/]photomix[\\/]main[\\/]extras[\\/]/ }] } },
+      // offline cache leaves out (see globIgnores) however the editor imports them. Only those files:
+      // left to itself the group also takes everything they import (React, the settings, the buttons),
+      // and LogoCircle's page then needs a chunk its offline copy does not have.
+      // scripts/check-offline.mjs fails the build if that happens again.
+      output: { codeSplitting: { includeDependenciesRecursively: false, groups: [{ name: 'extras', test: /[\\/]src[\\/]photomix[\\/]main[\\/]extras[\\/]/ }] } },
     },
   },
   server: { host: true },

@@ -1,4 +1,4 @@
-import { logoHome } from '@/sites';
+import { goWhenSaved, logoHome } from '@/sites';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Download, FilePlus2, ImagePlus, LayoutGrid, Share, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -57,7 +57,7 @@ export function MenuSheet() {
       })}
       {row(<LogoMark />, 'Add a logo', () => useMix.setState({ sheet: 'logos' }))}
       {has && row(<Share />, 'Export', () => useMix.setState({ sheet: 'export' }))}
-      {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign(logoHome())))}
+      {row(<ArrowLeft />, 'Back to LogoCircle', () => goWhenSaved(logoHome(), saveNow, 4000))}
       <p className="pma-foot">Photos stay on this device. Mixes save in this browser as you go.</p>
     </Sheet>
   );

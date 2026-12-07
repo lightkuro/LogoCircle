@@ -1,5 +1,5 @@
 /** The panels that open over the page: the menu, saving the picture, and picking a logo. */
-import { logoHome, mixHome } from '@/sites';
+import { goWhenSaved, logoHome, mixHome } from '@/sites';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Download, FileDown, FileUp, FilePlus2, ImagePlus, LayoutGrid, Settings, Shapes, Share } from 'lucide-react';
 import { Segmented, Sheet, Slider, useIsPhone } from '@/ui/primitives';
@@ -345,7 +345,8 @@ export function MenuSheet() {
           close();
           chooseProjectFile();
         })}
-      {row(<ArrowLeft />, 'Back to LogoCircle', () => void saveNow().finally(() => location.assign(logoHome())))}
+      {/* A mix with large photos can take a few seconds to store: wait that long, no longer. */}
+      {row(<ArrowLeft />, 'Back to LogoCircle', () => goWhenSaved(logoHome(), saveNow, 4000))}
       {row(<Settings />, 'Settings', () => useMix.setState({ sheet: 'settings' }))}
       <p className="pmm-menu-foot">Photos stay on this device. Mixes save {DESKTOP ? 'on this computer' : 'in this browser'} as you go.</p>
     </Sheet>

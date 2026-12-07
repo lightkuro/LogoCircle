@@ -869,6 +869,25 @@ async function phoneLayout(browser) {
     sizeBox.y + sizeBox.height <= panelBox.y + panelBox.height && spacingBox.y + spacingBox.height <= panelBox.y + panelBox.height,
     'Size shows both sliders without scrolling or growing the panel',
   );
+  // Typing a number must not zoom the page on iOS: boxes are 16px or more on touch screens.
+  const numSize = await page
+    .locator('.slider-num')
+    .first()
+    .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  check(numSize >= 16, `the number beside a slider is big enough not to zoom the page when typed in (${numSize}px)`);
+  // and when the keyboard goes, the page is put back where it was
+  await page.locator('.slider-num').first().focus();
+  await page.evaluate(() => {
+    document.documentElement.style.height = '200%';
+    window.scrollTo(0, 300);
+  });
+  const slid = await page.evaluate(() => window.scrollY);
+  await page.waitForFunction(() => document.activeElement?.classList.contains('slider-num'));
+  await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur());
+  await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 1000 }).catch(() => undefined);
+  const after = await page.evaluate(() => window.scrollY);
+  check(slid > 0 && after === 0, `leaving the number box scrolls the page back to the top (${slid} → ${after})`);
+  await page.evaluate(() => (document.documentElement.style.height = ''));
   // the word shows on the canvas, above the panel, and follows the size
   await page.waitForTimeout(500);
   const h0 = (await page.locator('.text-preview').boundingBox()).height;
@@ -1654,6 +1673,8 @@ async function warping(browser) {
   d = await doc();
   const g = d.guides.find((q) => q.id === id);
   check(g.type === 'path' && g.closed, `the circle became a bent path (${g.type})`);
+  check(g.nodes.length >= 4 && g.nodes.length <= 12, `with few points to drag (${g.nodes.length})`);
+  await page.screenshot({ path: join(shots, 'warp-bent.png') });
   check((await svg()) !== before, 'the export changed');
   check(Boolean(d.shapes[0]?.from) && width(d.shapes[0]) > w0 + 40, `the color follows the bent outline (${width(d.shapes[0]).toFixed(0)} wide, was ${w0.toFixed(0)})`);
   w = await warp();

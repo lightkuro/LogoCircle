@@ -11,6 +11,15 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.43',
+    date: '7 Dec 2026',
+    changes: [
+      'Warped outlines have far fewer points: a bent circle has about eight to drag instead of dozens, still smooth, and warping it again adds few more',
+      'Typing a number beside a slider on an iPhone no longer zooms the page, and the bars are back in place when the keyboard closes',
+      'On phones, the folded Color button is a rounded square',
+    ],
+  },
+  {
     version: '1.42',
     date: '7 Dec 2026',
     changes: ['On phones, folded colors are one button named Color, in the middle of the left edge. Drag it up or down to move it; it stays where it is left'],

@@ -172,11 +172,13 @@ select {
   color: inherit;
 }
 
+/* Under 16px, iOS zooms the page in on a box being typed into, and leaves it zoomed: never smaller
+   on touch screens, whatever size a box is given elsewhere. */
 @media (pointer: coarse) {
   input,
   textarea,
   select {
-    font-size: 16px;
+    font-size: 16px !important;
   }
 }
 
@@ -1790,13 +1792,12 @@ html[data-layout='phone'] .tool {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: 52px;
-  height: 52px;
+  gap: 3px;
+  width: 50px;
+  height: 58px;
   padding: 0;
   border: 0;
-  border-radius: 999px;
-  corner-shape: round;
+  border-radius: calc(16px * var(--g2));
   color: var(--text);
   /* dragged up and down with a finger, not scrolled */
   touch-action: none;
@@ -1809,8 +1810,9 @@ html[data-layout='phone'] .tool {
   color: var(--muted);
 }
 html[data-labels='off'] .color-fold {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
+  border-radius: calc(14px * var(--g2));
 }
 html[data-labels='off'] .color-fold-name {
   display: none;

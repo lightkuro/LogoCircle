@@ -3,8 +3,9 @@
  *
  * Nothing stays a circle or a rectangle once it is bent, so every warped outline becomes a pen
  * path (an outline made of exact edges stays one, so a word's letters keep their holes), made of
- * cubic pieces: each edge is turned into cubics, cut smaller until the warped piece is within a
- * quarter of a unit of the warped original, and its control points warped. Fills that follow
+ * cubic pieces: each edge is turned into cubics and each cubic warped by its ends and the warp's
+ * slope there, cut smaller only while it strays more than a unit (a tenth of a percent of the
+ * board) from the warped original, so a bent circle has about eight points, not dozens. Fills that follow
  * their outlines are worked out again from them, as after any reshape; shapes that stand alone
  * have their own edges warped the same way.
  */
@@ -24,7 +25,7 @@ export interface WarpBox {
 }
 
 /** How close a warped piece must stay to the warped original, in document units. */
-const TOL = 0.25;
+const TOL = 1;
 
 /**
  * A box to lay the grid over: the selection's, made a little taller (or wider) when it is very
@@ -103,33 +104,50 @@ const pts = (c: CubicC): [Pt, Pt, Pt, Pt] => [
   { x: c.x3, y: c.y3 },
 ];
 
-/** A cubic through the warp: its control points warped, after cutting it until that is close enough. */
-export function warpCubic(c: CubicC, f: (p: Pt) => Pt, out: CubicC[] = [], depth = 0): CubicC[] {
+/** Where the warp takes a short step `v` from `p`: the step through the warp's slope at `p`. */
+function stepAt(f: (p: Pt) => Pt, p: Pt, v: Pt): Pt {
+  const e = 1e-4;
+  const a = f({ x: p.x + v.x * e, y: p.y + v.y * e });
+  const b = f({ x: p.x - v.x * e, y: p.y - v.y * e });
+  return { x: (a.x - b.x) / (2 * e), y: (a.y - b.y) / (2 * e) };
+}
+
+/**
+ * A cubic through the warp. Its ends are warped, and its handles turned and stretched as the warp
+ * turns and stretches things there, so the warped piece leaves and arrives in the right direction
+ * at the right speed; it is cut in two only while it strays more than `tol` from the warped
+ * original. Pieces that met smoothly still meet smoothly.
+ */
+export function warpCubic(c: CubicC, f: (p: Pt) => Pt, out: CubicC[] = [], tol = TOL, depth = 0): CubicC[] {
   const [p0, p1, p2, p3] = pts(c);
-  const m = cubicOf(f(p0), f(p1), f(p2), f(p3));
+  const q0 = f(p0);
+  const q3 = f(p3);
+  const d0 = stepAt(f, p0, { x: p1.x - p0.x, y: p1.y - p0.y });
+  const d3 = stepAt(f, p3, { x: p3.x - p2.x, y: p3.y - p2.y });
+  const m = cubicOf(q0, { x: q0.x + d0.x, y: q0.y + d0.y }, { x: q3.x - d3.x, y: q3.y - d3.y }, q3);
   let worst = 0;
   if (depth < 10) {
-    for (const t of [0.25, 0.5, 0.75]) {
+    for (const t of [0.2, 0.4, 0.5, 0.6, 0.8]) {
       const want = f(evalC(c, t));
       const got = evalC(m, t);
       worst = Math.max(worst, Math.hypot(want.x - got.x, want.y - got.y));
     }
   }
-  if (worst <= TOL) {
+  if (worst <= tol) {
     out.push(m);
     return out;
   }
-  warpCubic(subCubic(c, 0, 0.5), f, out, depth + 1);
-  warpCubic(subCubic(c, 0.5, 1), f, out, depth + 1);
+  warpCubic(subCubic(c, 0, 0.5), f, out, tol, depth + 1);
+  warpCubic(subCubic(c, 0.5, 1), f, out, tol, depth + 1);
   return out;
 }
 
 const asEdge = (c: CubicC): Edge => ({ c, t0: 0, t1: 1 });
 
 /** A chain's edges through the warp, as cubic edges. */
-function warpEdges(edges: readonly Edge[], f: (p: Pt) => Pt): CubicC[] {
+function warpEdges(edges: readonly Edge[], f: (p: Pt) => Pt, tol = TOL): CubicC[] {
   const out: CubicC[] = [];
-  for (const e of edges) for (const c of edgeCubics(e)) warpCubic(c, f, out);
+  for (const e of edges) for (const c of edgeCubics(e)) warpCubic(c, f, out, tol);
   return out;
 }
 

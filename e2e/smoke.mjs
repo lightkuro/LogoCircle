@@ -2427,6 +2427,18 @@ async function textLines(browser) {
     await page.waitForTimeout(150);
     const u = await ui();
     check(u.sel === n && u.tool === 'arrange', 'tapping the color it already has keeps the word selected');
+    // That second tap is for changing the color itself: its panel opens, and what is picked there shows on the word.
+    const colorPanel = page.locator('.color-panel');
+    check((await colorPanel.count()) === 1 && (await page.evaluate(() => window.__lc.ui().colorPanel)) === 1, 'and opens that color, to change it');
+    const before = await page.evaluate(() => window.__lc.doc().palette[1]);
+    const area = await colorPanel.locator('.react-colorful__saturation, [role=slider]').first().boundingBox();
+    if (area) await page.touchscreen.tap(area.x + area.width * 0.3, area.y + area.height * 0.4);
+    await page.waitForTimeout(250);
+    const after = await page.evaluate(() => ({ color: window.__lc.doc().palette[1], sel: window.__lc.ui().selection.length, fills: [...new Set(window.__lc.doc().shapes.map((s) => s.fill))] }));
+    check(after.color !== before && after.sel === n && after.fills.length === 1 && after.fills[0] === 1, `a color picked there changes the word, still selected (${before} → ${after.color})`);
+    await swatch(2).click();
+    await page.waitForTimeout(200);
+    check((await colorPanel.count()) === 0 && (await ui()).sel === n, 'a third tap closes it again');
     // Retyping keeps the new color.
     const gid = await page.evaluate(() => Object.keys(window.__lc.doc().groups)[0]);
     await page.evaluate((g) => window.__lc.ui().set({ sheet: 'text', textTarget: g }), gid);

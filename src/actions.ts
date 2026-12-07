@@ -426,9 +426,10 @@ export function colorLimit(): number {
 }
 
 /**
- * Click on a swatch. With something selected it colors that. Otherwise it
- * picks the color up for coloring areas; clicking the color already in hand
- * opens its small panel.
+ * Click on a swatch. With something selected it colors that; a click on the
+ * color the selection already has opens that color's small panel, to change
+ * the color itself. With nothing selected it picks the color up for coloring
+ * areas, and clicking the color already in hand opens its panel.
  */
 export function pickInk(ink: number): void {
   const s = ui();
@@ -438,9 +439,9 @@ export function pickInk(ink: number): void {
     return;
   }
   if (s.tool === 'arrange' && s.selection.length && canColorSelection()) {
-    // Already that color: nothing changes, and the selection stays.
-    colorSelection(ink);
-    useUi.setState({ ink, colorPanel: null });
+    // Already that color: the selection stays, and the second tap is for changing the color itself.
+    if (colorSelection(ink)) useUi.setState({ ink, colorPanel: null });
+    else useUi.setState({ ink, colorPanel: s.colorPanel === ink ? null : ink, colorAnchor: null });
     return;
   }
   if (s.tool === 'color' && !s.erasing && s.ink === ink) {

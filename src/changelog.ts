@@ -11,6 +11,11 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.48',
+    date: '7 Dec 2026',
+    changes: ['With something selected, tapping a color colors it, and tapping that color again opens it so the color itself can be changed. The selection stays'],
+  },
+  {
     version: '1.47',
     date: '7 Dec 2026',
     changes: [

@@ -1668,7 +1668,7 @@ async function blank(browser) {
   await sheet.waitFor();
   await sheet.getByRole('radio', { name: /Portrait/ }).click();
   // The boxes fill in on the next render: give them a moment rather than read them at once.
-  await page.waitForFunction(() => document.querySelector('[role="dialog"] input[aria-label="Width"]')?.value === '1080', null, { timeout: 2000 }).catch(() => undefined);
+  await page.waitForFunction(() => document.querySelector('[role="dialog"] input[aria-label="Height"]')?.value === '1350', null, { timeout: 2000 }).catch(() => undefined);
   const cardW = await sheet.getByRole('textbox', { name: 'Width' }).inputValue();
   const cardH = await sheet.getByRole('textbox', { name: 'Height' }).inputValue();
   check(cardW === '1080' && cardH === '1350', `a size card fills in the size (${cardW} × ${cardH})`);

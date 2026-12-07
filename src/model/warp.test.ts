@@ -84,8 +84,31 @@ describe('warping a logo', () => {
     const f = warpPoint(box, grid);
     const want = along(doc.guides[0]!, 64).map(f);
     // every warped point of the circle lies on the new outline, and the top went up
-    expect(farthest(want, g)).toBeLessThan(0.3);
+    expect(farthest(want, g)).toBeLessThan(1.05);
     expect(ringsBBox(guideCenterline(g).map((c) => c.edges)).y).toBeLessThan(290);
+  });
+
+  it('a bent circle has few points, and bending it again adds few more', () => {
+    const doc: Doc = { ...newDoc(), guides: [circle('c', 500, 500, 200)] };
+    let grid = moveWarpPoint(boxGrid(box), 1, { x: 520, y: 200 });
+    grid = moveWarpPoint(grid, 8, { x: 780, y: 760 });
+    const once = warpItems(doc, ['c'], box, grid);
+    const count = (d: Doc): number => {
+      const g = d.guides[0]!;
+      return g.type === 'path' ? g.nodes.length : 0;
+    };
+    expect(count(once)).toBeGreaterThanOrEqual(4);
+    expect(count(once)).toBeLessThanOrEqual(12);
+    const twice = warpItems(once, ['c'], box, moveWarpPoint(boxGrid(box), 7, { x: 480, y: 760 }));
+    expect(count(twice)).toBeLessThanOrEqual(count(once) + 4);
+    // and the points still meet smoothly: each handle pair stays in line through its point
+    const g = once.guides[0]!;
+    if (g.type !== 'path') throw new Error('not a path');
+    for (const n of g.nodes) {
+      const a = Math.atan2(n.oy! - n.y, n.ox! - n.x);
+      const b = Math.atan2(n.y - n.iy!, n.x - n.ix!);
+      expect(Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))).toBeLessThan(0.01);
+    }
   });
 
   it('keeps a turned box turned', () => {

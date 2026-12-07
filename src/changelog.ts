@@ -11,11 +11,20 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
-    version: '1.43',
+    version: '1.44',
     date: '7 Dec 2026',
     changes: [
       'LogoCircle no longer opens as an empty page after an update, as it could when coming back from PhotoCircle Mix. A new version now takes over by itself, and a browser left with the empty page comes right on its next visit',
       'The menu buttons between LogoCircle and PhotoCircle Mix always go, even when saving is slow or does not finish',
+    ],
+  },
+  {
+    version: '1.43',
+    date: '7 Dec 2026',
+    changes: [
+      'Warped outlines have far fewer points: a bent circle has about eight to drag instead of dozens, still smooth, and warping it again adds few more',
+      'Typing a number beside a slider on an iPhone no longer zooms the page, and the bars are back in place when the keyboard closes',
+      'On phones, the folded Color button is a rounded square',
     ],
   },
   {

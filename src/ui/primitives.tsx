@@ -159,7 +159,9 @@ function SliderNumber({ value, min, max, format, label, onSet }: { value: number
       value={text ?? shown}
       onFocus={(e) => {
         setText(String(value));
-        requestAnimationFrame(() => e.target.select());
+        // select() would focus the box again if it was left in the meantime
+        const box = e.target;
+        requestAnimationFrame(() => document.activeElement === box && box.select());
       }}
       onChange={(e) => setText(e.target.value)}
       onBlur={apply}

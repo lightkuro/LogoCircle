@@ -38,7 +38,7 @@ import {
   Type,
 } from 'lucide-react';
 import { useDoc } from '@/store/doc';
-import { remember, useUi, type SelectMode } from '@/store/ui';
+import { remember, stored, useUi, type SelectMode } from '@/store/ui';
 import { buzz, layoutKindNow, settings, useIsPhone, useIsSide, useIsTouch, useSettings } from '@/store/settings';
 import { useKeys } from '@/keys';
 import { resolveFill } from '@/model/doc';
@@ -453,15 +453,7 @@ export function ColorStrip() {
     useUi.setState({ colorsFolded: v, colorPanel: null });
     remember('lc.colorsFolded', v ? '1' : '');
   };
-  if (folded) {
-    return (
-      <div className="color-strip-area is-folded">
-        <button type="button" className="glass color-fold" aria-label="Show colors" aria-expanded={false} onClick={() => fold(false)}>
-          {erasing ? <EraseIcon /> : <span className="swatch-dot" style={{ background: resolveFill({ palette }, ink) }} />}
-        </button>
-      </div>
-    );
-  }
+  if (folded) return <FoldedColor erasing={erasing} color={resolveFill({ palette }, ink)} onOpen={() => fold(false)} />;
   return (
     <div className="color-strip-area">
       <div className="glass color-strip" role="toolbar" aria-label="Colors" aria-orientation="vertical">
@@ -470,6 +462,77 @@ export function ColorStrip() {
           <ChevronLeft />
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The folded colors: one button named Color, in the middle of where the colors
+ * run. Dragged up or down, it stays where it is left.
+ */
+function FoldedColor({ erasing, color, onOpen }: { erasing: boolean; color: string; onOpen: () => void }) {
+  const area = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const [y, setY] = useState(() => Number(stored('lc.colorY', '0')) || 0);
+  const drag = useRef<{ id: number; start: number; from: number; moved: boolean } | null>(null);
+  const moved = useRef(false);
+  // How far it can go either way and stay inside the area.
+  const clamp = (v: number): number => {
+    const a = area.current;
+    const b = button.current;
+    if (!a || !b) return v;
+    const room = Math.max(0, (a.clientHeight - b.offsetHeight) / 2);
+    return Math.max(-room, Math.min(room, v));
+  };
+  useLayoutEffect(() => {
+    const fit = (): void => setY((v) => clamp(v));
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  return (
+    <div ref={area} className="color-strip-area is-folded">
+      <button
+        ref={button}
+        type="button"
+        className="glass color-fold"
+        aria-label="Show colors"
+        aria-expanded={false}
+        style={y ? { translate: `0 ${y}px` } : undefined}
+        onPointerDown={(e) => {
+          drag.current = { id: e.pointerId, start: e.clientY, from: y, moved: false };
+          moved.current = false;
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || d.id !== e.pointerId) return;
+          const dy = e.clientY - d.start;
+          if (!d.moved && Math.abs(dy) < 6) return;
+          if (!d.moved) {
+            d.moved = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }
+          setY(clamp(d.from + dy));
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current;
+          drag.current = null;
+          if (!d?.moved) return;
+          moved.current = true;
+          remember('lc.colorY', String(Math.round(clamp(d.from + e.clientY - d.start))));
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+        onClick={() => {
+          // the end of a drag is not a tap
+          if (moved.current) moved.current = false;
+          else onOpen();
+        }}
+      >
+        {erasing ? <EraseIcon /> : <span className="swatch-dot" style={{ background: color }} />}
+        <span className="color-fold-name">Color</span>
+      </button>
     </div>
   );
 }

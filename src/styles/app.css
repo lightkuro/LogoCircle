@@ -1787,15 +1787,33 @@ html[data-layout='phone'] .tool {
 .color-fold {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  gap: 2px;
+  width: 52px;
+  height: 52px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   corner-shape: round;
   color: var(--text);
+  /* dragged up and down with a finger, not scrolled */
+  touch-action: none;
   transition: transform 160ms var(--ease-out);
+}
+.color-fold-name {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--muted);
+}
+html[data-labels='off'] .color-fold {
+  width: 40px;
+  height: 40px;
+}
+html[data-labels='off'] .color-fold-name {
+  display: none;
 }
 .color-fold:active {
   transform: scale(0.94);
@@ -1805,8 +1823,12 @@ html[data-layout='phone'] .tool {
   height: 20px;
 }
 .color-fold .swatch-dot {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
+}
+html[data-labels='off'] .color-fold .swatch-dot {
+  width: 30px;
+  height: 30px;
 }
 /* a comfortable target around the small button */
 .color-fold::before {
@@ -2154,14 +2176,7 @@ html[data-layout='side'] .dialog[data-place='top-right'] {
   background: var(--hover);
 }
 
-/* Folded colors: one dot in the lower corner, just above the bars along the bottom. */
-.color-strip-area.is-folded {
-  top: auto;
-  bottom: calc(var(--safe-bottom) + 146px);
-}
-html[data-labels='off'] .color-strip-area.is-folded {
-  bottom: calc(var(--safe-bottom) + 132px);
-}
+/* Folded colors: one button, in the middle of where the colors run unless dragged up or down. */
 html[data-layout='side'] .color-strip-area.is-folded {
   align-self: flex-end;
 }

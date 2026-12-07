@@ -11,6 +11,11 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.42',
+    date: '7 Dec 2026',
+    changes: ['On phones, folded colors are one button named Color, in the middle of the left edge. Drag it up or down to move it; it stays where it is left'],
+  },
+  {
     version: '1.41',
     date: '6 Dec 2026',
     changes: [

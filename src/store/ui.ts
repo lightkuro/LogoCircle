@@ -106,7 +106,7 @@ interface UiState {
   setView: (view: View) => void;
 }
 
-const stored = (key: string, fallback: string): string => {
+export const stored = (key: string, fallback: string): string => {
   try {
     return localStorage.getItem(key) ?? fallback;
   } catch {

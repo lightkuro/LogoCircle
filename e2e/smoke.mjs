@@ -803,6 +803,27 @@ async function phoneLayout(browser) {
   check(strip.x < 20 && strip.height > strip.width * 2, 'the colors run down the left edge');
   await btn('Hide colors').click();
   check((await page.getByRole('toolbar', { name: 'Colors' }).count()) === 0, 'and fold away');
+  const dot = await btn('Show colors').boundingBox();
+  const mid = (b) => b.y + b.height / 2;
+  check(
+    (await btn('Show colors').innerText()).trim() === 'Color' && Math.abs(mid(dot) - mid(strip)) < 4 && dot.width >= 48,
+    `folded, they are one button named Color, in the middle of where they ran (${Math.round(mid(dot))} vs ${Math.round(mid(strip))})`,
+  );
+  // a finger drags it down; it stays folded, and stays put after a reload
+  const cdpDot = await ctx.newCDPSession(page);
+  const at = (y) => [{ x: dot.x + dot.width / 2, y }];
+  await cdpDot.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(mid(dot)) });
+  for (let i = 1; i <= 8; i++) await cdpDot.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(mid(dot) + i * 15) });
+  await cdpDot.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(200);
+  const dragged = await btn('Show colors').boundingBox();
+  check(
+    Math.abs(dragged.y - dot.y - 120) < 3 && (await page.getByRole('toolbar', { name: 'Colors' }).count()) === 0,
+    `dragging it moves it down (${Math.round(dragged.y - dot.y)} px) and leaves the colors folded`,
+  );
+  await page.reload();
+  await btn('Show colors').waitFor();
+  check(Math.abs((await btn('Show colors').boundingBox()).y - dragged.y) < 3, 'and it stays there after a reload');
   await btn('Show colors').click();
 
   // The LogoCircle menu drops down from its button at the top, and swipes up (or taps away) to close.

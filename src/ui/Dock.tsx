@@ -233,10 +233,10 @@ function Group({
     close: () => setOpen(false),
     list,
   });
-  const pick = (e: Entry): void => {
+  const pick = (e: Entry, fold = false): void => {
     if (e.children) {
-      // a heading's own click picks its main entry (with a mouse, and not partway through a slide)
-      const main = !touch && !slide.active() ? e.children.find((c) => c.id === e.main) : undefined;
+      // A heading picks its main entry. Its arrow (on touch screens), or resting on it partway through a slide, shows what is under it instead.
+      const main = !fold && !slide.active() ? e.children.find((c) => c.id === e.main) : undefined;
       if (!main) return setUnfolded(touch ? (unfolded === e.id ? null : e.id) : e.id);
       e = main;
     }
@@ -275,7 +275,8 @@ function Group({
           }}
           onClick={(ev) => {
             if (beside) besideFrom(ev.currentTarget);
-            pick(e);
+            // touch: the arrow at the end of a heading opens its list; the rest of the row picks its usual choice
+            pick(e, !beside && !!(ev.target as Element).closest?.('.menu-fold-hit'));
           }}
           onContextMenu={pin ? (ev) => pinMenu(e, ev.nativeEvent) : undefined}
         >
@@ -284,7 +285,14 @@ function Group({
           {e.keys && <kbd>{e.keys}</kbd>}
           {/* a switch shows its state with its icon, after the words */}
           {e.checked !== undefined && <span className="menu-trail">{e.icon}</span>}
-          {e.children && (beside ? <ChevronRight className="menu-fold" aria-hidden /> : <ChevronDown className="menu-fold" data-open={unfolded === e.id || undefined} aria-hidden />)}
+          {e.children &&
+            (beside ? (
+              <ChevronRight className="menu-fold" aria-hidden />
+            ) : (
+              <span className="menu-fold-hit" data-plain={!e.main || undefined} title={unfolded === e.id ? 'Show less' : 'Show more'}>
+                <ChevronDown className="menu-fold" data-open={unfolded === e.id || undefined} aria-hidden />
+              </span>
+            ))}
         </button>
         {e.children && unfolded === e.id && !beside && e.children.map((c) => row(c, true))}
         {e.children && unfolded === e.id && beside && (

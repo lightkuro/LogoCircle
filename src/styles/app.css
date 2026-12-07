@@ -886,7 +886,7 @@ select {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   min-width: 0;
 }
 .slider-control {
@@ -926,7 +926,9 @@ select {
   transform: scale(1.12);
 }
 .slider-num {
+  /* as wide as the slider's longest value (set on the box itself), so the track has the rest */
   width: 5.2ch;
+  box-sizing: border-box;
   height: 30px;
   padding: 0 4px;
   border: 0;
@@ -2169,6 +2171,25 @@ html[data-layout='side'] .dialog[data-place='top-right'] {
 }
 .menu-item .menu-fold[data-open] {
   transform: rotate(180deg);
+}
+/* Touch: the arrow at the end of a heading is its own target. It opens the heading's list; the rest of the row picks the usual choice. */
+.menu-fold-hit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  width: 46px;
+  margin: 0 -10px 0 auto;
+  border-left: 1px solid var(--border);
+}
+.menu-fold-hit .menu-fold {
+  margin: 0;
+}
+/* a heading with no usual choice opens wherever it is tapped: no separate arrow */
+.menu-fold-hit[data-plain] {
+  width: auto;
+  margin-right: 0;
+  border-left: 0;
 }
 .menu-item.menu-inner,
 .fold-rows .menu-item {

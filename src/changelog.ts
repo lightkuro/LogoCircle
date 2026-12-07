@@ -11,6 +11,14 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: '1.46',
+    date: '7 Dec 2026',
+    changes: [
+      'On phones, tapping Move or Selection in the Select list picks the usual one (Move, Box select) straight away. The arrow at the end of the row shows the others',
+      'Sliders: the knob no longer covers the name beside it at its lowest setting, and the slider uses the room up to its number',
+    ],
+  },
+  {
     version: '1.45',
     date: '7 Dec 2026',
     changes: [

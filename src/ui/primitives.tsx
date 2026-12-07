@@ -142,7 +142,24 @@ export function Segmented<T extends string>({
 // --- Slider -----------------------------------------------------------------
 
 /** The number beside a slider: click it to type an exact value. */
-function SliderNumber({ value, min, max, format, label, onSet }: { value: number; min: number; max: number; format?: (v: number) => string; label: string; onSet: (v: number) => void }) {
+function SliderNumber({
+  value,
+  min,
+  max,
+  chars,
+  format,
+  label,
+  onSet,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  /** How many characters the slider's longest value takes: the box is that wide, so the track gets the rest of the room. */
+  chars: number;
+  format?: (v: number) => string;
+  label: string;
+  onSet: (v: number) => void;
+}) {
   const [text, setText] = useState<string | null>(null);
   const shown = format ? format(value) : String(value);
   const apply = (): void => {
@@ -154,6 +171,7 @@ function SliderNumber({ value, min, max, format, label, onSet }: { value: number
   return (
     <input
       className="slider-num"
+      style={{ width: `calc(${Math.max(chars, (text ?? shown).length)}ch + 10px)` }}
       inputMode="decimal"
       aria-label={`${label} value`}
       value={text ?? shown}
@@ -205,9 +223,12 @@ export function Slider({
   typeMax?: number;
   hideValue?: boolean;
 }) {
+  const fmt = (v: number): string => (format ? format(v) : String(v));
   return (
     <div className="slider" data-vaul-no-drag>
+      {/* edge: at either end the thumb stops inside the track, instead of hanging over whatever is beside the slider */}
       <BaseSlider.Root
+        thumbAlignment="edge"
         value={Math.max(min, Math.min(max, value))}
         min={min}
         max={max}
@@ -228,6 +249,7 @@ export function Slider({
           value={value}
           min={min}
           max={typeMax ?? max}
+          chars={Math.max(fmt(min).length, fmt(max).length)}
           format={format}
           label={label}
           onSet={(v) => {

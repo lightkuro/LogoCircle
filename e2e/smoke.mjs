@@ -1923,9 +1923,25 @@ async function mirrorAndPicking(browser) {
     await add(page, true, 'Square');
     await moveSelectionTo(page, cx + 200, cy);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Select', exact: true }).click();
-    // the ways of selecting are one step in, under Selection
+    const selectBtn = page.getByRole('button', { name: 'Select', exact: true });
+    const selectMode = () => page.evaluate(() => window.__lc.ui().selectMode);
+    // A heading picks its usual choice when tapped; only its arrow opens the list under it.
+    await selectBtn.click();
     await page.getByRole('menuitem', { name: /^Selection/ }).click();
+    await page.waitForTimeout(150);
+    check((await selectMode()) === 'box' && (await page.locator('.flyout').count()) === 0, 'tapping Selection picks Box select, with no second list to choose from');
+    await selectBtn.click();
+    await page.getByRole('menuitem', { name: /^Move/ }).first().click();
+    await page.waitForTimeout(150);
+    check((await selectMode()) === 'move' && (await page.locator('.flyout').count()) === 0, 'tapping Move picks Move');
+    await selectBtn.click();
+    const arrow = page.getByRole('menuitem', { name: /^Selection/ }).locator('.menu-fold-hit');
+    const ab = await arrow.boundingBox();
+    check(ab && ab.width >= 44 && ab.height >= 40, `the arrow beside Selection is big enough to tap (${Math.round(ab?.width ?? 0)} by ${Math.round(ab?.height ?? 0)})`);
+    await arrow.click();
+    await page.waitForTimeout(150);
+    check((await page.getByRole('menuitem', { name: /^Lasso select/ }).count()) === 1 && (await selectMode()) === 'move', 'the arrow shows the other ways of selecting');
+    await page.screenshot({ path: join(shots, 'phone-select-list.png') });
     await page.getByRole('menuitem', { name: /^One at a time/ }).click();
     const tap = async (x, y) => {
       const p = await toScreen(page, x, y);
